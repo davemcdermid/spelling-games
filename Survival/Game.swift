@@ -1,0 +1,223 @@
+import Cocoa
+import simd
+typealias P = SIMD2<Float>
+typealias V = SIMD4<Float>
+enum Grade {case easy,medium,hard}
+struct Spelling {
+    let text:String, grade:Grade, phrase:String
+    var prompt:String {phrase.isEmpty ? text : text+". "+phrase+" [[slnc 1000]] "+text+"."}
+}
+struct Bag:Codable {
+    var coins=0, ammo=20, guns=1, suits=1, gun=0, suit=0
+}
+struct Box {
+    var center:V, size:V, style:V
+    init(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ angle:Float=0, radius:Float=0, material:Float=0, pitch:Float=0){
+        style=V(radius,material,pitch,0)
+        center=V(p.x,y,p.y,angle)
+        size=V(w,h,d,Float(color))
+    }
+}
+struct Island {
+    var blocks=[Box]()
+    var crates=[P]()
+    let seed:UInt64
+    let phase:P
+    var villages=[P]()
+    var obstacles=[CameraObstacle]()
+    var walls=[(P,Float)]()
+    var buildings=[Building]()
+    init(seed:UInt64=UInt64.random(in:1...UInt64.max)){
+        self.seed=seed
+        var rng=IslandRandom(state:seed)
+        phase=P(rng.between(0,6.28),rng.between(0,6.28))
+        generate(&rng)
+        obstacles=blocks.map(CameraObstacle.init).filter{$0.top>0.92}
+    }
+    func blocked(_ p:P,_ pad:Float,_ height:Float=0)->Bool {
+        if length_squared(p)>96*96 && length(p)>shore(p) && !(abs(p.x)<1.7 && p.y>111 && p.y<124.3) {return true}
+        if let b=house(p,margin:pad),b.solid(p,pad,height) {return true}
+        return walls.contains { abs(p.x-$0.0.x)<$0.1+pad && abs(p.y-$0.0.y)<$0.1+pad }
+    }
+    func clear(_ a:P,_ b:P,_ height:Float=0)->Bool {
+        let steps=Int(length(b-a)*3)+1
+        for i in 1..<steps where blocked(a+(b-a)*Float(i)/Float(steps),0.1,height){return false}
+        return true
+    }
+}
+enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
+struct Zombie {
+    static let maxHP=10
+    var pos:P
+    var hp=Zombie.maxHP, waypoint=0
+    var height:Float=0
+    init(_ p:P){pos=p}
+}
+class Game {
+    var weapon:Weapon {Weapon.catalog[bag.gun]}
+    var sniper:Bool {bag.gun==5}
+    lazy var world=Island()
+    var bag=Bag(), mode=Mode.intro, keys=Set<String>()
+    let maxHP=50
+    var pos=P(0,6), yaw:Float=0, hp=5, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
+    var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
+    var explosions=[Explosion]()
+    var foes=[Zombie](), kills=0, tab=0
+    var word=builtInWords[0], answer="", note="", hint=false
+    var retry=false, scoped=false
+    var sensitivity:Float {scoped ? (sniper ? 0.18:0.36):1}
+    func swipe(_ points:Float){
+        if mode == .play {yaw += points*0.006*sensitivity}
+    }
+    var forward:P {P(sin(yaw),-cos(yaw))}
+    var right:P {P(cos(yaw),sin(yaw))}
+    var remainingBoxes=Set<Int>()
+    var activeBox:Int?
+    var progress=ProgressLog()
+    var playSound:((Cue)->Void)?
+    var strideDistance:Float=0
+    var leftFoot=true
+    var testing=false
+    func save(){if !testing {UserDefaults.standard.set(try! JSONEncoder().encode(bag),forKey:"inventory")}}
+    // Only active survival time advances the difficulty.
+    var spawnInterval:Float {max(0.85,12*pow(0.5,time/60))}
+    var zombieLimit:Int {min(45,2+Int(time/7))}
+    var zombieSpeed:Float {min(4,1+time/80)}
+    func equip(_ index:Int){
+        guard Weapon.catalog.indices.contains(index),bag.guns & (1<<index) != 0,bag.gun != index else{return}
+        bag.gun=index
+        save()
+    }
+    func cycleWeapon(_ direction:Int){
+        let count=Weapon.catalog.count
+        for step in 1...count {
+            let next=(bag.gun+direction*step+count)%count
+            if bag.guns & (1<<next) != 0 {equip(next);return}
+        }
+    }
+    func start(){
+        world=Island()
+        explosions.removeAll()
+        strideDistance=0;leftFoot=true
+        ground=0;jumpHeight=0;verticalSpeed=0
+        activeBox=nil;remainingBoxes=lockedGuns.isEmpty ? []:Set(world.crates.indices)
+        scoped=false; pos=P(0,6); yaw=0; hp=5; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
+        foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
+    }
+    func target(excluding hits:[Int]=[])->Int? {
+        var best=weapon.range, index:Int?
+        for (i,zombie) in foes.enumerated() where !hits.contains(i){
+            let p=zombie.pos, d=p-pos, r=length(d)
+            guard r<=best && abs(zombie.height-feet)<2.1 else {continue}
+            let ahead=dot(d,forward)
+            guard ahead>0 else {continue}
+            // Horizontal aim is manual. Only spread weapons widen the hit zone.
+            let halfWidth:Float
+            if scoped {halfWidth=0.35}
+            else if bag.gun==4 {halfWidth=0.4+ahead*0.18}
+            else if !hits.isEmpty {halfWidth=0.4+ahead*0.12}
+            else {halfWidth=0.42+min(0.35,ahead*0.025)}
+            if abs(dot(d,right))<=halfWidth && world.clear(pos,p,min(ground,zombie.height)){best=r;index=i}
+        }
+        return index
+    }
+    func shoot(){
+        guard cooldown<=0 && bag.ammo>0 else{return}
+        cooldown=weapon.delay; bag.ammo-=1; save();playSound?(weapon.sound)
+        var hits=[Int]()
+        for _ in 0..<weapon.targets{
+            guard let i=target(excluding:hits) else {break}
+            hits.append(i)
+            foes[i].hp-=weapon.damage
+        }
+        let previousKills=kills
+        for i in hits.sorted(by: >) where foes[i].hp<=0 {
+            explosions.append(Explosion(foes.remove(at:i),at:time))
+            kills+=1
+        }
+        if kills>previousKills {playSound?(.burst)}
+    }
+    func tick(_ dt:Float){
+        guard mode == .play else{return}
+        time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
+        let cutoff=time-Explosion.lifetime
+        explosions.removeAll{$0.start<=cutoff}
+        func held(_ s:String)->Float {keys.contains(s) ? 1:0}
+        yaw+=(held("e")-held("q"))*dt*2.6*sensitivity
+        let v=forward*(held("up")-held("down"))+right*(held("right")-held("left"))
+        let before=pos
+        advancePlayer(v/max(1,length(v))*dt*5,dt)
+        if jumpHeight==0 && pos != before {
+            strideDistance+=length(pos-before)
+            if strideDistance>=1.45 {
+                strideDistance-=1.45
+                playSound?(leftFoot ? .leftStep:.rightStep)
+                leftFoot.toggle()
+            }
+        } else {strideDistance=0}
+        if keys.contains(" "){shoot()}
+        if spawn<=0 {
+            let player=pos
+            foes.removeAll { length($0.pos-player)>56 }
+            spawn=spawnInterval
+            if foes.count<zombieLimit {
+                for _ in 0..<30 {
+                    let a=Float.random(in:0...6.28), p=pos+P(sin(a),cos(a))*19
+                    if world.house(p)==nil && !world.blocked(p,0.6){foes.append(Zombie(p));break}
+                }
+            }
+        }
+        for i in foes.indices {
+            let d=pos-foes[i].pos, r=length(d)
+            let closeInHeight=abs(foes[i].height-feet)<1.35
+            if r<1.35 && closeInHeight && hurt<=0 && world.clear(pos,foes[i].pos,ground){
+                hp=max(0,hp-3);hurt=2
+                if hp==0 {mode = .dead; keys.removeAll();return}
+            }
+            if r>1 || !closeInHeight || hurt>1.5 {
+                var zombie=foes[i]
+                let path=pursuit(&zombie)-zombie.pos
+                let speed:Float=hurt>1.5 && r<3 ? -6:zombieSpeed
+                let step=path/max(0.01,length(path))*dt*speed
+                var next=walk(zombie.pos,step,zombie.height)
+                if next.0==zombie.pos {next=walk(zombie.pos,P(-step.y,step.x),zombie.height)}
+                (zombie.pos,zombie.height)=next
+                foes[i]=zombie
+            }
+        }
+    }
+    func nextWord(){
+        var w=word
+        while w.text==word.text {w=builtInWords.randomElement()!}
+        word=w;retry=false;answer="";hint=false;note=""
+    }
+    var reward:Int {retry ? 1:word.grade == .easy ? 3:word.grade == .medium ? 5:8}
+    func check(){
+        guard !answer.isEmpty else{return}
+        recordAnswer()
+        if answer==word.text {bag.coins+=reward;save();let n=reward;nextWord();note="+\(n) \(n==1 ? "coin":"coins")!  Next word"}
+        else {retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()}
+    }
+    var healAmount:Int {min(10,maxHP-hp)}
+    var rows:[String] {
+        if tab==0 {return [hp>=maxHP ? "Full health":"Restore \(healAmount) HP    •    5 coins"]}
+        if tab==1 {return ["20 rounds"]+Weapon.catalog.map{$0.name}}
+        return Skin.catalog.map{$0.name}
+    }
+    func buy(_ i:Int){
+        guard rows.indices.contains(i) else{return}
+        func pay(_ n:Int)->Bool {
+            if bag.coins<n {note="Press T to earn more coins";return false}
+            bag.coins-=n;note="Done!";return true
+        }
+        if tab==0 {
+            if hp>=maxHP {note="Already healthy";return}
+            if pay(5){hp+=healAmount;note="Health now \(hp) / \(maxHP) HP"}
+        } else if tab==1 {
+            if i==0 {if pay(4){bag.ammo+=20}}
+            else if bag.guns & (1<<(i-1)) != 0 {bag.gun=i-1;note="Equipped "+weapon.name}
+            else {note="Find a mystery box to unlock weapons";return}
+        } else if pay(bag.suits & (1<<i) == 0 ? Skin.catalog[i].price:0){bag.suits |= 1<<i;bag.suit=i}
+        save()
+    }
+}

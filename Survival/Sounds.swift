@@ -1,0 +1,164 @@
+import AVFoundation
+
+enum Cue:Int, CaseIterable {
+    case leftStep, rightStep, success, burst, incorrect
+    case pistol, carbine, blaster, smg, shotgun, sniper, arc
+    var duration:Double {
+        switch self {
+        case .incorrect:return 0.33
+        case .success:return 0.46
+        case .burst:return 0.32
+        case .pistol:return 0.15
+        case .carbine:return 0.18
+        case .blaster:return 0.29
+        case .smg:return 0.08
+        case .shotgun:return 0.5
+        case .sniper:return 0.73
+        case .arc:return 0.25
+        default:return 0.115
+        }
+    }
+    // Generate the clips once. Short attack and release ramps prevent clicks.
+    func makeBuffer(_ format:AVAudioFormat)->AVAudioPCMBuffer {
+        let count=Int(duration*format.sampleRate)
+        let buffer=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(count))!
+        buffer.frameLength=buffer.frameCapacity
+        let samples=buffer.floatChannelData![0]
+        let tau=2*Double.pi
+        let notes=[523.25,659.25,783.99,1046.50]
+        var seed:UInt32=1241
+        var softNoise=0.0
+        for i in 0..<count {
+            let t=Double(i)/format.sampleRate
+            seed=seed &* 1664525 &+ 1013904223
+            let noise=Double(seed)/Double(UInt32.max)*2-1
+            softNoise += 0.18*(noise-softNoise)
+            var sample=0.0
+            switch self {
+            case .leftStep,.rightStep:
+                let pitch:Double=self == .leftStep ? 142:122
+                let tap=sin(tau*(pitch*t-275*t*t))
+                sample=(0.105*tap+0.19*softNoise)*exp(-35*t)
+            case .pistol:
+                let pop=sin(tau*(104*t+9*(1-exp(-47*t))))
+                sample=0.32*pop*exp(-24*t)+0.25*noise*exp(-61*t)
+            case .carbine:
+                let snap=sin(tau*(155*t+2*(1-exp(-105*t))))
+                sample=(0.23*snap+0.3*noise)*exp(-38*t)
+                let u=t-0.058
+                if u>0 {sample+=0.13*(sin(tau*905*u)+noise)*exp(-62*u)}
+            case .blaster:
+                let sweep=tau*(126*t+57*(1-exp(-19*t)))
+                sample=(0.24*sin(sweep)+0.065*sin(sweep*2))*exp(-11*t)
+            case .smg:
+                let tick=sin(tau*(330*t-1350*t*t))
+                sample=(0.19*tick+0.19*noise)*exp(-49*t)
+            case .shotgun:
+                let boom=sin(tau*(73*t+2.2*(1-exp(-48*t))))
+                sample=(0.28*boom+0.42*softNoise)*exp(-14*t)
+                for onset in [0.235,0.335] where t>onset {
+                    let u=t-onset
+                    sample+=0.18*(noise+softNoise)*sin(min(u*85,1.57))*exp(-35*u)
+                }
+            case .sniper:
+                for (onset,gain) in [(0.0,1.0),(0.16,0.34),(0.33,0.13)] where t>=onset {
+                    let u=t-onset
+                    let ping=sin(tau*(685*u-310*u*u))
+                    let crack=(0.36*noise+0.22*sin(tau*112*u))*exp(-34*u)
+                    sample+=gain*(crack+0.085*ping*exp(-9*u))
+                }
+            case .arc:
+                let buzz=sin(tau*195*t+2.8*sin(tau*87*t))
+                let pulse=0.68+0.32*cos(tau*26*t)
+                sample=(0.21*buzz+0.16*noise)*pulse*exp(-7*t)
+            case .burst:
+                let thump=sin(tau*(66*t+4*(1-exp(-36*t))))
+                sample=(0.26*thump+0.34*softNoise)*exp(-13*t)
+            case .incorrect:
+                for (onset,hz) in [(0.0,392.0),(0.135,293.66)] {
+                    let u=t-onset
+                    if u<0 {continue}
+                    let phase=tau*hz*u
+                    let tone=sin(phase)+0.12*sin(2*phase)
+                    sample+=0.165*tone*min(1,u*125)*exp(-16*u)
+                }
+            case .success:
+                for (index,hz) in notes.enumerated(){
+                    let u=t-0.075*Double(index)
+                    if u<0 {continue}
+                    let phase=tau*hz*u
+                    let bell=sin(phase)+0.16*sin(2*phase)
+                    sample+=0.18*bell*min(1,u*210)*exp(-12*u)
+                }
+            }
+            samples[i]=Float(sample*min(1,t*700)*min(1,(duration-t)*85))
+        }
+        return buffer
+    }
+}
+
+final class GameSounds {
+    let engine=AVAudioEngine()
+    let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
+    let nodes=(0..<5).map{_ in AVAudioPlayerNode()}
+    var clips=[AVAudioPCMBuffer]()
+    var nextFire=1
+    init(){
+        clips=Cue.allCases.map{$0.makeBuffer(format)}
+        for node in nodes {
+            engine.attach(node)
+            engine.connect(node,to:engine.mainMixerNode,format:format)
+        }
+    }
+    func play(_ cue:Cue){
+        if !engine.isRunning {
+            do {try engine.start()} catch {return}
+        }
+        let index:Int
+        switch cue {
+        case .pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc:
+            index=nextFire;nextFire=3-nextFire
+        case .burst:index=4
+        case .success,.incorrect:index=3
+        default:index=0
+        }
+        let node=nodes[index]
+        node.scheduleBuffer(clips[cue.rawValue],at:nil,options:.interrupts,completionHandler:nil)
+        if !node.isPlaying {node.play()}
+    }
+}
+
+func testSounds(){
+    let game=Game()
+    game.testing=true;game.start()
+    var cues=[Cue]()
+    game.playSound={cues.append($0)}
+    game.tick(0.1);precondition(cues.isEmpty)
+    game.keys=["up"]
+    for _ in 0..<6 {game.tick(0.1)}
+    precondition(cues == [.leftStep,.rightStep])
+    game.jump();game.tick(0.1);precondition(cues.count==2)
+    game.bag.ammo=1;game.shoot();game.cooldown=0;game.shoot()
+    precondition(cues.count==3 && cues.last == .pistol)
+    game.answer="x";game.check();precondition(cues.count==4 && cues.last == .incorrect)
+    game.answer=game.word.text;game.check()
+    game.pos=game.world.crates[0];game.openBox()
+    game.answer=game.word.text;game.finishBox()
+    precondition(cues.suffix(2)==[.success,.success] && cues.count==6)
+    game.mode = .play;game.pos=game.world.crates[1];game.openBox()
+    game.answer="x";game.finishBox();precondition(cues.count==7 && cues.last == .incorrect)
+    game.foes=[]; game.bag.ammo=7
+    cues.removeAll()
+    for i in Weapon.catalog.indices {
+        game.bag.gun=i; game.cooldown=0; game.shoot()
+    }
+    precondition(cues == [.pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc])
+    let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
+    for sound in Cue.allCases {
+        let clip=sound.makeBuffer(format)
+        let samples=UnsafeBufferPointer(start:clip.floatChannelData![0],count:Int(clip.frameLength))
+        let peak=samples.map{abs($0)}.max()!
+        precondition(peak>0.04 && peak<1 && abs(samples.last!)<0.001)
+    }
+    print("Passed sound generation and playback event checks")
+}

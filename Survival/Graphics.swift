@@ -1,0 +1,234 @@
+import MetalKit
+class Scene:MTKView {
+    let g:Game
+    var pipeline:MTLRenderPipelineState!, depth:MTLDepthStencilState!, queue:MTLCommandQueue!
+    var shadowPipeline:MTLRenderPipelineState!,sky:MTLRenderPipelineState!,shadowMap:MTLTexture!
+    private var terrain:Scenery!,rounded:Scenery!
+    private let indices:MTLBuffer
+    private var actorBuffers=[MTLBuffer?](repeating:nil,count:3)
+    private var frameSlot=0
+    private let slots=DispatchSemaphore(value:3)
+    private var boxes=[Box]()
+    var targetIndex:Int?
+    required init(coder:NSCoder){fatalError()}
+    init(_ game:Game,_ gpu:MTLDevice){
+        g=game
+        indices=Scenery.roundedIndices(gpu)
+        super.init(frame:NSRect(x:0,y:0,width:1100,height:700),device:gpu)
+        depthStencilPixelFormat = .depth32Float
+        clearColor=MTLClearColorMake(0.54,0.83,1,1)
+        isPaused=true
+        queue=gpu.makeCommandQueue()
+        let desc=MTLRenderPipelineDescriptor()
+        do {
+            let lib=try gpu.makeLibrary(source:shader,options:nil)
+            desc.vertexFunction=lib.makeFunction(name:"drawBox")
+            desc.fragmentFunction=lib.makeFunction(name:"paint")
+            desc.colorAttachments[0].pixelFormat=colorPixelFormat
+            desc.depthAttachmentPixelFormat=depthStencilPixelFormat
+            pipeline=try gpu.makeRenderPipelineState(descriptor:desc)
+            desc.vertexFunction=lib.makeFunction(name:"skyVertex")
+            desc.fragmentFunction=lib.makeFunction(name:"skyColor")
+            sky=try gpu.makeRenderPipelineState(descriptor:desc)
+            let light=MTLRenderPipelineDescriptor()
+            light.vertexFunction=lib.makeFunction(name:"castShadow")
+            light.depthAttachmentPixelFormat=depthStencilPixelFormat
+            shadowPipeline=try gpu.makeRenderPipelineState(descriptor:light)
+            let map=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.depth32Float,width:2048,height:2048,mipmapped:false)
+            map.storageMode = .private
+            map.usage=[.renderTarget,.shaderRead]
+            shadowMap=gpu.makeTexture(descriptor:map)
+        } catch {fatalError("\(error)")}
+        let state=MTLDepthStencilDescriptor()
+        state.depthCompareFunction = .less
+        state.isDepthWriteEnabled=true
+        depth=gpu.makeDepthStencilState(descriptor:state)
+    }
+    private var loadedSeed:UInt64?
+    private func loadIsland(_ gpu:MTLDevice){
+        let flat=g.world.blocks.filter{$0.style.x==0}
+        let curves=g.world.blocks.filter{$0.style.x>0}
+        loadedSeed=g.world.seed
+        terrain=Scenery(flat,gpu)
+        rounded=Scenery(curves,gpu)
+    }
+    var aimPoint:P?
+    func render(){
+        if loadedSeed != g.world.seed {loadIsland(device!)}
+        targetIndex=nil
+        guard let pass=currentRenderPassDescriptor,let drawable=currentDrawable,let cmd=queue.makeCommandBuffer() else{return}
+        let f=g.forward,r=g.right
+        let distance=g.cameraDistance()
+        let eye=g.pos+g.cameraDirection*distance
+        let aiming=g.scoped && g.mode == .play
+        let tilt:Float = distance==0 ? (aiming ? 0:0.09):0.28
+        let zoom:Float = aiming ? (g.sniper ? 6.8:3.4):1.7
+        let height:Float = aiming ? 1.2:1.75+distance*0.35
+        var camera=[V(eye.x,height+g.feet,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
+        camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,0))
+        boxes.removeAll(keepingCapacity:true)
+        g.drawCrates(&boxes)
+        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0){
+            let skin=enemy ? 0x8ed637:0xffbb80
+            let shirt=enemy ? 0x854acb:Skin.catalog[g.bag.suit].color
+            let dark=0x192744
+            let moving=enemy || !g.keys.isDisjoint(with:["up","left","down","right"])
+            let phase=g.time*(enemy ? 6:11)+(enemy ? p.x*0.34:0)
+            let swing:Float=moving ? sin(phase)*0.46:0
+            let bob=abs(swing)*0.12+elevation
+            func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ c:Int,_ radius:Float=0.04,_ tilt:Float=0,_ glow:Float=0){
+                let offset=P(cos(a),sin(a))*x+P(-sin(a),cos(a))*z
+                boxes.append(Box(p+offset,y+bob,w,h,d,c,a,radius:radius,material:glow,pitch:tilt))
+            }
+            for side:Float in [-1,1] {
+                let step=side*swing, x=side*0.205
+                part(x,0.45,-sin(step)*0.31,0.386,0.64,0.42,0x294878,0.065,step)
+                part(x,0.14,-sin(step)*0.6-0.06,0.4,0.23,0.56,dark,0.07,step)
+                part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)
+                let lift:Float=enemy ? 0.1*side*sin(phase):0
+                part(side*0.55,1.25+lift,-0.05,0.34,0.38,0.48,shirt,0.085)
+                if enemy || side>0 {
+                    part(side*0.55,1.24+lift,-0.42,0.31,0.32,0.49,skin,0.075)
+                    part(side*0.55,1.24+lift,-0.76,0.34,0.35,0.33,enemy ? skin:dark,0.115)
+                }
+                part(side*0.172,1.86,-0.357,0.15,0.18,0.061,dark,0.03)
+                part(side*0.172,1.86,-0.39,0.078,0.093,0.02,enemy ? 0xffeb45:0xffffff,0.01,0,4)
+                if !enemy {part(side*0.25,1.18,0.265,0.115,0.65,0.12,dark)}
+            }
+            part(0,1.105,0,0.82,0.78,0.51,shirt,0.09)
+            part(0,0.8,0,0.84,0.14,0.53,dark)
+            part(0,1.82,0,0.79,0.72,0.73,skin,0.19)
+            if enemy {
+                part(0,1.65,-0.36,0.29,0.095,0.04,0x2d4232,0.018)
+                part(-0.08,1.67,-0.385,0.06,0.075,0.025,0xfff6d2)
+                part(0,2.13,0.02,0.81,0.24,0.75,0x154750,0.11)
+                part(-0.18,2.05,-0.32,0.23,0.21,0.13,0x154750,0.05)
+                part(0,1.26,-0.26,0.21,0.2,0.04,0xffbf27)
+                if marked || hp<Zombie.maxHP {
+                    let fill=1.16*Float(hp)/Float(Zombie.maxHP)
+                    let axis=g.right
+                    boxes.append(Box(p,elevation+2.58,1.26,0.2,0.055,dark,g.yaw,radius:0.025,material:4))
+                    let bar=p+axis*((fill-1.16)*0.5)-g.forward*0.04
+                    boxes.append(Box(bar,elevation+2.58,fill,0.12,0.025,marked ? 0xff3535:0xffb335,g.yaw,radius:0.01,material:4))
+                }
+            } else {
+                part(0,1.94,0.25,0.78,0.38,0.32,0x462b27,0.115)
+                part(0,2.12,0,0.87,0.39,0.84,shirt,0.19)
+                part(0,2.01,-0.26,0.9,0.105,0.88,dark)
+                part(0,2.33,0,0.15,0.075,0.15,0xffce37)
+                part(0,2.095,0.407,0.32,0.086,0.046,dark)
+                switch g.bag.suit {
+                case 3:
+                    for side:Float in [-1,1] {
+                        let tilt=side*0.23+0.12*sin(phase)
+                        part(side*0.21,2.49,0,0.24,0.68,0.18,0xfff5f3,0.085,tilt)
+                        part(side*0.21,2.5,0.083,0.12,0.5,0.056,0xff89c8,0.028,tilt)
+                    }
+                    part(0,0.87,0.38,0.39,0.39,0.39,0xfffafa,0.19)
+                case 4:
+                    part(0,2.04,0,0.94,0.13,0.91,0x51fff9,0.06,0,4)
+                    for side:Float in [-1,1] {
+                        let x=side*0.25
+                        part(x,1.18,0.42,0.36,0.82,0.38,dark,0.16)
+                        part(x,1.22,0.42,0.38,0.19,0.4,0x39efff,0.09,0,4)
+                        part(x,0.76,0.42,0.32,0.16,0.32,0x949fb8)
+                        part(x,0.61,0.42,0.18,0.22+abs(swing)*0.55,0.18,0x50fbff,0.08,0,4)
+                    }
+                case 5:
+                    part(0,2.29,0,0.94,0.19,0.93,0xffba19)
+                    for i in -1...1 {
+                        for side:Float in [-1,1] {
+                            part(Float(i)*0.37,2.47,side*0.38,0.17,i==0 ? 0.39:0.26,0.17,0xffda45)
+                        }
+                    }
+                    part(0,2.32,0.48,0.14,0.15,0.08,0x37ebff)
+                    let tilt:Float = -0.21+0.07*sin(phase)
+                    part(0,0.99,0.45,0.97,1.11,0.11,0xc21e42,0.04,tilt)
+                    part(0,0.49,0.56,0.98,0.12,0.13,0xffca2d,0.04,tilt)
+                    part(0,1.11,0.52,0.26,0.26,0.1,0xffca2d)
+                case 6:
+                    for side:Float in [-1,1] {
+                        part(side*0.33,2.37,0,0.18,0.45,0.19,0xffaf32,0.085,0.34)
+                        for i in 0...4 {
+                            let t=Float(i)
+                            let z:Float=0.37+t*(0.068+0.04*sin(g.time*4))
+                            let y:Float=1.47+t*0.105
+                            part(side*(0.33+t*0.16),y-0.33,z,0.185,0.91-t*0.11,0.1,0x9625e6,0.04)
+                            part(side*(0.33+t*0.16),y+0.13-t*0.055,z,0.2,0.12,0.14,0x42fffa,0.04,0,4)
+                        }
+                    }
+                    for i in 0...3 {part(0,0.86+Float(i)*0.23,0.37,0.15,0.17,0.23,0xff70ea,0.06,0,4)}
+                default:
+                    part(0,1.115,0.36,0.69,0.72,0.36,0x843918,0.093)
+                    part(0,1.17,0.4,0.635,0.64,0.35,0xff9227,0.085)
+                    part(0,1,0.585,0.49,0.29,0.12,0xffb037,0.052)
+                    part(0,1.32,0.583,0.19,0.16,0.04,0xfff3cf)
+                    part(0,1.32,0.61,0.09,0.09,0.025,shirt)
+                }
+                g.drawWeapon(at:p,elevation:bob,into:&boxes)
+            }
+        }
+        if distance>1.7 {person(g.pos,g.yaw,false,false,0,g.feet)}
+        let aim=g.target()
+        targetIndex=aim
+        // Adjust for range and the shoulder camera without snapping sideways to a foe.
+        let sightRange=aim.map {dot(g.foes[$0].pos-g.pos,f)} ?? 12
+        aimPoint=aiming ? .zero : projectAim(g.pos+f*sightRange,camera:camera,elevation:aim.map{g.foes[$0].height} ?? g.feet)
+        for (i,zombie) in g.foes.enumerated(){
+            let d=g.pos-zombie.pos
+            person(zombie.pos,atan2(d.x,-d.y),true,i==aim,zombie.hp,zombie.height)
+        }
+        // Explosion fragments are plain cubes and use the 36-vertex path.
+        let roundedCount=boxes.count
+        for burst in g.explosions {burst.draw(at:g.time,into:&boxes)}
+        // Reuse a buffer only after the corresponding GPU work has finished.
+        slots.wait()
+        var submitted=false
+        defer {if !submitted {slots.signal()}}
+        let bytes=boxes.count*MemoryLayout<Box>.stride
+        if (actorBuffers[frameSlot]?.length ?? 0)<bytes {
+            actorBuffers[frameSlot]=device!.makeBuffer(length:max(65536,bytes*2),options:.storageModeShared)
+        }
+        let actors=actorBuffers[frameSlot]
+        if bytes>0,let actors=actors {
+            boxes.withUnsafeBytes {actors.contents().copyMemory(from:$0.baseAddress!,byteCount:bytes)}
+        }
+        func geometry(_ enc:MTLRenderCommandEncoder,shadow:Bool){
+            enc.setDepthStencilState(depth)
+            enc.setVertexBytes(&camera,length:64,index:0)
+            terrain.draw(enc,camera,shadow:shadow,indices:nil)
+            rounded.draw(enc,camera,shadow:shadow,indices:indices)
+            if bytes>0,let people=actors {
+                enc.setVertexBuffer(people,offset:0,index:1)
+                if roundedCount>0 {
+                    enc.drawIndexedPrimitives(type:.triangle,indexCount:576,indexType:.uint16,indexBuffer:indices,indexBufferOffset:0,instanceCount:roundedCount)
+                }
+                if boxes.count>roundedCount {
+                    enc.setVertexBufferOffset(roundedCount*MemoryLayout<Box>.stride,index:1)
+                    enc.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:36,instanceCount:boxes.count-roundedCount)
+                }
+            }
+        }
+        let light=MTLRenderPassDescriptor()
+        light.depthAttachment.texture=shadowMap
+        light.depthAttachment.loadAction = .clear
+        light.depthAttachment.clearDepth=1
+        light.depthAttachment.storeAction = .store
+        guard let caster=cmd.makeRenderCommandEncoder(descriptor:light) else{return}
+        caster.setRenderPipelineState(shadowPipeline)
+        geometry(caster,shadow:true)
+        caster.endEncoding()
+        guard let enc=cmd.makeRenderCommandEncoder(descriptor:pass) else{return}
+        enc.setFragmentBytes(&camera,length:64,index:0)
+        enc.setRenderPipelineState(sky)
+        enc.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
+        enc.setRenderPipelineState(pipeline)
+        enc.setFragmentTexture(shadowMap,index:0)
+        geometry(enc,shadow:false)
+        frameSlot=(frameSlot+1)%actorBuffers.count
+        cmd.addCompletedHandler{ [slots] _ in slots.signal() }
+        submitted=true
+        enc.endEncoding();cmd.present(drawable);cmd.commit()
+        if smoke {cmd.waitUntilCompleted();precondition(cmd.status == .completed);completedFrames+=1}
+    }
+}
