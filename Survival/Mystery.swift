@@ -5,7 +5,6 @@ struct Skin {
     init(_ name:String,_ price:Int,_ color:Int,_ detail:String){
         self.name=name;self.price=price;self.color=color;self.detail=detail
     }
-    // Append to keep stored skin IDs stable.
     static let catalog=[
         Skin("Ocean",0,0x248ee5,"Blue cap"),
         Skin("Ember",10,0xf25a29,"Orange cap"),
@@ -35,7 +34,6 @@ extension Game {
             bag.guns |= 1<<i;bag.gun=i
             note="Unlocked and equipped "+weapon.name+"!"
             if lockedGuns.isEmpty {remainingBoxes.removeAll()}
-            save()
         } else {
             note="The word was "+word.text.uppercased()+". Try another box!"
         }

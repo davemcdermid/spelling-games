@@ -16,11 +16,12 @@ struct Building {
         let door=height<1.1 && d.y>4 && abs(d.x)<1.65-pad
         return !door
     }
-    // Each flight has 18 quarter-unit steps and a landing at either end.
+    // Run a continuous slope through the centres of the visible treads.
+    // Movement, camera height and shot calculations all use this surface.
     func surface(_ p:P,below height:Float)->Float {
         let d=p-center
         if stair(d) {
-            let step=min(18,max(1,ceil((3-d.y)*3)))*0.25
+            let step=(3-d.y)*(Self.rise/6)
             let flight=min(Float(floors-1),floor((height-step)/Self.rise))
             return max(0,flight*Self.rise+step)
         }
@@ -66,11 +67,30 @@ extension Island {
             }
             for i in 0..<18 {
                 let z=3-(Float(i)+0.5)/3
-                let tread=y+Float(i+1)*0.25
+                let tread=y+(Float(i)+0.5)*0.25
                 blocks.append(block(4.05,tread-0.125,z,3.3,0.25,1/3,0x995433))
                 blocks.append(block(4.05,tread-0.022,z+0.143,3.3,0.048,0.05,0xffca51,4))
             }
             blocks.append(block(-1,top-0.24,0,2.6,0.08,0.68,0xfff5ba,4))
+            // Match each landing to a colour and a count of illuminated floor markers.
+            let trim=[0x007f83,0xe06439,0x425cbc,0x9a4cb3,0x278158,0xc24763][floor%6]
+            blocks.append(block(-1,y+0.025,0,2.9,0.024,8.6,trim))
+            for side:Float in [-1,1] {
+                blocks.append(block(-1+side*1.3,y+0.045,0,0.07,0.015,8.4,ivory))
+                blocks.append(block(side*3.6,y+1.06,6.12,3,0.15,0.34,ivory))
+                blocks.append(block(side*3.6,y+2.2,6.08,0.1,2,0.08,dark))
+            }
+            blocks.append(block(0,y+2.1,-5.64,3.5,1.3,0.1,trim))
+            for mark in 0...floor {
+                let x=Float(mark)*0.45-Float(floor)*0.225
+                blocks.append(block(x,y+2.1,-5.56,0.21,0.72,0.08,ivory,4))
+            }
+            // Framed coastal murals on the solid rear wall.
+            blocks.append(block(-3.8,y+2.1,-5.61,2.84,2.16,0.12,dark))
+            blocks.append(block(-3.8,y+2.1,-5.53,2.58,1.91,0.06,0x75d6ff))
+            blocks.append(block(-3.8,y+1.48,-5.48,2.58,0.67,0.05,0x1686ab))
+            blocks.append(block(-4.48,y+2.54,-5.48,0.56,0.56,0.05,0xffd15a,4))
+            blocks.append(block(-3.27,y+1.89,-5.43,1.36,0.33,0.06,0x287859))
             // Bright arrows on the landing point towards the stairs.
             for j in -2...2 {
                 blocks.append(block(1.6-abs(Float(j))*0.25,y+0.035,4+Float(j)*0.27,0.3,0.03,0.28,0x008964))
@@ -88,7 +108,7 @@ extension Island {
 extension Game {
     var feet:Float {ground+jumpHeight}
     func jump(){
-        guard mode == .play, jumpHeight==0, verticalSpeed==0 else{return}
+        guard mode == .play, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
         verticalSpeed=7.7
     }
     func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0)->(P,Float) {
@@ -120,25 +140,31 @@ extension Game {
         return (p,floorY)
     }
     func advancePlayer(_ displacement:P,_ dt:Float) {
+        if let line=ride {advanceRide(line,dt);return}
         let previous=ground
         (pos,ground)=walk(pos,displacement,ground,jumpHeight)
         if previous-ground>0.4 && world.house(pos)==nil {jumpHeight+=previous-ground}
         if verticalSpeed != 0 || jumpHeight>0 {
             verticalSpeed-=18*dt
+            if ground==0 && jumpHeight>2 && verticalSpeed<0 {parachute=true}
+            if parachute {
+                verticalSpeed=max(-3,verticalSpeed)
+            }
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
-            if let home=world.house(pos,margin:0.45),ground<home.roof {
+            if parachute {
+                if let roof=world.house(pos,margin:0.45),jumpHeight<=roof.roof+0.72 {
+                    ground=roof.roof;jumpHeight=0
+                }
+            } else if let home=world.house(pos,margin:0.45),ground<home.roof {
                 let limit:Float=home.contains(pos,margin:-0.8) ? 1.38:0.88
                 if jumpHeight>limit {jumpHeight=limit;verticalSpeed=min(0,verticalSpeed)}
             }
-            if jumpHeight==0 {verticalSpeed=0}
+            if jumpHeight==0 {verticalSpeed=0;parachute=false}
         }
     }
-    // Follow the same landing circuit on each floor.
-    func pursuit(_ zombie:inout Zombie)->P {
+    func pursuit(_ zombie:Zombie)->P {
         let goal=world.house(pos)
-        let current=world.house(zombie.pos)
-        if current==nil {
-            zombie.waypoint=0
+        guard let b=world.house(zombie.pos) else {
             if let b=goal {
                 let local=zombie.pos-b.center
                 if local.y<7 && abs(local.x)>5 {
@@ -150,26 +176,46 @@ extension Game {
             }
             return pos
         }
-        guard let b=current else{return pos}
-        let targetY=goal?.center==b.center ? ground:0
-        let local=zombie.pos-b.center
-        if abs(targetY-zombie.height)<0.32 {
-            if b.stair(local) && abs(local.y)>2.4 {
-                return b.center+P(4,local.y>0 ? 4.2:-4.2)
-            }
-            if local.x>2.3 && abs(local.y)>3 && (pos.y-b.center.y)*local.y<9 {
-                return b.center+P(1,local.y>0 ? 4.2:-4.2)
-            }
-            zombie.waypoint=0
-            if goal?.center==b.center {return pos}
-            if abs(local.x)>0.7 || local.y<3.9 {return b.center+P(0,4.3)}
-            return b.center+P(0,7.4)
+        let here=zombie.pos-b.center
+        let inside=goal?.center==b.center
+        let target=inside ? pos-b.center:P(0,4.3)
+        let level=b.routeLevel(here,zombie.height)
+        let destination=inside ? b.routeLevel(target,ground):0
+        if level%2==1 {
+            // Stay between the rails, even when the last tread is flush with the floor.
+            if level==destination {return pos}
+            return b.center+P(4,destination>level ? -4:4)
         }
-        let up=targetY>zombie.height
-        let sign:Float=up ? 1:-1
-        let points=[P(1,sign*4.2),P(4,sign*4.2),P(4,-sign*4.2),P(1,-sign*4.2)]
-        if b.stair(local) {zombie.waypoint=2}
-        else if length(local-points[zombie.waypoint])<0.38 {zombie.waypoint=(zombie.waypoint+1)%4}
-        return b.center+points[zombie.waypoint]
+        if level==destination {
+            if !inside && abs(here.x)<0.65 && here.y>3.9 {return b.center+P(0,7.4)}
+            return b.center+b.acrossLanding(here,target)
+        }
+        let side:Float=destination>level ? 1:-1
+        if here.y*side>=3 && abs(here.x-4)<0.35 {
+            return b.center+P(4,-4*side)
+        }
+        return b.center+b.acrossLanding(here,P(4,4*side))
+    }
+}
+
+extension Building {
+    // Even numbers are floors. Odd numbers are the connecting flights.
+    func routeLevel(_ p:P,_ height:Float)->Int {
+        if stair(p) {
+            let flight=max(0,Int(ceil(height/Self.rise))-1)
+            return 2*flight+1
+        }
+        return 2*Int(round(height/Self.rise))
+    }
+    func acrossLanding(_ from:P,_ to:P)->P {
+        // The clear corridor runs to the left of the stairwell.
+        if abs(from.y)>=3 && abs(to.y)>=3 && from.y*to.y>0 {return to}
+        if from.x>=2.4 {
+            return P(1,from.y>0 ? 4:-4)
+        }
+        if to.x>=2.4 {
+            return P(1,to.y>0 ? 4:-4)
+        }
+        return to
     }
 }

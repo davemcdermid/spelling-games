@@ -1,0 +1,314 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A00000000000000000000022 /* Arsenal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000001 /* Arsenal.swift */; };
+		A00000000000000000000023 /* Buildings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000002 /* Buildings.swift */; };
+		A00000000000000000000024 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000003 /* Camera.swift */; };
+		A00000000000000000000025 /* Explosion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000004 /* Explosion.swift */; };
+		A00000000000000000000026 /* Game.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000005 /* Game.swift */; };
+		A00000000000000000000027 /* GameControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000006 /* GameControls.swift */; };
+		A00000000000000000000028 /* Generation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000007 /* Generation.swift */; };
+		A00000000000000000000029 /* Graphics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000008 /* Graphics.swift */; };
+		A0000000000000000000002A /* Landmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000009 /* Landmarks.swift */; };
+		A0000000000000000000002B /* Lighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000A /* Lighting.swift */; };
+		A0000000000000000000002C /* Mystery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000B /* Mystery.swift */; };
+		A0000000000000000000002D /* Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000C /* Progress.swift */; };
+		A0000000000000000000002E /* Scenery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000D /* Scenery.swift */; };
+		A0000000000000000000002F /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000E /* Sounds.swift */; };
+		A00000000000000000000030 /* TouchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000F /* TouchControls.swift */; };
+		A00000000000000000000031 /* Traversal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000010 /* Traversal.swift */; };
+		A00000000000000000000032 /* WeaponArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000011 /* WeaponArt.swift */; };
+		A00000000000000000000033 /* WordList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* WordList.swift */; };
+		A00000000000000000000034 /* iPad/App.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* iPad/App.swift */; };
+		A00000000000000000000035 /* iPad/Panel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000014 /* iPad/Panel.swift */; };
+		A00000000000000000000036 /* Words.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000015 /* Words.swift */; };
+		A00000000000000000000038 /* iPad/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000016 /* iPad/Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A00000000000000000000001 /* Arsenal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arsenal.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000002 /* Buildings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Buildings.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000003 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000004 /* Explosion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Explosion.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000005 /* Game.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000006 /* GameControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameControls.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000007 /* Generation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Generation.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000008 /* Graphics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Graphics.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000009 /* Landmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmarks.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000A /* Lighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lighting.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000B /* Mystery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mystery.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000C /* Progress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progress.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000D /* Scenery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scenery.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000E /* Sounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000000F /* TouchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControls.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000010 /* Traversal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Traversal.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000011 /* WeaponArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeaponArt.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000012 /* WordList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordList.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000013 /* iPad/App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPad/App.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000014 /* iPad/Panel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPad/Panel.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000015 /* Words.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Words.swift; sourceTree = DERIVED_FILE_DIR; };
+		A00000000000000000000016 /* iPad/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = iPad/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000017 /* Spellings.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Spellings.csv; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000018 /* SpanishY7.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = SpanishY7.csv; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000091 /* EnglishY4.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = EnglishY4.csv; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000019 /* spellings.awk */ = {isa = PBXFileReference; lastKnownFileType = text; path = spellings.awk; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000001A /* iPad/Words.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = iPad/Words.sh; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000001B /* iPad/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = iPad/Info.plist; sourceTree = SOURCE_ROOT; };
+		A0000000000000000000001C /* Spell to Survive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Spell to Survive.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		A0000000000000000000001D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A0000000000000000000001C /* Spell to Survive.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000001E /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000001 /* Arsenal.swift */,
+				A00000000000000000000002 /* Buildings.swift */,
+				A00000000000000000000003 /* Camera.swift */,
+				A00000000000000000000004 /* Explosion.swift */,
+				A00000000000000000000005 /* Game.swift */,
+				A00000000000000000000006 /* GameControls.swift */,
+				A00000000000000000000007 /* Generation.swift */,
+				A00000000000000000000008 /* Graphics.swift */,
+				A00000000000000000000009 /* Landmarks.swift */,
+				A0000000000000000000000A /* Lighting.swift */,
+				A0000000000000000000000B /* Mystery.swift */,
+				A0000000000000000000000C /* Progress.swift */,
+				A0000000000000000000000D /* Scenery.swift */,
+				A0000000000000000000000E /* Sounds.swift */,
+				A0000000000000000000000F /* TouchControls.swift */,
+				A00000000000000000000010 /* Traversal.swift */,
+				A00000000000000000000011 /* WeaponArt.swift */,
+				A00000000000000000000012 /* WordList.swift */,
+			);
+			name = Shared;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000001F /* iPad */ = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000013 /* iPad/App.swift */,
+				A00000000000000000000014 /* iPad/Panel.swift */,
+				A00000000000000000000016 /* iPad/Assets.xcassets */,
+				A00000000000000000000017 /* Spellings.csv */,
+				A00000000000000000000018 /* SpanishY7.csv */,
+				A00000000000000000000091 /* EnglishY4.csv */,
+				A00000000000000000000019 /* spellings.awk */,
+				A0000000000000000000001A /* iPad/Words.sh */,
+				A0000000000000000000001B /* iPad/Info.plist */,
+				A00000000000000000000015 /* Words.swift */,
+			);
+			name = iPad;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000020 /* Spell to Survive */ = {
+			isa = PBXGroup;
+			children = (
+				A0000000000000000000001E /* Shared */,
+				A0000000000000000000001F /* iPad */,
+				A0000000000000000000001D /* Products */,
+			);
+			name = "Spell to Survive";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00000000000000000000040 /* Spell to Survive */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0000000000000000000003F /* Build configuration list for PBXNativeTarget "Spell to Survive" */;
+			buildPhases = (
+				A00000000000000000000021 /* Compile spelling lists */,
+				A00000000000000000000037 /* Sources */,
+				A00000000000000000000039 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Spell to Survive";
+			productName = "Spell to Survive";
+			productReference = A0000000000000000000001C /* Spell to Survive.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000000000000000000041 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = A0000000000000000000003C /* Build configuration list for PBXProject "Spell to Survive" */;
+			compatibilityVersion = "Xcode 12.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A00000000000000000000020 /* Spell to Survive */;
+			productRefGroup = A0000000000000000000001D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A00000000000000000000040 /* Spell to Survive */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A00000000000000000000039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000038 /* iPad/Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A00000000000000000000021 /* Compile spelling lists */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/spellings.awk",
+				"$(SRCROOT)/Spellings.csv",
+				"$(SRCROOT)/SpanishY7.csv",
+				"$(SRCROOT)/EnglishY4.csv",
+				"$(SRCROOT)/iPad/Words.sh",
+			);
+			name = "Compile spelling lists";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Words.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/iPad/Words.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A00000000000000000000037 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000022 /* Arsenal.swift in Sources */,
+				A00000000000000000000023 /* Buildings.swift in Sources */,
+				A00000000000000000000024 /* Camera.swift in Sources */,
+				A00000000000000000000025 /* Explosion.swift in Sources */,
+				A00000000000000000000026 /* Game.swift in Sources */,
+				A00000000000000000000027 /* GameControls.swift in Sources */,
+				A00000000000000000000028 /* Generation.swift in Sources */,
+				A00000000000000000000029 /* Graphics.swift in Sources */,
+				A0000000000000000000002A /* Landmarks.swift in Sources */,
+				A0000000000000000000002B /* Lighting.swift in Sources */,
+				A0000000000000000000002C /* Mystery.swift in Sources */,
+				A0000000000000000000002D /* Progress.swift in Sources */,
+				A0000000000000000000002E /* Scenery.swift in Sources */,
+				A0000000000000000000002F /* Sounds.swift in Sources */,
+				A00000000000000000000030 /* TouchControls.swift in Sources */,
+				A00000000000000000000031 /* Traversal.swift in Sources */,
+				A00000000000000000000032 /* WeaponArt.swift in Sources */,
+				A00000000000000000000033 /* WordList.swift in Sources */,
+				A00000000000000000000034 /* iPad/App.swift in Sources */,
+				A00000000000000000000035 /* iPad/Panel.swift in Sources */,
+				A00000000000000000000036 /* Words.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A0000000000000000000003A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A0000000000000000000003B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A0000000000000000000003D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2F8NT9784U;
+				INFOPLIST_FILE = iPad/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = local.spelltosurvive.ipad;
+				PRODUCT_NAME = "Spell to Survive";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		A0000000000000000000003E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2F8NT9784U;
+				INFOPLIST_FILE = iPad/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = local.spelltosurvive.ipad;
+				PRODUCT_NAME = "Spell to Survive";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A0000000000000000000003C /* Build configuration list for PBXProject "Spell to Survive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A0000000000000000000003A /* Debug */,
+				A0000000000000000000003B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A0000000000000000000003F /* Build configuration list for PBXNativeTarget "Spell to Survive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A0000000000000000000003D /* Debug */,
+				A0000000000000000000003E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00000000000000000000041 /* Project object */;
+}

@@ -69,3 +69,52 @@ func projectAim(_ target:P, camera:[V],elevation:Float=0)->P? {
     }
     return nil
 }
+
+extension Game {
+    // The reticle stays fixed at the centre. Use the same pitch and eye height
+    // as Metal for the shot, including when the player is jumping or upstairs.
+    func scopeTarget(excluding hits:[Int])->Int? {
+        let level=cos(scopePitch), slope=tan(scopePitch)
+        let f=forward, side=right, eye=scopeEye
+        var best=weapon.range*level
+        var target:Int?
+        for (i,foe) in foes.enumerated() where !hits.contains(i) {
+            let offset=foe.pos-pos
+            let ahead=dot(offset,f)
+            guard ahead>0.05 && ahead<=best && abs(dot(offset,side))<=0.35 else {continue}
+            let height=eye+ahead*slope-foe.height
+            guard height>=0 && height<=2.24 else {continue}
+            best=ahead;target=i
+        }
+        guard let hit=target else {return nil}
+        let start=SIMD3<Float>(pos.x,eye,pos.y)
+        let ray=SIMD3<Float>(f.x,slope,f.y)
+        let end=start+ray*best
+        let low=simd_min(start,end), high=simd_max(start,end)
+        // Test the line of fire against the scenery at its actual elevation.
+        for obstacle in world.obstacles where obstacle.top>=low.y && obstacle.bottom<=high.y {
+            let a=obstacle.center-obstacle.halfSize,b=obstacle.center+obstacle.halfSize
+            if a.x>high.x || a.y>high.z || b.x<low.x || b.y<low.z {continue}
+            let minimum=SIMD3(a.x,obstacle.bottom,a.y)
+            let maximum=SIMD3(b.x,obstacle.top,b.y)
+            var near:Float=0.05,far=best
+            for axis in 0..<3 where abs(ray[axis])>0.000001 {
+                let t0=(minimum[axis]-start[axis])/ray[axis]
+                let t1=(maximum[axis]-start[axis])/ray[axis]
+                near=max(near,min(t0,t1));far=min(far,max(t0,t1))
+            }
+            if near<=far {return nil}
+        }
+        return hit
+    }
+}
+
+// Pull in immediately for clearance, then ease back as headroom returns.
+struct CameraFollow {
+    var distance:Float=4.8
+    mutating func update(limit:Float,dt:Float)->Float {
+        if limit<=distance {distance=limit}
+        else {distance+=(limit-distance)*(1-exp(-10*max(0,dt)))}
+        return distance
+    }
+}

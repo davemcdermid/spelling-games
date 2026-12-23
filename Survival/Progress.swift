@@ -1,4 +1,8 @@
+#if os(macOS)
 import Cocoa
+#else
+import Foundation
+#endif
 
 struct WordRecord:Codable {
     var independent=0, assisted=0, mistakes=0
@@ -8,9 +12,10 @@ struct WordRecord:Codable {
 
 struct ProgressLog {
     private(set) var records=[String:WordRecord]()
-    static let key="spellingProgress.v1"
-    init(defaults:UserDefaults?=nil){
-        if let data=defaults?.data(forKey:Self.key),
+    let list:WordList
+    init(list:WordList = .english,defaults:UserDefaults?=nil){
+        self.list=list
+        if let data=defaults?.data(forKey:list.progressKey),
            let saved=try? JSONDecoder().decode([String:WordRecord].self,from:data){records=saved}
     }
     subscript(_ word:String)->WordRecord {records[word] ?? WordRecord()}
@@ -21,10 +26,10 @@ struct ProgressLog {
         else if hinted {record.assisted+=1}
         else {record.independent+=1}
         records[word]=record
-        if let store=defaults {store.set(try! JSONEncoder().encode(records),forKey:Self.key)}
+        if let store=defaults {store.set(try! JSONEncoder().encode(records),forKey:list.progressKey)}
     }
     var csv:String {
-        let grades=Dictionary(uniqueKeysWithValues:builtInWords.map{($0.text,String(describing:$0.grade))})
+        let grades=Dictionary(uniqueKeysWithValues:list.words.map{($0.text,String(describing:$0.grade))})
         let date=ISO8601DateFormatter()
         var output="word,grade,without_hint,with_hint,total_completed,incorrect_submissions,last_attempt_utc\r\n"
         for word in Set(grades.keys).union(records.keys).sorted(){
@@ -56,7 +61,7 @@ final class Review {
     }
     func refresh(_ log:ProgressLog){
         page=0
-        let list=Set(builtInWords.map{$0.text}).union(log.records.keys)
+        let list=Set(log.list.words.map{$0.text}).union(log.records.keys)
         available=list.count
         completed=0;totals=WordRecord()
         words=list.filter {word in
@@ -65,7 +70,7 @@ final class Review {
             totals.independent+=r.independent
             totals.assisted+=r.assisted
             totals.mistakes+=r.mistakes
-            guard search.isEmpty || word.contains(search) else{return false}
+            guard search.isEmpty || word.folding(options:.diacriticInsensitive,locale:nil).contains(search.folding(options:.diacriticInsensitive,locale:nil)) else{return false}
             switch filter {
             case 0:return r.lastAttempt != nil
             case 1:return r.assisted>0
@@ -87,8 +92,9 @@ final class Review {
         case "delete":
             if !search.isEmpty {search.removeLast();refresh(g.progress)}
         case "return":
+#if os(macOS)
             let panel=NSSavePanel()
-            panel.nameFieldStringValue="Spell to Survive Progress.csv"
+            panel.nameFieldStringValue="Spell to Survive \(g.progress.list.rawValue) Progress.csv"
             panel.allowedFileTypes=["csv"]
             if panel.runModal() == .OK,let url=panel.url {
                 do {
@@ -96,14 +102,18 @@ final class Review {
                     status="Saved all words to CSV"
                 } catch {status="Could not save. Try another folder."}
             }
+
+#endif
+            break
         default:
-            if k.count==1 && "abcdefghijklmnopqrstuvwxyz".contains(k) && search.count<14 {
+            if k.count==1 && g.progress.list.letters.contains(k) && search.count<14 {
                 search+=k;refresh(g.progress)
             }
         }
     }
 }
 
+#if os(macOS)
 extension HUD {
     func drawReview(){
         let x=bounds.midX,top=bounds.midY-253
@@ -118,7 +128,7 @@ extension HUD {
         }
         ink(navy).withAlphaComponent(0.58).setFill();bounds.fill()
         panel(0,750,506,navy)
-        text("SPELLING PROGRESS",0,13,26,gold)
+        text("SPELLING PROGRESS   •   "+g.progress.list.rawValue,0,13,25,gold)
         let r=review
         text("\(r.completed) of \(r.available) words completed",0,49,16)
         text("\(r.totals.independent) without hints",-219,75,16,mint)
@@ -146,3 +156,5 @@ extension HUD {
         text("↑ ↓ Filter     ← → Page     RETURN Export all to CSV     ESC Back",0,460,16)
     }
 }
+
+#endif

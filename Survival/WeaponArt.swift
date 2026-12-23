@@ -1,4 +1,8 @@
+#if os(macOS)
 import Cocoa
+#else
+import Foundation
+#endif
 import simd
 
 // The side-view icons and the held models share the same local geometry.
@@ -115,6 +119,7 @@ struct WeaponArt {
         parts=mesh
     }
 
+#if os(macOS)
     func drawIcon(in rect:NSRect){
         let start=parts.map{-$0.center.z-$0.size.z/2}.min()!
         let end=parts.map{-$0.center.z+$0.size.z/2}.max()!
@@ -135,6 +140,7 @@ struct WeaponArt {
             ctx.restoreGState()
         }
     }
+#endif
 }
 
 extension Game {

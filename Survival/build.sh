@@ -5,6 +5,8 @@ app="../Spell to Survive.app/Contents"
 mkdir -p "$app/MacOS"
 work=$(mktemp -d)
 LC_ALL=C awk -f spellings.awk "${1:-Spellings.csv}" > "$work/Words.swift"
+LC_ALL=C awk -v spanish=1 -f spellings.awk SpanishY7.csv >> "$work/Words.swift"
+LC_ALL=C awk -v y4=1 -f spellings.awk EnglishY4.csv >> "$work/Words.swift"
 mkdir -p "$app/Resources"
 sh Tools/package-icon.sh
 cat > "$app/Info.plist" <<PLIST
@@ -17,5 +19,5 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-swiftc -O -module-cache-path /tmp/spellcache *.swift "$work/Words.swift" -o "$app/MacOS/Survival"
+swiftc -O -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"
 "$app/MacOS/Survival" --test

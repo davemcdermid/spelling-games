@@ -1,3 +1,6 @@
 /Spell to Survive.app/
 .DS_Store
 /Fox Quest/Fox Quest.app/
+
+# Xcode per-user workspace settings
+xcuserdata/

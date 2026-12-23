@@ -17,7 +17,7 @@ struct Scenery {
             let d=center-SIMD3(c.x,c.y,c.z)
             let z=dot(d,SIMD3(f.x,0,f.z))
             let far=z+abs(f.x)*half.x+abs(f.z)*half.z
-            let depth=far*sqrt(1-r.w*r.w)-(d.y-half.y)*r.w
+            let depth=far*sqrt(1-r.w*r.w)-d.y*r.w+half.y*abs(r.w)
             if depth<0.05 {return false}
             let lateral=abs(d.x*r.x+d.z*r.z)-abs(r.x)*half.x-abs(r.z)*half.z
             return lateral*f.w<=depth*c.w

@@ -4,7 +4,7 @@ func ink(_ value:Int)->NSColor {
     NSColor(srgbRed:CGFloat(value>>16)/255,green:CGFloat(value>>8 & 255)/255,blue:CGFloat(value & 255)/255,alpha:1)
 }
 let gold=0xffd05a, mint=0x79efbc, navy=0x102338, white=0xffffff
-class HUD:NSView {
+class HUD:NSView,GameControls {
     // AppKit manages the cursor as the pointer enters and leaves the game view.
     private let gameCursor=NSCursor(image:NSImage(size:NSSize(width:16,height:16),flipped:false){rect in
         NSGraphicsContext.current?.cgContext.clear(rect)
@@ -18,14 +18,14 @@ class HUD:NSView {
     var targetIndex:Int?
     let g:Game
     let review=Review()
-    let voice=NSSpeechSynthesizer()
+    var voice:NSSpeechSynthesizer?
     override var isFlipped:Bool {true}
     override var acceptsFirstResponder:Bool {true}
     required init?(coder:NSCoder){fatalError()}
-    init(_ game:Game){g=game;super.init(frame:.zero);voice.rate=145}
+    init(_ game:Game){g=game;super.init(frame:.zero);voice=game.progress.list.speaker();voice?.rate=game.spanish ? 128:145}
     var promptID=0
     func nextPrompt(){
-        voice.stopSpeaking()
+        voice?.stopSpeaking()
         promptID+=1
         let id=promptID
         DispatchQueue.main.asyncAfter(deadline:.now()+Cue.success.duration+0.08){ [weak self] in
@@ -35,15 +35,16 @@ class HUD:NSView {
     }
     func say(){
         promptID+=1
-        voice.stopSpeaking()
-        if !voice.startSpeaking(g.word.prompt){
+        voice?.stopSpeaking()
+        if voice?.startSpeaking(g.word.prompt) != true {
+            if g.spanish {g.note="Translate the English clue into Spanish";return}
             if g.mode == .mystery {g.audioUnavailable()} else {g.hint=true}
         }
     }
     override func scrollWheel(with event:NSEvent){
         guard event.momentumPhase.isEmpty else {return}
-        let dx=Float(event.scrollingDeltaX)
-        g.swipe(dx * (event.isDirectionInvertedFromDevice ? 1 : -1))
+        let direction:Float=event.isDirectionInvertedFromDevice ? 1:-1
+        g.swipe(Float(event.scrollingDeltaX)*direction,vertical:Float(event.scrollingDeltaY)*direction)
     }
     override func keyUp(with event:NSEvent){g.keys.remove(key(event))}
     func key(_ e:NSEvent)->String{
@@ -62,58 +63,9 @@ class HUD:NSView {
     override func keyDown(with event:NSEvent){
         if event.isARepeat {return}
         let k=key(event)
-        if g.mode == .review {review.handle(k,g);return}
-        if k=="p" && [.intro,.dead,.pause,.play].contains(g.mode) {
-            review.open(g);return
-        }
-        if g.mode == .intro || g.mode == .dead {
-            if k=="return"{g.start()}
-            return
-        }
-        if g.mode == .result {
-            if k=="return" || k=="esc" {g.mode = .play}
-            return
-        }
-        if k=="esc" {
-            g.activeBox=nil
-            voice.stopSpeaking();g.keys.removeAll()
-            g.mode = g.mode == .play ? .pause:.play
-            return
-        }
-        if g.mode == .spell || g.mode == .mystery {
-            switch k {
-            case " ":say()
-            case "return":
-                if g.mode == .mystery {
-                    voice.stopSpeaking();g.finishBox()
-                } else if !g.answer.isEmpty {voice.stopSpeaking();g.check();if !g.hint {nextPrompt()}}
-            case "delete":if !g.answer.isEmpty {g.answer.removeLast()}
-            case "1":if g.mode == .spell {g.hint=true}
-            default:if k.count==1 && "abcdefghijklmnopqrstuvwxyz".contains(k) && g.answer.count<16 {g.answer+=k}
-            }
-            return
-        }
-        if k=="x" && g.mode == .play {
-            g.openBox()
-            if g.mode == .mystery {say()}
-            return
-        }
-        if k=="t" {g.keys.removeAll();g.mode = .spell;g.nextWord();say();return}
-        if k=="b" {g.keys.removeAll();g.mode = g.mode == .shop ? .play:.shop;g.note="";return}
-        if g.mode == .shop {
-            if k=="left" || k=="right" {g.tab=(g.tab+(k=="left" ? 2:1))%3;g.note=""}
-            else if let i=Int(k){g.buy(i-1)}
-        } else if g.mode == .play {
-            switch k {
-            case "j":g.jump()
-            case "tab":g.cycleWeapon(event.modifierFlags.contains(.shift) ? -1:1)
-            case "f":g.scoped.toggle()
-            default:
-                if let number=Int(k) {g.equip(number-2)}
-                else {g.keys.insert(k)}
-            }
-        }
+        handle(k,backwards:event.modifierFlags.contains(.shift))
     }
+    func stopVoice(){voice?.stopSpeaking()}
     var jumpButton:NSRect {NSRect(x:bounds.width-148,y:bounds.height-130,width:132,height:44)}
     override func mouseDown(with event:NSEvent){
         if jumpButton.contains(convert(event.locationInWindow,from:nil)) {g.jump()}
@@ -134,7 +86,8 @@ class HUD:NSView {
             let a=s as NSString
             a.draw(at:NSPoint(x:cx-a.size(withAttributes:attr).width/2,y:top),withAttributes:attr)
         }
-        let seconds=Int(g.time), clock=String(format:"%02d:%02d",seconds/60,seconds%60)
+        func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+        let clock=duration(Int(g.time))
         if g.mode != .intro {
             rect(16,16,222,48,navy,0.93)
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
@@ -177,6 +130,8 @@ class HUD:NSView {
                 mask.fill()
                 ink(navy).setStroke();rim.lineWidth=9;rim.stroke()
                 ink(mint).setStroke();rim.lineWidth=1;rim.stroke()
+                rect(16,106,222,32,navy,0.90)
+                label("W/S  Aim up/down   •   R  Level",127,113,14,mint)
                 let locked=targetIndex != nil
                 for side:CGFloat in [-1,1] {
                     let begin:CGFloat=side<0 ? -radius:9
@@ -221,6 +176,10 @@ class HUD:NSView {
                 rect(x-153,135,306,39,navy)
                 label("X   Open mystery box • One try",x,144,17,gold)
             }
+            if g.nearbyLine != nil || g.ride != nil || g.parachute {
+                rect(x-129,82,258,38,navy)
+                label(g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line",x,90,17,gold)
+            }
             label("▲",w-79,134,15,mint)
             rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
             label("↑  JUMP   J",jumpButton.midX,jumpButton.minY+11,17,navy)
@@ -250,16 +209,19 @@ class HUD:NSView {
         switch g.mode {
         case .intro,.pause:
             label(g.mode == .intro ? "SPELL TO SURVIVE":"PAUSED",x,y-164,46,gold)
-            label("Stay alive on the island for as long as you can.",x,y-94,16)
+            rect(x-217,y-101,434,36,0x203c56)
+            label("L   Change word list     •     "+g.progress.list.rawValue,x,y-94,17,mint)
             label("Arrow keys move    Q/E or two-finger swipe to turn",x,y-43,16,mint)
             label("J Jump    Tab Switch weapon    F Scope    Space Fire",x,y-7,17)
             label("T   Spell for coins       B   Shops       P   Progress",x,y+33,17,mint)
             label("Gold ? on radar    X Open a mystery box for a weapon",x,y+73,15)
+            if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
             action(g.mode == .intro ? "RETURN   Start survival":"ESC   Back to island")
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
             label("Spell it in one try to unlock a new weapon.",x,y-105,19,mint)
-            label("Listen and type the word",x,y-62,16)
+            label(g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and type the word",x,y-62,18)
+            if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+88,15,gold)}
             rect(x-236,y-26,472,58,0x071627)
             label(g.answer.uppercased()+"_",x,y-16,30)
             label("SPACE Replay    RETURN Submit",x,y+62,18,white)
@@ -270,13 +232,16 @@ class HUD:NSView {
             label(g.lockedGuns.isEmpty ? "All weapons unlocked!" : "\(g.remainingBoxes.count) boxes left on the island",x,y+22,17)
             action("RETURN   Back to island")
         case .spell:
-            label("SPELL & EARN",x,y-171,32,mint)
+            label("SPELL & EARN   •   "+g.progress.list.rawValue,x,y-171,28,mint)
             label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.retry ? "COIN":"COINS")",x,y-117,17,gold)
-            label(g.hint ? "Study it   "+g.word.text.uppercased():"Listen, then type the word",x,y-73,20)
+            let clue=g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen, then type the word"
+            let study=g.word.text.uppercased()+(g.spanish ? "  •  "+g.word.meaning:"")
+            label(g.hint ? "Study it   "+study:clue,x,y-73,20)
             rect(x-236,y-31,472,58,0x071627)
             label(g.answer.uppercased()+"_",x,y-21,30)
             label(g.note.hasPrefix("Try") ? "Try again for 1 coin!":g.note,x,y+42,17,gold)
-            label("SPACE Replay    1 Hint    RETURN Check",x,y+82,16)
+            label("SPACE Replay    1 Hint    → Skip    RETURN Check",x,y+(g.spanish ? 67:82),16)
+            if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action("ESC   Back to island")
         case .shop:
             label("←  "+["HEALTH SHOP","AMMO & WEAPONS","SKIN SHOP"][g.tab]+"  →",x,y-174,30,mint)
@@ -322,10 +287,17 @@ class HUD:NSView {
             label(g.note.isEmpty ? "← → Switch shops • Press a number to buy or equip":g.note,x,y+85,15)
             action("ESC   Back to island")
         case .dead:
-            label("GAME OVER",x,y-157,45,gold)
-            label("You survived "+clock,x,y-72,26)
-            label("\(g.kills) zombies stopped",x,y-20,19,mint)
-            label("Your gear is saved. Press P for spelling progress.",x,y+49,17)
+            label("GAME OVER",x,y-181,36,gold)
+            label("Survived "+clock+"    •    \(g.kills) zombies stopped",x,y-132,19)
+            label("TOP 5 SURVIVAL TIMES",x,y-93,16,mint)
+            for (index,score) in g.bestTimes.enumerated(){
+                let top=y-66+CGFloat(index)*28
+                rect(x-120,top,240,26,0x203c56)
+                let color=index==0 ? gold:mint
+                label("#\(index+1)",x-80,top+3,16,color)
+                label(duration(score),x+35,top+3,16,color)
+            }
+            label("P   Spelling progress",x,y+85,15)
             action("RETURN   Try again")
         default:break
         }
@@ -334,11 +306,13 @@ class HUD:NSView {
 
 func test(){
     let g=Game();g.testing=true;g.start()
-    precondition(g.hp==5 && g.bag.ammo==20 && g.bag.gun==0)
-    for word in builtInWords where !word.phrase.isEmpty {
+    precondition(g.hp==5 && g.bag.ammo==5 && g.bag.gun==0)
+    for word in WordList.allCases.flatMap({$0.words}) where !word.phrase.isEmpty {
         precondition(word.prompt==word.text+". "+word.phrase+" [[slnc 1000]] "+word.text+".")
     }
     testSounds()
+    testTouchControls()
+    testPanel()
     testExploration()
     let pacing=Game()
     pacing.testing=true;pacing.start()
@@ -361,7 +335,7 @@ func test(){
     precondition(pacing.foes.count==1 && pacing.spawn==12 && pacing.zombieLimit==2)
     for gun in Weapon.catalog.indices {
         let trial=Game()
-        trial.testing=true;trial.start();trial.bag.gun=gun
+        trial.testing=true;trial.start();trial.bag.ammo=20;trial.bag.gun=gun
         trial.foes=[Zombie(P(0,-4))]
         let shots=[10,4,2,5,2,1,3][gun]
         for shot in 1...shots {
@@ -394,7 +368,7 @@ func test(){
         precondition(shop.mode == .result && shop.bag.guns==previous | (1<<shop.bag.gun))
         precondition(shop.bag.guns.nonzeroBitCount==i+1 && shop.bag.coins==999)
     }
-    shop.start();precondition(shop.remainingBoxes.isEmpty)
+    precondition(shop.remainingBoxes.isEmpty)
     shop.buy(7);precondition(shop.bag.gun==6)
     shop.tab=2
     for i in 3..<Skin.catalog.count {
@@ -405,8 +379,9 @@ func test(){
         shop.buy(0);shop.buy(i);precondition(shop.bag.suit==i)
     }
     shop.tab=1
-    let saved=try! JSONDecoder().decode(Bag.self,from:JSONEncoder().encode(shop.bag))
+    let saved=shop.bag
     precondition(saved.guns==127 && saved.gun==6 && saved.suit==6)
+    shop.mode = .play;shop.pos=P(0,6)
     shop.foes=(1...6).map{Zombie(P(0,6-Float($0)))}
     shop.shoot();precondition(shop.foes.map{$0.hp}==[6,6,6,6,6,10])
     shop.buy(5);shop.cooldown=0;shop.shoot()
@@ -414,6 +389,8 @@ func test(){
     shop.foes=[Zombie(P(0,-34))]
     precondition(shop.target()==nil)
     shop.buy(6);precondition(shop.target()==0)
+    shop.start()
+    precondition(shop.bag==Bag() && shop.remainingBoxes==Set(shop.world.crates.indices))
     let lens=[V(0,1.22,0,1),V(1,0,0,0),V(0,0,-1,2)]
     precondition(projectAim(P(0,-8),camera:lens) == P.zero)
     precondition(projectAim(P(-2,-8),camera:lens) == P(-0.5,0))
@@ -438,7 +415,7 @@ func test(){
     burst.testing=true;burst.start();burst.bag.gun=2
     burst.foes=[Zombie(P(0,-2)),Zombie(P(-1,-4)),Zombie(P(1,-5))]
     burst.shoot()
-    precondition(burst.foes.map{$0.hp}==[5,5,5] && burst.bag.ammo==19)
+    precondition(burst.foes.map{$0.hp}==[5,5,5] && burst.bag.ammo==4)
     precondition(burst.explosions.isEmpty)
     var sounds=[Cue]()
     burst.playSound={sounds.append($0)}
@@ -450,13 +427,13 @@ func test(){
     var fragments=[Box]()
     Explosion(elevated,at:0).draw(at:0.2,into:&fragments)
     precondition(!fragments.isEmpty && fragments.allSatisfy{$0.center.y>=9})
-    g.shoot();precondition(g.kills==0 && g.bag.ammo==19 && g.foes.map{$0.hp}==[9])
+    g.shoot();precondition(g.kills==0 && g.bag.ammo==4 && g.foes.map{$0.hp}==[9])
     g.scoped=true
     precondition(g.target()==0)
     g.swipe(100);precondition(g.yaw>0 && g.target()==nil)
     g.swipe(-100);g.scoped=false
     let miss=Game()
-    miss.testing=true;miss.start()
+    miss.testing=true;miss.start();miss.bag.ammo=Weapon.catalog.count
     miss.foes=[Zombie(P(0,6.5)),Zombie(P(1,6)),Zombie(P(2.3,-3))]
     for gun in Weapon.catalog.indices {
         miss.bag.gun=gun;miss.cooldown=0
@@ -503,9 +480,10 @@ func test(){
         precondition(g.hp==max(0,50-hit*3))
         precondition(g.mode == (hit==17 ? .dead:.play))
     }
+    let score=Int(g.time)
+    precondition(g.bestTimes==[score])
     g.start()
-    let b=try! JSONDecoder().decode(Bag.self,from:JSONEncoder().encode(g.bag))
-    precondition(b.coins==31 && b.ammo==39 && b.gun==0 && b.suit==1 && g.hp==5)
+    precondition(g.bag==Bag() && g.hp==5 && g.time==0 && g.bestTimes==[score])
     let learner=Game()
     learner.testing=true;learner.start()
     let sample=builtInWords[0]
@@ -534,6 +512,10 @@ func test(){
     history.submit(sample.text,correct:true,hinted:true,defaults:store)
     let restored=ProgressLog(defaults:UserDefaults(suiteName:suite))
     precondition(restored.csv==history.csv && restored[sample.text].total==2)
+    let board=Game()
+    for score in [40,12,88,23,70,99] {board.recordTime(score,defaults:store)}
+    precondition(store.array(forKey:Game.scoreKey) as? [Int] == [99,88,70,40,23])
+    testWordLists(store)
     store.removePersistentDomain(forName:suite)
     print("Passed spelling history, review and CSV tests")
     print("Passed gameplay and inventory checks with",builtInWords.count,"words")
@@ -545,8 +527,8 @@ guard let gpu=MTLCreateSystemDefaultDevice() else {let alert=NSAlert();alert.mes
 let game=Game()
 let sounds=GameSounds()
 game.playSound=sounds.play
-game.progress=ProgressLog(defaults:.standard)
-if let data=UserDefaults.standard.data(forKey:"inventory"),let bag=try? JSONDecoder().decode(Bag.self,from:data){game.bag=bag}
+game.selectList(WordList.selected(.standard),defaults:.standard)
+game.bestTimes=UserDefaults.standard.array(forKey:Game.scoreKey) as? [Int] ?? []
 game.start();game.mode = .intro
 let scene=Scene(game,gpu),hud=HUD(game)
 let window=NSWindow(contentRect:scene.bounds,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
@@ -563,6 +545,7 @@ app.activate(ignoringOtherApps:true)
 let menu=NSMenu(),item=NSMenuItem(),sub=NSMenu()
 menu.addItem(item);item.submenu=sub
 sub.addItem(withTitle:"Quit Spell to Survive",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+hud.installWordMenu(menu)
 app.mainMenu=menu
 NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:nil){_ in app.terminate(nil)}
 var last=CACurrentMediaTime()
@@ -575,17 +558,29 @@ final class FrameDriver:NSObject,MTKViewDelegate {
 }
 func drawFrame(){
     let now=CACurrentMediaTime()
-    if !window.isKeyWindow && game.mode == .play {game.mode = .pause;game.keys.removeAll()}
-    game.tick(Float(min(0.08,now-last)));last=now
+    if !smoke && !window.isKeyWindow && game.mode == .play {game.mode = .pause;game.keys.removeAll()}
+    game.tick(smoke ? 1.0/30:Float(min(0.08,now-last)));last=now
     if smoke && frames==15 {game.start();game.jump()}
     if smoke && frames==20 {game.explosions=[Explosion(Zombie(P(0,-1)),at:game.time)]}
-    if smoke && frames==30 {game.mode = .play;game.scoped=true}
+    if smoke && frames==30 {game.mode = .play;game.scoped=true;game.aimVertical(1)}
+    if smoke && frames==45 {game.aimVertical(-2)}
+    if smoke && frames==49,let line=game.world.lines.first {
+        game.pos=line.start;game.ground=line.from;game.jumpHeight=0;game.verticalSpeed=0
+        game.zip()
+    }
+    if smoke && frames==83 {
+        game.ride=nil;game.ground=0;game.jumpHeight=10;game.verticalSpeed = -3
+    }
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1
-    if smoke && frames==60 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames);app.terminate(nil)}
+    if smoke && frames==90 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames);app.terminate(nil)}
 }
 let driver=FrameDriver()
 scene.delegate=driver
 scene.preferredFramesPerSecond=60
-scene.isPaused=false
+scene.isPaused=smoke
+if smoke {
+    // Drive the test independently of display refresh when the window is occluded.
+    Timer.scheduledTimer(withTimeInterval:1.0/60,repeats:true){_ in scene.draw()}
+}
 app.run()

@@ -14,7 +14,7 @@ class Scene:MTKView {
     init(_ game:Game,_ gpu:MTLDevice){
         g=game
         indices=Scenery.roundedIndices(gpu)
-        super.init(frame:NSRect(x:0,y:0,width:1100,height:700),device:gpu)
+        super.init(frame:CGRect(x:0,y:0,width:1100,height:700),device:gpu)
         depthStencilPixelFormat = .depth32Float
         clearColor=MTLClearColorMake(0.54,0.83,1,1)
         isPaused=true
@@ -52,19 +52,34 @@ class Scene:MTKView {
         terrain=Scenery(flat,gpu)
         rounded=Scenery(curves,gpu)
     }
+    private var follow=CameraFollow()
+    private var lastCameraTime:Float=0
     var aimPoint:P?
     func render(){
-        if loadedSeed != g.world.seed {loadIsland(device!)}
+        if loadedSeed != g.world.seed {
+            loadIsland(device!)
+            follow=CameraFollow();lastCameraTime=g.time
+        }
         targetIndex=nil
         guard let pass=currentRenderPassDescriptor,let drawable=currentDrawable,let cmd=queue.makeCommandBuffer() else{return}
         let f=g.forward,r=g.right
-        let distance=g.cameraDistance()
-        let eye=g.pos+g.cameraDirection*distance
+        var distance=follow.update(limit:g.cameraDistance(),dt:g.time-lastCameraTime)
+        lastCameraTime=g.time
         let aiming=g.scoped && g.mode == .play
-        let tilt:Float = distance==0 ? (aiming ? 0:0.09):0.28
-        let zoom:Float = aiming ? (g.sniper ? 6.8:3.4):1.7
-        let height:Float = aiming ? 1.2:1.75+distance*0.35
-        var camera=[V(eye.x,height+g.feet,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
+        let scopeZoom:Float=g.sniper ? 6.8:3.4
+        var scopeMix:Float=aiming ? 1:0
+        var pitch=g.scopePitch
+        if !aiming,g.ride != nil,let initialPitch=g.boardingScope {
+            scopeMix=1-smoothProgress(g.rideTime/ZipLine.boarding)
+            pitch=initialPitch
+            distance*=1-scopeMix
+        }
+        let eye=g.pos+g.cameraDirection*distance
+        let normalTilt:Float=0.09+0.19*min(1,distance/2)
+        let tilt=normalTilt*(1-scopeMix)-sin(pitch)*scopeMix
+        let zoom:Float=1.7+(scopeZoom-1.7)*scopeMix
+        let height=g.feet+1.75+distance*0.35-0.55*scopeMix
+        var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
         camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,0))
         boxes.removeAll(keepingCapacity:true)
         g.drawCrates(&boxes)
@@ -72,9 +87,9 @@ class Scene:MTKView {
             let skin=enemy ? 0x8ed637:0xffbb80
             let shirt=enemy ? 0x854acb:Skin.catalog[g.bag.suit].color
             let dark=0x192744
-            let moving=enemy || !g.keys.isDisjoint(with:["up","left","down","right"])
-            let phase=g.time*(enemy ? 6:11)+(enemy ? p.x*0.34:0)
-            let swing:Float=moving ? sin(phase)*0.46:0
+            let stride=g.strideDistance/1.45+(g.leftFoot ? 0:1)
+            let phase=enemy ? g.time*6+p.x*0.34:stride*Float.pi
+            let swing:Float=sin(phase)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
             let bob=abs(swing)*0.12+elevation
             func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ c:Int,_ radius:Float=0.04,_ tilt:Float=0,_ glow:Float=0){
                 let offset=P(cos(a),sin(a))*x+P(-sin(a),cos(a))*z
@@ -168,7 +183,10 @@ class Scene:MTKView {
                 g.drawWeapon(at:p,elevation:bob,into:&boxes)
             }
         }
-        if distance>1.7 {person(g.pos,g.yaw,false,false,0,g.feet)}
+        if distance>1.7 {
+            person(g.pos,g.yaw,false,false,0,g.feet)
+            g.drawGear(into:&boxes)
+        }
         let aim=g.target()
         targetIndex=aim
         // Adjust for range and the shoulder camera without snapping sideways to a foe.
@@ -178,8 +196,9 @@ class Scene:MTKView {
             let d=g.pos-zombie.pos
             person(zombie.pos,atan2(d.x,-d.y),true,i==aim,zombie.hp,zombie.height)
         }
-        // Explosion fragments are plain cubes and use the 36-vertex path.
+        // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count
+        g.animatePlaza(into:&boxes)
         for burst in g.explosions {burst.draw(at:g.time,into:&boxes)}
         // Reuse a buffer only after the corresponding GPU work has finished.
         slots.wait()
@@ -229,6 +248,8 @@ class Scene:MTKView {
         cmd.addCompletedHandler{ [slots] _ in slots.signal() }
         submitted=true
         enc.endEncoding();cmd.present(drawable);cmd.commit()
+#if os(macOS)
         if smoke {cmd.waitUntilCompleted();precondition(cmd.status == .completed);completedFrames+=1}
+#endif
     }
 }

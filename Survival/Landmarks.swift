@@ -1,3 +1,4 @@
+import simd
 extension Island {
     mutating func landmarks(){
         let red=0xe53e45,cream=0xfff2d2,navy=0x223c59,wood=0xa45b30
@@ -33,11 +34,7 @@ extension Island {
             blocks.append(Box(plaza,1.36,0.64,1.5,0.64,cream))
             blocks.append(Box(plaza,2,2.42,0.32,2.42,cream,radius:0.15))
             blocks.append(Box(plaza,2.23,2.18,0.18,2.18,0x33caff,material:2))
-            blocks.append(Box(plaza,2.84,0.34,1.26,0.34,0x52dfff,radius:0.16))
             for dir:Float in [-1,1] {
-                for cross:Float in [-1,1] {
-                    blocks.append(Box(plaza+P(dir,cross),1.35,0.17,1.38,0.17,0x62ddff,radius:0.08))
-                }
                 let seat=plaza+P(0,dir*4.2)
                 blocks.append(Box(seat,0.57,3,0.15,0.9,wood))
                 blocks.append(Box(seat+P(0,dir*0.4),1.01,3,0.64,0.14,wood))
@@ -51,7 +48,7 @@ extension Island {
             blocks.append(Box(pole,1.65,0.18,3.3,0.18,navy))
             blocks.append(Box(pole,3.58,0.65,1.58,0.54,navy,radius:0.09))
             for i in 0...2 {
-                blocks.append(Box(pole+P(0,0.28*side),4.04-Float(i)*0.46,0.37,0.37,0.14,[red,0xffbf26,0x30ff9d][i],radius:0.07,material:4))
+                blocks.append(Box(pole+P(0,0.28*side),4.04-Float(i)*0.46,0.37,0.37,0.14,[0x561b25,0x60411c,0x164f42][i],radius:0.07))
             }
             for j in -3...3 {
                 blocks.append(Box(P(Float(j)*0.52,-24+side*3.6),0.04,0.29,0.035,1.45,cream))
@@ -92,6 +89,106 @@ extension Island {
                     blocks.append(Box(post,-0.1,0.31,2.34,0.31,wood))
                     blocks.append(Box(post,0.9,0.36,0.14,0.36,cream))
                 }
+            }
+        }
+    }
+}
+
+extension Island {
+    mutating func decorateCoastAndVillages(){
+        let flags=[0xff5c47,0xffcf41,0x10b9b2,0xfff1d8,0x7966ee]
+        // Bunting runs from eave to eave above each market.
+        for village in villages {
+            for offset:Float in [-15,0,15] {
+                let start=village+P(offset,0)
+                for i in -6...6 {
+                    let t=Float(i)/6
+                    let p=start+P(0,t*3.9)
+                    let y=3.65+0.64*t*t
+                    blocks.append(Box(p,y,0.05,0.05,0.7,0x4c3840,pitch:-0.32*t))
+                    let color=flags[(i+6)%flags.count]
+                    blocks.append(Box(p,y-0.19,0.06,0.37,0.47,color))
+                    blocks.append(Box(p,y-0.44,0.06,0.16,0.22,color))
+                }
+            }
+        }
+        // Small sailing boats in the bays, with stepped triangular sails and pennants.
+        for (index,angle) in [Float(0.65),1.31,2.24,3.82,4.76,5.52].enumerated(){
+            let dir=P(sin(angle),cos(angle))
+            let hull=dir*(shore(dir)+11)
+            let paint=flags[index%flags.count]
+            blocks.append(Box(hull,-0.58,6.8,1.55,2.55,paint,angle,radius:0.72))
+            blocks.append(Box(hull,0.18,6.4,0.25,2.36,0xffedd2,angle))
+            blocks.append(Box(hull,3.31,0.14,6.3,0.14,0x653729,angle))
+            let axis=P(cos(angle),sin(angle))
+            for i in 0..<9 {
+                let w=Float(9-i)*0.31
+                let y=Float(i)*0.55+1.14
+                blocks.append(Box(hull+axis*(w/2+0.13),y,w,0.56,0.12,i==2 || i==6 ? paint:0xfff6e5,angle))
+                blocks.append(Box(hull-axis*(w*0.36+0.18),y,w*0.72,0.56,0.12,0xffedc5,angle))
+            }
+            blocks.append(Box(hull+axis*0.64,6.2,1.24,0.56,0.08,paint,angle))
+        }
+        // Suspended gulls around the pier and lighthouse.
+        for i in 0..<16 {
+            let p=P(Float(i%8-4)*4,i<8 ? 114:-102)
+            for side:Float in [-1,1] {
+                let y=Float(i%3)*1.4+7
+                blocks.append(Box(p+P(side*0.42,Float(i%4)),y,0.3,0.12,0.94,0xfff8eb,1.57,pitch:side*0.36))
+            }
+        }
+    }
+}
+
+extension Game {
+    // Both signals serve opposing directions along the same road.
+    static func signalLights(at seconds:Float)->[Int] {
+        switch seconds.truncatingRemainder(dividingBy:14) {
+        case 0..<5:return [0]
+        case 5..<6:return [0,1]
+        case 6..<12:return [2]
+        default:return [1]
+        }
+    }
+    func animatePlaza(into boxes:inout [Box]){
+        let active=Self.signalLights(at:time)
+        for side:Float in [-1,1] {
+            let pole=P(2.75*side,-24+side*2.78)
+            if length_squared(pole-pos)<90*90 {
+                for i in active {
+                    let c=[0xff343b,0xffc329,0x37ff94][i]
+                    boxes.append(Box(pole+P(0,0.36*side),4.04-Float(i)*0.46,0.35,0.35,0.04,c,material:4))
+                }
+            }
+            let p=P(side*10,-2)
+            guard length_squared(p-pos)<55*55 else{continue}
+            let pulse=sin(time*2.7+side)
+            let height=1.36+0.26*pulse
+            boxes.append(Box(p,2.26+height/2,0.27,height,0.27,0x4acbfa,material:4))
+            // Follow a ballistic arc from each lip to the pool. Phase offsets
+            // keep the streams continuous while individual droplets travel.
+            for j in 0..<8 {
+                let angle=Float(j)*Float.pi/4
+                let dir=P(sin(angle),cos(angle))
+                let upper=j%2==0
+                let start:Float=upper ? 0:1.03
+                let distance:Float=upper ? 0.89:0.84
+                let source:Float=upper ? 2.26+height:2.27
+                let pool:Float=upper ? 2.28:0.73
+                let clock=time*(upper ? 1.38:1.12)+Float(j)*0.17
+                let phase=clock-floor(clock)
+                let count=upper ? 7:10
+                for k in 0..<count {
+                    let t=(Float(k)+phase)/Float(count)
+                    let y=source+(pool-source)*t+1.1*t*(1-t)
+                    let size:Float=k%3==0 ? 0.114:0.091
+                    let color=k%3==0 ? 0xc3faff:0x58d6ff
+                    boxes.append(Box(p+dir*(start+distance*t),y,size,size*1.5,size,color,material:4))
+                }
+                let impact=p+dir*(start+distance)
+                let splash=4*phase*(1-phase)
+                boxes.append(Box(impact+dir*(0.21*phase),pool+0.18*splash,0.11,0.09,0.11,0xe2ffff,material:4))
+                boxes.append(Box(impact,pool+0.02,0.23+phase*0.18,0.04,0.22,0xaff7ff,material:4))
             }
         }
     }
