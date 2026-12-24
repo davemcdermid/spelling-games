@@ -200,6 +200,7 @@ final class TouchHUD:UIView,GameControls {
         if g.mode == .play && g.hurt>1.66 {UIColor.red.withAlphaComponent(0.2).setFill();ctx.fill(area)}
         panel.layout(g,review,aim:aim,target:target)
         shown=g.mode
+        if g.mode == .play {g.drawRadar(ctx,in:panel.radarFrame)}
         for item in panel.items {paint(item)}
     }
     private func paint(_ item:Panel.Item){

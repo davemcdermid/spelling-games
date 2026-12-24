@@ -1,5 +1,18 @@
 import simd
 func testExploration(){
+    let seasons:[Season]=[.winter,.winter,.spring,.spring,.spring,.summer,.summer,.summer,.autumn,.autumn,.autumn,.winter]
+    for month in 1...12 {
+        precondition(Season.calendarSeason(month:month,southern:false)==seasons[month-1])
+        precondition(Season.calendarSeason(month:month,southern:true)==seasons[(month+5)%12])
+    }
+    let menu=Game()
+    precondition(menu.seasonChoice == .auto && menu.season == Season.current)
+    menu.seasonChoice = .autumn;menu.start()
+    precondition(menu.season == .autumn)
+    let seed=menu.world.seed
+    menu.mode = .pause;menu.seasonChoice = .winter
+    precondition(menu.season == .winter && menu.world.seed==seed)
+    menu.seasonChoice = .auto;precondition(menu.season == Season.current)
     precondition(Daylight(0).sun==Daylight(300).sun)
     precondition(Daylight(75).sun.w==1 && Daylight(75).moon.w==0)
     precondition(Daylight(225).sun.w==0 && Daylight(225).moon.w==1)
@@ -68,7 +81,7 @@ func testExploration(){
     g.cycleWeapon(-1);precondition(g.bag.gun==0)
     g.cycleWeapon(-1);precondition(g.bag.gun==5)
     g.equip(3);precondition(g.bag.gun==5)
-    g.equip(0);precondition(g.bag.gun==0 && g.bag.ammo==5 && g.cooldown==0.4)
+    g.equip(0);precondition(g.bag.gun==0 && g.bag.ammo==10 && g.cooldown==0.4)
     g.jump();g.advancePlayer(.zero,0.1)
     precondition(g.jumpHeight>0)
     let speed=g.verticalSpeed
@@ -86,6 +99,57 @@ func testExploration(){
         g.world=Island(seed:seed)
         precondition(g.world.crates.count==16 && !g.world.blocked(P(0,6),0.5))
         for p in g.world.crates {precondition(!g.world.blocked(p,0.5) && g.world.house(p)==nil)}
+        // The central avenue stays clear between the new parked cars and street trees.
+        precondition(length(g.walk(P(0,6),P(0,-88),0).0-P(0,-82))<0.01)
+        precondition(g.world.blocked(P(2.05,-24.3),0.45))
+        precondition(Island.bridgeX==[0,72])
+        for x in -90...90 {
+            let p=P(Float(x),20)
+            let deck=abs(x)<=2 || abs(x-72)<=2
+            precondition(g.world.blocked(p,0.45) != deck)
+        }
+        for x in Island.bridgeX {
+            for side:Float in [-1,1] {
+                let start=P(x,20+side*12),finish=P(x,20-side*12)
+                precondition(length(g.walk(start,finish-start,0).0-finish)<0.01)
+                var z=Zombie(start+P(6,0))
+                g.pos=finish+P(6,0)
+                for _ in 0..<260 {
+                    let d=g.pursuit(z)-z.pos
+                    z.pos=g.walk(z.pos,d/max(1,length(d)/0.2),0).0
+                }
+                precondition(length(z.pos-g.pos)<0.3,"Bridge pursuit failed at \(z.pos)")
+            }
+        }
+        var connected:Set<P>=[.zero],queue=[P.zero]
+        while let tile=queue.popLast() {
+            for offset in [P(4,0),P(-4,0),P(0,4),P(0,-4)] {
+                let q=tile+offset
+                if g.world.streets.contains(q) && !connected.contains(q) && !g.world.blocked(q,0.45) {
+                    connected.insert(q);queue.append(q)
+                }
+            }
+        }
+        let city=g.world.buildings.filter{$0.floors>1}
+        precondition(city.count==32)
+        for start in stride(from:0,to:city.count,by:4) {
+            let block=city[start..<start+4]
+            precondition(Set(block.map{$0.front}).count==4)
+            let center=block.reduce(P.zero){$0+$1.center}/4
+            precondition(!g.world.streets.contains(center))
+        }
+        for b in g.world.buildings {
+            let setback:Float=b.floors>1 || b.front.x != 0 ? 12:10
+            let street=b.point(P(0,setback))
+            let tile=P(round(street.x/4),round(street.y/4))*4
+            if b.floors>1 {
+                for side in [P(0,1),P(0,-1),P(1,0),P(-1,0)] {
+                    precondition(!g.world.nearStreet(b.center+side*6,5.99))
+                }
+            }
+            precondition(connected.contains(tile),"Disconnected door at \(street) seed \(seed)")
+            precondition(length(g.walk(street,(4-setback)*b.front,0).0-b.point(P(0,4)))<0.01)
+        }
         precondition(g.world.guides.count==5)
         for (i,guide) in g.world.guides.enumerated() {
             let p=guide.pos
@@ -130,17 +194,17 @@ func testExploration(){
             precondition(g.ride==nil)
         }
         let launch=g.world.buildings[0]
-        g.pos=launch.center+P(0,-5);g.ground=launch.roof
+        g.pos=launch.point(P(0,-5));g.ground=launch.roof
         g.jump()
-        for _ in 0..<30 {g.advancePlayer(P(0,-0.1),0.02)}
+        for _ in 0..<30 {g.advancePlayer(launch.vector(P(0,-0.1)),0.02)}
         precondition(g.parachute && g.verticalSpeed >= -3)
         for _ in 0..<550 {g.advancePlayer(.zero,0.02)}
         precondition(g.feet==0 && !g.parachute)
         for home in g.world.buildings {
             let p=home.center
-            g.pos=p+P(0,7);g.ground=0
+            g.pos=home.point(P(0,7));g.ground=0
             func go(_ x:Float,_ z:Float){
-                let target=p+P(x,z)
+                let target=home.point(P(x,z))
                 g.advancePlayer(target-g.pos,0.02)
                 precondition(length(g.pos-target)<0.02,"Blocked at \(g.pos) heading to \(target) at \(g.ground) lift \(g.jumpHeight) in \(p) seed \(seed)")
             }
@@ -168,13 +232,13 @@ func testExploration(){
     let tower=g.world.buildings[0]
     // Drift over the stair opening, then walk back up to the roof.
     for x:Float in [4,5.95] {
-        g.pos=tower.center+P(x,-3.1)
+        g.pos=tower.point(P(x,-3.1))
         g.ground=0;g.jumpHeight=tower.roof+1;g.verticalSpeed = -3
-        for _ in 0..<7 {g.advancePlayer(P(0,0.1),0.02)}
+        for _ in 0..<7 {g.advancePlayer(tower.vector(P(0,0.1)),0.02)}
         precondition(!g.parachute && g.jumpHeight==0)
         precondition(abs(g.ground-(tower.roof-0.45))<0.001)
-        g.advancePlayer(P(0,-1),0.02)
-        precondition(g.ground==tower.roof && g.pos.y<tower.center.y-3)
+        g.advancePlayer(tower.vector(P(0,-1)),0.02)
+        precondition(g.ground==tower.roof && tower.local(g.pos).y < -3)
     }
     var camera=CameraFollow()
     precondition(camera.update(limit:0,dt:0.016)==0)
@@ -182,11 +246,11 @@ func testExploration(){
     precondition(first>0 && first<1)
     precondition(camera.update(limit:0.2,dt:0.016)==0.2)
     for direction:Float in [-1,1] {
-        g.pos=tower.center+P(4,-3*direction)
+        g.pos=tower.point(P(4,-3*direction))
         g.ground=direction<0 ? 0:Building.rise
         for _ in 0..<90 {
             let before=g.scopeEye
-            g.advancePlayer(P(0,direction/15),1/60)
+            g.advancePlayer(tower.vector(P(0,direction/15)),1/60)
             precondition(abs(abs(g.scopeEye-before)-0.05)<0.001,"Uneven stair movement")
         }
     }
@@ -202,13 +266,13 @@ func testExploration(){
         }
         precondition(climber.climb==nil && climber.height==tower.roof)
         precondition(!tower.solid(climber.pos,0.45,climber.height))
-        precondition(!tower.stair(climber.pos-tower.center))
+        precondition(!tower.stair(tower.local(climber.pos)))
     }
     // Run a full pursuit at both normal and late-game movement speeds.
     for stride:Float in [0.075,0.32] {
-        var walker=Zombie(tower.center+P(0,7))
+        var walker=Zombie(tower.point(P(0,7)))
         func chase(_ local:P,_ floor:Float,_ label:String){
-            g.pos=tower.center+local;g.ground=floor
+            g.pos=tower.point(local);g.ground=floor
             for _ in 0..<Int(210/stride) {
                 if length(walker.pos-g.pos)<0.9 && abs(walker.height-floor)<0.4 {return}
                 let delta=g.pursuit(walker)-walker.pos

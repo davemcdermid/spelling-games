@@ -8,12 +8,20 @@ struct Spelling {
     var prompt:String {phrase.isEmpty ? text : text+". "+phrase+" [[slnc 1000]] "+text+"."}
 }
 struct Bag:Equatable {
-    var coins=0, ammo=5, guns=1, suits=1, gun=0, suit=0
+    var coins=0, guns=1 | (1<<Weapon.grenadeIndex), suits=1, gun=0, suit=0
+    private(set) var rounds=Weapon.catalog.map{$0.initial}
+    func owns(_ i:Int)->Bool {guns & (1<<i) != 0}
+    mutating func refill(_ i:Int){rounds[i]+=Weapon.catalog[i].pack}
+    var ammo:Int {
+        get {rounds[gun]}
+        set {rounds[gun]=newValue}
+    }
 }
+enum Landscape:Float {case fixed,grass,canopy,evergreen,roof,shrub}
 struct Box {
     var center:V, size:V, style:V
-    init(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ angle:Float=0, radius:Float=0, material:Float=0, pitch:Float=0){
-        style=V(radius,material,pitch,0)
+    init(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ angle:Float=0, radius:Float=0, material:Float=0, pitch:Float=0, landscape:Landscape = .fixed){
+        style=V(radius,material,pitch,landscape.rawValue)
         center=V(p.x,y,p.y,angle)
         size=V(w,h,d,Float(color))
     }
@@ -24,6 +32,7 @@ struct Island {
     var relics=[(P,ForestRelic)]()
     let seed:UInt64
     let phase:P
+    var streets=Set<P>()
     var villages=[P]()
     var guides=[Guide]()
     var obstacles=[CameraObstacle]()
@@ -40,13 +49,16 @@ struct Island {
         connectRoofs()
     }
     func blocked(_ p:P,_ pad:Float,_ height:Float=0)->Bool {
+        riverBarrier(p,pad:pad) || solidObstacle(p,pad,height)
+    }
+    func solidObstacle(_ p:P,_ pad:Float,_ height:Float)->Bool {
         if length_squared(p)>96*96 && length(p)>shore(p) && !(abs(p.x)<1.7 && p.y>111 && p.y<124.3) {return true}
         if let b=house(p,margin:pad),b.solid(p,pad,height) {return true}
         return walls.contains { abs(p.x-$0.0.x)<$0.1+pad && abs(p.y-$0.0.y)<$0.1+pad }
     }
     func clear(_ a:P,_ b:P,_ height:Float=0)->Bool {
         let steps=Int(length(b-a)*3)+1
-        for i in 1..<steps where blocked(a+(b-a)*Float(i)/Float(steps),0.1,height){return false}
+        for i in 1..<steps where solidObstacle(a+(b-a)*Float(i)/Float(steps),0.1,height){return false}
         return true
     }
 }
@@ -92,6 +104,12 @@ class Game {
     var weapon:Weapon {Weapon.catalog[bag.gun]}
     var sniper:Bool {bag.gun==5}
     lazy var world=Island()
+    var seasonChoice=Season.auto {
+        didSet {season=seasonChoice == .auto ? Season.current:seasonChoice}
+    }
+    private(set) var season=Season.current
+    var streak=0
+    var streakLabel:String {"Streak \(streak)/5   •   +10 bonus coins"}
     var bag=Bag(), mode=Mode.intro, keys=Set<String>()
     let maxHP=50
     var pos=P(0,6), yaw:Float=0, hp=5, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
@@ -102,6 +120,7 @@ class Game {
     var landingTime:Float=0
     var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
     var explosions=[Explosion]()
+    var grenade:Grenade?
     var foes=[Zombie](), kills=0, tab=0
     var word=builtInWords[0], answer="", note="", hint=false
     var retry=false
@@ -138,12 +157,13 @@ class Game {
         defaults?.set(bestTimes,forKey:Game.scoreKey)
     }
     // Only active survival time advances the difficulty.
-    var spawnInterval:Float {max(0.85,12*pow(0.5,time/60))}
-    var zombieLimit:Int {min(50,2+Int(time/7))}
+    var spawnInterval:Float {max(2,16*pow(0.5,time/90))}
+    var zombieLimit:Int {min(25,2+Int(time/7))}
     var zombieSpeed:Float {min(4,1+time/80)}
     func equip(_ index:Int){
         guard Weapon.catalog.indices.contains(index),bag.guns & (1<<index) != 0,bag.gun != index else{return}
         bag.gun=index
+        if index==Weapon.grenadeIndex {scoped=false}
     }
     func cycleWeapon(_ direction:Int){
         let count=Weapon.catalog.count
@@ -153,10 +173,12 @@ class Game {
         }
     }
     func start(){
+        if seasonChoice == .auto {season=Season.current}
+        streak=0
         bag=Bag();tab=0;stick = .zero
         answer="";hint=false;retry=false;note=""
         world=Island()
-        explosions.removeAll()
+        explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
         ride=nil;rideTime=0;parachute=false
         landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
@@ -165,6 +187,7 @@ class Game {
         foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
     }
     func target(excluding hits:[Int]=[])->Int? {
+        if bag.gun==Weapon.grenadeIndex {return nil}
         if scoped {return scopeTarget(excluding:hits)}
         var best=weapon.range, index:Int?
         for (i,zombie) in foes.enumerated() where !hits.contains(i){
@@ -183,6 +206,12 @@ class Game {
     }
     func shoot(){
         guard cooldown<=0 && bag.ammo>0 else{return}
+        if bag.gun==Weapon.grenadeIndex {
+            guard mode == .play,grenade==nil else{return}
+            grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
+            cooldown=weapon.delay;bag.ammo-=1
+            return
+        }
         cooldown=weapon.delay; bag.ammo-=1;playSound?(weapon.sound)
         var hits=[Int]()
         for _ in 0..<weapon.targets{
@@ -201,6 +230,7 @@ class Game {
         guard mode == .play else{return}
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
         updateDrops()
+        advanceGrenade(dt)
         let cutoff=time-Explosion.lifetime
         explosions.removeAll{$0.start<=cutoff}
         func held(_ s:String)->Float {keys.contains(s) ? 1:0}
@@ -264,6 +294,7 @@ class Game {
     }
     func skipWord()->Bool {
         guard mode == .spell else{return false}
+        streak=0
         nextWord()
         return true
     }
@@ -276,13 +307,22 @@ class Game {
     func check(){
         guard !answer.isEmpty else{return}
         recordAnswer()
-        if answer==word.text {bag.coins+=reward;let n=reward;nextWord();note="+\(n) \(n==1 ? "coin":"coins")!  Next word"}
-        else {retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()}
+        if answer==word.text {
+            streak+=1
+            let bonus=streak==5
+            if bonus {streak=0}
+            let n=reward
+            bag.coins+=n+(bonus ? 10:0)
+            nextWord()
+            note=bonus ? "5 in a row!   +\(n) earned   +10 bonus coins!" : "+\(n) \(n==1 ? "coin":"coins")!  Next word"
+        } else {
+            streak=0;retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()
+        }
     }
     var healAmount:Int {min(10,maxHP-hp)}
     var rows:[String] {
         if tab==0 {return [hp>=maxHP ? "Full health":"Restore \(healAmount) HP    •    5 coins"]}
-        if tab==1 {return ["20 rounds"]+Weapon.catalog.map{$0.name}}
+        if tab==1 {return Weapon.catalog.map{$0.name}}
         return Skin.catalog.map{$0.name}
     }
     func buy(_ i:Int){
@@ -295,9 +335,31 @@ class Game {
             if hp>=maxHP {note="Already healthy";return}
             if pay(5){hp+=healAmount;note="Health now \(hp) / \(maxHP) HP"}
         } else if tab==1 {
-            if i==0 {if pay(4){bag.ammo+=20}}
-            else if bag.guns & (1<<(i-1)) != 0 {bag.gun=i-1;note="Equipped "+weapon.name}
-            else {note="Find a mystery box to unlock weapons";return}
+            guard bag.owns(i) else{note="Unlock this weapon in a mystery box";return}
+            let item=Weapon.catalog[i]
+            if pay(item.price){
+                bag.refill(i)
+                note="+\(item.pack) "+item.name+(i==Weapon.grenadeIndex ? "":" rounds")
+            }
         } else if pay(bag.suits & (1<<i) == 0 ? Skin.catalog[i].price:0){bag.suits |= 1<<i;bag.suit=i}
+    }
+}
+
+enum Season:String,CaseIterable {
+    case auto="Auto",spring="Spring",summer="Summer",autumn="Autumn",winter="Winter"
+    var action:String {"season-"+rawValue}
+    func title(_ game:Game)->String {self == .auto && game.seasonChoice == .auto ? "Auto · "+game.season.rawValue:rawValue}
+    static func calendarSeason(month:Int, southern:Bool)->Season {
+        let index=((month%12)/3+(southern ? 2:0))%4
+        return [Season.winter,.spring,.summer,.autumn][index]
+    }
+    static var current:Season {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone = .current
+        let month=calendar.component(.month,from:Date())
+        // Use the device region as a hemisphere estimate without requesting location.
+        let south:Set<String>=["AO","AQ","AR","AU","BO","BR","BW","BI","CL","CD","CG","KM","FJ","FK","PF","TF","ID","LS","MG","MW","MU","YT","MZ","NA","NC","NZ","PG","PY","PE","RE","RW","WS","SC","SB","ZA","GS","SZ","TZ","TL","TO","TV","UY","VU","ZM","ZW"]
+        let region=(Locale.current as NSLocale).object(forKey:.countryCode) as? String ?? ""
+        return calendarSeason(month:month,southern:south.contains(region))
     }
 }

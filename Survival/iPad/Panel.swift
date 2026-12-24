@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import simd
 
 // Landscape design coordinates. The renderer and hit testing use the same rectangles.
@@ -11,6 +12,7 @@ struct Panel {
     let width:CGFloat,height:CGFloat
     var x:CGFloat {width/2}
     var y:CGFloat {height/2}
+    var radarFrame:CGRect {CGRect(x:width-154.5,y:91.5,width:137,height:137)}
     var joystick:CGPoint {CGPoint(x:130,y:height-147)}
     static let mint=0x79efbc,gold=0xffd05a
     func hit(_ p:CGPoint)->String? {
@@ -44,11 +46,14 @@ struct Panel {
                     title("#\(i+1)     "+duration(score),y-102+CGFloat(i)*37,23,i==0 ? gold:0xffffff)
                 }
             } else {
-                title("Move with the left stick. Drag the view to aim.",y-158,23)
-                title("Hold Fire to shoot. Tap your weapon to switch.",y-103)
-                title("Spell for coins and spend them in Shops.",y-48,21,mint)
-                title("Find gold boxes for weapons. Ride zip lines downhill.",y+7)
-                title("Best time   "+duration(g.bestTimes.first ?? 0),y+66,22,gold)
+                title("Move with the left stick. Drag the view to aim.",y-177,22)
+                title("Hold Fire to shoot. Tap your weapon to switch.",y-135)
+                title("Spell for coins and spend them in Shops.",y-93,21,mint)
+                title("Find gold boxes for weapons. Ride zip lines downhill.",y-51)
+                title("Best time   "+duration(g.bestTimes.first ?? 0),y-7,20,gold)
+                for (i,choice) in Season.allCases.enumerated() {
+                    add(choice.title(g),x+CGFloat(i-2)*136,y+66,128,56,choice.action,g.seasonChoice==choice ? .primary:.button,0xffffff,16)
+                }
             }
             add("List   •   "+g.progress.list.rawValue,x-151,y+151,286,60,"l")
             add("Spelling progress",x+151,y+151,286,60,"p")
@@ -60,7 +65,7 @@ struct Panel {
             }
         case .spell,.mystery:
             let box=g.mode == .mystery
-            title(box ? "MYSTERY BOX   •   ONE TRY":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s"),y-262,27,gold)
+            title(box ? "MYSTERY BOX   •   ONE TRY":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
             title(g.hint ? "Study   "+g.word.text.uppercased():g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and spell the word",y-205,22,mint)
             title(g.answer.uppercased()+"_",y-151,32)
             title(g.note.hasPrefix("Try") ? "Try again for 1 coin":g.note,y-109,17,gold)
@@ -86,18 +91,17 @@ struct Panel {
             add("Back to island",x,y+100,375,62,"return",.primary)
         case .shop:
             title("SHOPS     •     \(g.bag.coins) coins     •     \(g.hp) HP",y-270,24,gold)
-            for (i,label) in ["Health","Ammo & weapons","Skins"].enumerated(){
+            for (i,label) in ["Health","Ammo","Skins"].enumerated(){
                 add(label,x+CGFloat(i-1)*238,y-212,230,48,"shop\(i)",g.tab==i ? .primary:.button)
             }
             for (i,name) in g.rows.enumerated(){
                 var detail=name
                 if g.tab==1 {
-                    if i==0 {detail="20 rounds   •   4 coins"}
-                    else {
-                        let gun=Weapon.catalog[i-1]
-                        let owned=g.bag.guns & (1<<(i-1)) != 0
-                        detail+="   •   \(gun.damage) damage   •   "+(g.bag.gun==i-1 ? "Equipped":owned ? "Equip":"Box only")
-                    }
+                    let item=Weapon.catalog[i]
+                    let stock=g.bag.owns(i) ? "\(g.bag.rounds[i]) left":"Locked"
+                    let row="\(i+2)    \(name)    •    \(stock)    •    +\(item.pack) for \(item.price) coins"
+                    add(row,x,y-155+CGFloat(i)*50,700,46,String(i+2),g.bag.gun==i ? .primary:.button)
+                    continue
                 } else if g.tab==2 {
                     let skin=Skin.catalog[i]
                     detail+="   •   "+skin.detail+"   •   "+(g.bag.suit==i ? "Equipped":g.bag.suits & (1<<i) != 0 ? "Equip":"\(skin.price) coins")
@@ -135,15 +139,7 @@ struct Panel {
         add("Spell",width-287,46,104,56,"t",.primary)
         add("Shops",width-173,46,104,56,"b")
         add("Pause",width-64,46,94,56,"esc")
-        add("",width-86,160,137,137,"",.panel)
         if g.fallingBox != nil {add("Box incoming!",width-86,250,144,34,"",.panel,gold,15)}
-        for foe in g.foes {
-            radar(foe.pos-g.pos,g,false)
-        }
-        for i in g.remainingBoxes {
-            radar(g.world.crates[i]-g.pos,g,true)
-        }
-        add("▲",width-86,160,20,20,"",.text,mint,13)
         if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
         else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
@@ -157,16 +153,130 @@ struct Panel {
         add("",x+x*CGFloat(dot.x),y+y*CGFloat(dot.y),14,14,"",.marker,0xff233b)
         add("",joystick.x,joystick.y,194,194,"move",.circle)
         add("",joystick.x+CGFloat(g.stick.x)*66,joystick.y-CGFloat(g.stick.y)*66,72,72,"",.circle,mint)
-        add("Fire",width-106,height-190,126,126,"fire",.warning)
+        add(g.bag.gun==Weapon.grenadeIndex ? "Throw":"Fire",width-106,height-190,126,126,"fire",.warning)
         add("Jump",width-244,height-154,114,76,"j")
-        add(g.scoped ? "Unscope":"Scope",width-242,height-265,124,78,"f",g.scoped ? .primary:.button)
+        if g.bag.gun != Weapon.grenadeIndex {add(g.scoped ? "Unscope":"Scope",width-242,height-265,124,78,"f",g.scoped ? .primary:.button)}
         add("♥   \(g.hp) / \(g.maxHP) HP",width-126,height-56,204,58,"",.panel,0xff8399,22)
     }
-    mutating func radar(_ offset:P,_ game:Game,_ box:Bool){
-        guard length(offset)<23 else{return}
-        let cx=width-86+CGFloat(dot(offset,game.right))*2.6
-        let cy=160-CGFloat(dot(offset,game.forward))*2.6
-        if box {add("?",cx,cy,20,22,"",.text,Self.gold,17)}
-        else {add("",cx,cy,7,7,"",.marker,0xff576c)}
+}
+
+// Both HUDs use top-left coordinates. The map rotates beneath a fixed player arrow.
+extension Game {
+    func drawRadar(_ ctx:CGContext,in frame:CGRect){
+        ctx.saveGState()
+        defer {ctx.restoreGState()}
+        let border=CGPath(roundedRect:frame,cornerWidth:14,cornerHeight:14,transform:nil)
+        ctx.addPath(border);ctx.clip()
+        func ink(_ rgb:Int)->CGColor {
+            CGColor(red:CGFloat(rgb>>16)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
+        }
+        let deep=ink(0x0c2135),water=ink(0x1e7195),land=ink(0x173c40),cream=ink(0xffe6ab)
+        let scale=frame.width/56
+        let r=right,f=forward
+        func screen(_ p:P)->CGPoint {
+            let d=p-pos
+            return CGPoint(x:CGFloat(dot(d,r)),y:CGFloat(-dot(d,f)))
+        }
+        func square(_ p:P,_ w:Float,_ h:Float)->CGRect{
+            CGRect(x:CGFloat(p.x-w/2),y:CGFloat(p.y-h/2),width:CGFloat(w),height:CGFloat(h))
+        }
+        ctx.translateBy(x:frame.midX,y:frame.midY)
+        ctx.scaleBy(x:scale,y:scale)
+        ctx.saveGState()
+        ctx.rotate(by:-CGFloat(yaw))
+        ctx.translateBy(x:-CGFloat(pos.x),y:-CGFloat(pos.y))
+        ctx.setFillColor(water);ctx.fill(square(pos,84,84))
+        // Clip roads to the actual shoreline and use the same river tiles as terrain.
+        let island=CGMutablePath()
+        for i in 0..<128 {
+            let a=Float(i)*Float.pi/64
+            let dir=P(sin(a),cos(a)),p=dir*world.shore(dir)
+            let q=CGPoint(x:CGFloat(p.x),y:CGFloat(p.y))
+            if i==0 {island.move(to:q)} else {island.addLine(to:q)}
+        }
+        island.closeSubpath()
+        ctx.setFillColor(land);ctx.addPath(island);ctx.fillPath()
+        ctx.saveGState()
+        ctx.addPath(island);ctx.clip()
+        let roads=CGMutablePath()
+        for p in world.streets where length_squared(p-pos)<44*44 {
+            let size=world.streetSize(at:p)
+            roads.addRect(square(p,size.x,size.y))
+        }
+        ctx.setFillColor(ink(0x43596a));ctx.addPath(roads);ctx.fillPath()
+        ctx.setFillColor(water)
+        if abs(pos.y-20)<52 {
+            for i in -32...32 {
+                let p=P(Float(i)*4,20)
+                ctx.fill(square(p,4.05,world.inRiver(p+P(0,8)) ? 20:12))
+            }
+        }
+        ctx.restoreGState()
+        for x in Island.bridgeX {
+            let p=P(x,20)
+            ctx.setFillColor(cream);ctx.fill(square(p,6.8,13))
+            ctx.setFillColor(ink(0xab724a));ctx.fill(square(p,4.9,13))
+        }
+        ctx.setFillColor(cream);ctx.fill(square(P(0,118),3.6,13))
+        let tower=ink(0x7994ad),cottage=ink(0xc28e6b),door=ink(0x9affd4)
+        for b in world.buildings where length_squared(b.center-pos)<49*49 {
+            let rect=square(b.center,12,12)
+            ctx.setFillColor(b.floors==1 ? cottage:tower);ctx.fill(rect)
+            ctx.setStrokeColor(deep);ctx.setLineWidth(0.55);ctx.stroke(rect)
+            ctx.setFillColor(door)
+            ctx.fill(square(b.point(P(0,6)),b.front.x==0 ? 3.6:1.2,b.front.x==0 ? 1.2:3.6))
+        }
+        ctx.restoreGState()
+        func disc(_ p:CGPoint,_ size:CGFloat,_ c:CGColor){
+            ctx.setFillColor(c)
+            ctx.fillEllipse(in:CGRect(x:p.x-size,y:p.y-size,width:size*2,height:size*2))
+        }
+        func icon(_ at:P,_ kind:String){
+            let p=screen(at)
+            guard max(abs(p.x),abs(p.y))<30 else{return}
+            ctx.saveGState();defer{ctx.restoreGState()}
+            ctx.translateBy(x:p.x,y:p.y)
+            disc(.zero,3.25,deep)
+            func bar(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ color:CGColor){
+                ctx.setFillColor(color);ctx.fill(CGRect(x:x,y:y,width:w,height:h))
+            }
+            switch kind {
+            case "fountain":
+                disc(.zero,2.35,ink(0x66dcff));disc(.zero,1.55,water);disc(.zero,0.75,cream)
+            case "market":
+                bar(-1.8,-1,3.6,3,cream);bar(-1,0,2,2,deep)
+                bar(-2.4,-1.8,4.8,1.5,ink(0xff765c))
+                for x:CGFloat in [-1.5,0.65] {bar(x,-1.8,0.85,1.5,cream)}
+            case "beacon":
+                bar(-1,-1.65,2,4,cream);bar(-1,-0.1,2,1,ink(0xf64c45))
+                bar(-1.8,-1.95,3.6,1.25,ink(0xffc445))
+            case "pier":
+                bar(-0.35,-2.2,0.7,4.2,cream);bar(-1.55,-1.15,3.1,0.65,cream)
+                bar(-2,0.65,4,0.75,cream)
+            default:
+                ctx.rotate(by:.pi/4);bar(-1.55,-1.55,3.1,3.1,ink(0xd9a3ff))
+            }
+        }
+        icon(P(0,-106),"beacon");icon(P(0,119),"pier")
+        for side:Float in [-1,1] {icon(P(side*10,0),"fountain")}
+        for v in world.villages {icon(v,"market")}
+        for (p,_) in world.relics {icon(p,"relic")}
+        for i in remainingBoxes {
+            let p=screen(world.crates[i])
+            disc(p,2.85,deep)
+            ctx.setStrokeColor(ink(0xffcf42));ctx.setLineWidth(0.86);ctx.setLineCap(.round)
+            ctx.move(to:CGPoint(x:p.x-1,y:p.y-1))
+            ctx.addCurve(to:CGPoint(x:p.x,y:p.y+0.45),control1:CGPoint(x:p.x-0.6,y:p.y-3.3),control2:CGPoint(x:p.x+2.8,y:p.y-1.4))
+            ctx.strokePath()
+            disc(CGPoint(x:p.x,y:p.y+1.6),0.46,ink(0xffcf42))
+        }
+        let red=ink(0xff4858)
+        for z in foes {
+            let p=screen(z.pos)
+            disc(p,1.99,deep);disc(p,1.49,red)
+        }
+        ctx.move(to:CGPoint(x:0,y:-3.25));ctx.addLine(to:CGPoint(x:2.72,y:2.45))
+        ctx.addLine(to:CGPoint(x:0,y:1.54));ctx.addLine(to:CGPoint(x:-2.72,y:2.45));ctx.closePath()
+        ctx.setStrokeColor(deep);ctx.setFillColor(door);ctx.setLineWidth(0.64);ctx.drawPath(using:.fillStroke)
     }
 }

@@ -17,52 +17,91 @@ extension Island {
     func shore(_ p:P)->Float {
         let angle=atan2(p.x,p.y)
         let waves=10*sin(3*angle+phase.x)+6*cos(7*angle+phase.y)
-        return 112+sin(angle)*waves
+        // Leave land beyond both northern corners of the expanded street grid.
+        let diagonal=abs(sin(2*angle))
+        let corner=smoothProgress((diagonal-0.7)/0.27)
+        let minimum=cos(angle)<0 ? 96+29*corner:96+10*corner
+        return max(112+sin(angle)*waves,minimum)
     }
     mutating func generate(_ rng:inout IslandRandom){
         let sides:[Float]=[-1,1]
-        let northRoad=Float(rng.pick([-72,-56,-40]))
-        let west=Float(rng.pick([40,52,64])),east=Float(rng.pick([40,52,64]))
+        let northRoad=Float(rng.pick([-88,-48]))
         for side in sides {
-            villages.append(P(side*Float(rng.pick([32,44,56])),Float(rng.pick([20,32,44,56]))))
+            villages.append(P(side*Float(rng.pick([32,36])),Float(rng.pick([52,56]))))
         }
         guides=[
             Guide(pos:P(-1.6,3),color:0xff8042,tip:"Mia • Spell words to earn coins!"),
-            Guide(pos:villages[0]+P(0,2.3),color:0x14bfa2,tip:"Kai • Zombies can climb walls!"),
+            Guide(pos:villages[0]+P(-3.5,1.05),color:0x14bfa2,tip:"Kai • Zombies can climb walls!"),
             Guide(pos:P(16,northRoad+1),color:0xffcc27,tip:"Zoe • Zip lines only go downhill."),
-            Guide(pos:villages[1]+P(0,2.3),color:0xf05a99,tip:"Ivy • Gold boxes hold weapons!"),
+            Guide(pos:villages[1]+P(-3.5,1.05),color:0xf05a99,tip:"Ivy • Gold boxes hold weapons!"),
             Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!")
         ]
-        func onRoad(_ p:P,_ settlements:[P],_ margin:Float)->Bool {
-            if abs(p.x)<margin {return true}
-            let end=p.x<0 ? west:east
-            if abs(p.x)<end+margin && (abs(p.y+24)<margin || abs(p.y-northRoad)<margin){return true}
-            let village=settlements[p.x<0 ? 0:1]
-            return abs(p.y-village.y)<margin && abs(p.x)<abs(village.x)+14+margin
+        let palette=[0xffa15a,0x51bcd4,0xf87265,0x9187dd,0x39bc9e,0xffd465]
+        // Each 2x2 block has one entrance on each of its four outer streets.
+        // Reverse the pattern between blocks to break up the frontage.
+        for side in sides {
+            for row in 0...1 {
+                for col in 0...1 {
+                    let center=P(side*Float(20+40*col),Float(-28-40*row))
+                    paveBlock(center)
+                    let clockwise=rng.pick([0,1])==0
+                    for dx in sides {
+                        for dz in sides {
+                            let front=(dx==dz)==clockwise ? P(dx,0):P(0,dz)
+                            building(center+P(dx,dz)*8,rng.pick([2,3,4,5,6]),rng.pick(palette),front:front)
+                        }
+                    }
+                }
+            }
         }
+        for center in villages {
+            for side in sides {
+                for col in -1...1 {
+                    let p=center+P(Float(col*16),side*10)
+                    // End cottages open onto side streets, middle doors face the market.
+                    let front=col==0 ? P(0,-side):P(Float(col),0)
+                    building(p,1,rng.pick([0xffda96,0xff9981,0x8ae3cb,0xfbeaab]),front:front)
+                }
+            }
+        }
+        layStreets()
+        riverBridges()
+        riverBanks()
         blocks.append(Box(.zero,-1.5,550,1,550,0x15bfda,material:2))
         for i in -33...33 {
             for j in -33...33 {
                 let p=P(Float(i),Float(j))*4
                 let coast=shore(p)-length(p)
-                if coast < -3.6 {continue}
-                let road=onRoad(p,villages,2)
-                let sand=coast<4
+                if coast < -3.6 || inRiver(p) {continue}
+                let road=streets.contains(p)
+                let sand=coast<4 && !road
+                let lane = !road && buildings.contains{$0.contains(p,margin:2.1)}
                 let color=sand ? 0xf4d487:road ? (j>0 && i != 0 ? 0xd2a067:0x535c73):0x73cf46
-                blocks.append(Box(p,-1,4,2,4,color,material:road || sand ? 0:1))
-                if road && !sand {
-                    if i==0 && abs(j)<26 {blocks.append(Box(p,0.01,0.14,0.02,2,0xffdc57))}
-                    if i != 0 && j<0 {blocks.append(Box(p,0.01,2,0.02,0.14,0xffdc57))}
+                blocks.append(Box(p,-1,4,2,4,lane ? (j<0 ? 0xa4afbf:0xe6c699):color,material:road || sand || lane ? 0:1,landscape:road || sand || lane ? .fixed:.grass))
+                if road {
+                    // Widen the road surface independently of the four-unit terrain tiles.
+                    let size=streetSize(at:p)
+                    if size.x>4 || size.y>4 {
+                        blocks.append(Box(p,i==0 ? 0.003:0.002,size.x,i==0 ? 0.006:0.004,size.y,color))
+                    }
+                    let across=streets.contains(p+P(4,0)) || streets.contains(p-P(4,0))
+                    let along=streets.contains(p+P(0,4)) || streets.contains(p-P(0,4))
+                    if j<=0 || i==0 {
+                        if i==0 || (abs(i)>1 && along && !across) {blocks.append(Box(p,0.01,0.14,0.02,2,0xffdc57))}
+                        else if across && !along {blocks.append(Box(p,0.01,2,0.02,0.14,0xffdc57))}
+                    }
                 }
             }
         }
         for side in sides {
             for j in -26...26 {
-                let p=P(side*2.72,Float(j)*4)
-                if onRoad(P(side*5,p.y),villages,2) {continue}
-                blocks.append(Box(p,0.04,1.44,0.08,3.96,0xc3d1dd))
-                blocks.append(Box(p-P(side*0.62,0),0.07,0.2,0.14,3.96,0xf3f2e6))
-                if abs(j)%4==2 {
+                let p=P(side*(j>=26 ? 2.7:3.7),Float(j)*4)
+                if inRiver(p) || streets.contains(P(side*8,p.y)) {continue}
+                if p.y > -8 || p.y < -88 {
+                    blocks.append(Box(p,0.04,1.4,0.08,3.96,0xc3d1dd))
+                    blocks.append(Box(p-P(side*0.62,0),0.07,0.2,0.14,3.96,0xf3f2e6))
+                }
+                if (-88 ... -8).contains(p.y) ? (p.y == -28 || p.y == -68) : abs(j)%4==2 {
                     let foot=p+P(side*0.54,0)
                     walls.append((foot,0.16))
                     blocks.append(Box(foot,1.9,0.14,3.8,0.14,0x203452))
@@ -72,28 +111,8 @@ extension Island {
                 }
             }
         }
-        let palette=[0xffa15a,0x51bcd4,0xf87265,0x9187dd,0x39bc9e,0xffd465]
-        for side in sides {
-            for row in 1...5 {
-                let columns=rng.pick([2,3,4,5])
-                for col in 1...columns {
-                    if col>1 && rng.between(0,1)<0.24 {continue}
-                    let p=P(side*Float(col*16-4),Float(-16*row))
-                    if length(p)<shore(p)-8 {
-                        building(p,rng.pick([2,3,4,5,6]),rng.pick(palette))
-                    }
-                }
-            }
-        }
-        for center in villages {
-            for side in sides {
-                for col in -1...1 {
-                    let p=center+P(Float(col*15),side*10)
-                    building(p,1,rng.pick([0xffda96,0xff9981,0x8ae3cb,0xfbeaab]))
-                }
-            }
-        }
         landmarks()
+        cityStreets()
         decorateCoastAndVillages()
         // Space the crates across districts and reserve room before growing trees.
         placeCrates(&rng)
@@ -101,27 +120,30 @@ extension Island {
         let treeStart=walls.count
         for i in 0..<1600 {
             let p=i<900 ? groves[i%groves.count]+P(rng.between(-19,19),rng.between(-19,19)) : P(rng.between(-116,116),rng.between(-116,116))
-            if length(p)>shore(p)-7 || onRoad(p,villages,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
+            if abs(p.y-20)<14 || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
             if crates.contains(where:{length(p-$0)<3}) {continue}
             walls.append((p,0.7))
         }
         // Pick clearings with several neighbours, separated across the island.
         let trees=treeStart..<walls.count
         var clearings=Set<Int>()
-        for i in trees {
-            let p=walls[i].0
-            if onRoad(p,villages,8) || house(p,margin:6) != nil || length(p)>shore(p)-10 {continue}
-            if crates.contains(where:{length(p-$0)<7}) || relics.contains(where:{length(p-$0.0)<19}) {continue}
-            var neighbours=0
-            for j in trees where i != j && length_squared(p-walls[j].0)<144 {
-                neighbours+=1
-                if neighbours==4 {break}
+        // Prefer dense groves, but keep all eight relics when the larger city
+        // leaves only smaller groups of trees along the coast.
+        for minimum in [4,2,1] where relics.count<8 {
+            for i in trees where relics.count<8 {
+                let p=walls[i].0
+                if nearStreet(p,8) || house(p,margin:6) != nil || length(p)>shore(p)-10 {continue}
+                if crates.contains(where:{length(p-$0)<7}) || relics.contains(where:{length(p-$0.0)<19}) {continue}
+                var neighbours=0
+                for j in trees where i != j && length_squared(p-walls[j].0)<144 {
+                    neighbours+=1
+                    if neighbours==4 {break}
+                }
+                if neighbours<minimum {continue}
+                let kind=ForestRelic.allCases[relics.count%ForestRelic.allCases.count]
+                relics.append((p,kind))
+                clearings.insert(i)
             }
-            if neighbours<4 {continue}
-            let kind=ForestRelic.allCases[relics.count%ForestRelic.allCases.count]
-            relics.append((p,kind))
-            clearings.insert(i)
-            if relics.count==8 {break}
         }
         for i in trees where !clearings.contains(i) {
             let p=walls[i].0
@@ -140,22 +162,22 @@ extension Island {
         }
         for _ in 0..<440 {
             let p=P(rng.between(-110,110),rng.between(-110,110))
-            if onRoad(p,villages,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
-            blocks.append(Box(p,0.22,1.1,0.67,0.93,0x2ba451,radius:0.33))
+            if inRiver(p,pad:1) || nearStreet(p,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
+            blocks.append(Box(p,0.22,1.1,0.67,0.93,0x2ba451,radius:0.33,landscape:.shrub))
             blocks.append(Box(p,0.58,0.23,0.23,0.23,rng.pick([0xffdf34,0xff6092]),radius:0.11))
         }
     }
     mutating func placeCrates(_ rng:inout IslandRandom){
         crates=[P(rng.between(0,1)<0.5 ? -2.5:2.5,rng.between(-6,-1))]
         for village in villages {
-            crates.append(village+P(Float(rng.pick([-6,6])),rng.between(-2,2)))
+            crates.append(village+P(Float(rng.pick([-8,8])),rng.between(-2,2)))
         }
         for i in 0..<13 {
             let angle=(Float(i)+rng.between(0,0.6))*2*Float.pi/13
             for _ in 0..<100 {
                 let a=angle+rng.between(-0.18,0.18)
                 let p=P(sin(a),cos(a))*rng.between(20,96)
-                if guides.contains(where:{length(p-$0.pos)<3}) {continue}
+                if inRiver(p,pad:2) || guides.contains(where:{length(p-$0.pos)<3}) {continue}
                 if house(p,margin:1.5)==nil && !blocked(p,1.5) && crates.allSatisfy({length(p-$0)>14}){
                     crates.append(p);break
                 }
@@ -177,7 +199,7 @@ extension Island {
         let bark=species==0 ? 0xeee3c7:species==3 ? 0x683e2c:0x89502d
         blocks.append(Box(p,h/2,width,h,width,bark,radius:width*0.25))
         func crown(_ x:Float,_ y:Float,_ w:Float,_ d:Float,_ color:Int){
-            blocks.append(Box(p+P(x*scale,0),h+y*scale,w*scale,d*scale,w*scale,color,radius:d*scale*0.32))
+            blocks.append(Box(p+P(x*scale,0),h+y*scale,w*scale,d*scale,w*scale,color,radius:d*scale*0.32,landscape:species==1 ? .evergreen:.canopy))
         }
         switch species {
         case 0:
@@ -262,5 +284,155 @@ extension Island {
             part(0,4.92,0,0.77,1.02,1.7,gold)
             part(0,4.92,0,0.38,0.54,1.74,light,4)
         }
+    }
+}
+
+extension Island {
+    static let roadWidth:Float=6
+    static let pavement:Float=3
+    func streetSize(at p:P)->P {
+        // Stop the approaches flush with the timber decks and the pier.
+        if p.y>=104 {return P(4,4)}
+        if abs(p.y-20)<=12 {
+            return Self.bridgeX.contains(p.x) ? P(Self.roadWidth,4):P(4,4)
+        }
+        return P(repeating:Self.roadWidth)
+    }
+    mutating func paveBlock(_ center:P){
+        let width=Self.pavement
+        let edge:Float=14+width
+        for side:Float in [-1,1] {
+            for i in 0..<8 {
+                let t=Float(i)-3.5
+                let color=i%2==0 ? 0xb7c5cf:0xc3cfd7
+                let offset=(14+width/2)*side
+                blocks.append(Box(center+P(t*edge/4,offset),0.012,edge/4-0.02,0.024,width,color))
+                blocks.append(Box(center+P(offset,t*3.5),0.012,width,0.024,3.48,color))
+            }
+            let kerb=(edge-0.11)*side
+            blocks.append(Box(center+P(0,kerb),0.036,edge*2,0.072,0.22,0xe5ebed))
+            blocks.append(Box(center+P(kerb,0),0.036,0.22,0.072,edge*2-0.44,0xe5ebed))
+        }
+    }
+    // Keep paved alleys inside blocks distinct from through streets.
+    mutating func layStreets(){
+        func road(_ a:P,_ b:P){
+            let count=Int(length(b-a)/4)
+            let step=(b-a)/Float(max(1,count))
+            for i in 0...count {streets.insert(a+step*Float(i))}
+        }
+        road(P(0,-104),P(0,108))
+        let east=Self.bridgeX[1]
+        road(P(east,-8),P(east,32))
+        road(P(-20,8),P(east,8))
+        road(P(-32,32),P(east,32))
+        for y:Float in [-8,-48,-88] {road(P(-80,y),P(80,y))}
+        for x:Float in [-80,-40,40,80] {road(P(x,-88),P(x,-8))}
+        for v in villages {
+            let start=v.x<0 ? v.x+8:v.x-8
+            road(P(start,32),P(start,v.y-20))
+            for y in [v.y-20,v.y,v.y+20] {road(P(0,y),P(v.x+(v.x<0 ? -28:28),y))}
+            for x in [v.x-28,v.x+28] {road(P(x,v.y-20),P(x,v.y+20))}
+        }
+    }
+    func nearStreet(_ p:P,_ margin:Float)->Bool {
+        let x=Int(round(p.x/4)),z=Int(round(p.y/4)),r=Int(ceil(margin/4))
+        for i in x-r...x+r {
+            for j in z-r...z+r {
+                let q=P(Float(i*4),Float(j*4))
+                if abs(p.x-q.x)<margin && abs(p.y-q.y)<margin && streets.contains(q) {return true}
+            }
+        }
+        return false
+    }
+    static let bridgeX:[Float]=[0,72]
+    // The channel widens into tidal pools beyond the built-up waterfront.
+    func inRiver(_ p:P,pad:Float=0)->Bool {
+        if abs(p.y-20)<6+pad {return true}
+        guard abs(p.y-20)<10+pad else{return false}
+        let x=abs(p.x)
+        return (x>42-pad && x<58+pad) || (x>82-pad && x<94+pad) || x>98-pad
+    }
+    func riverBarrier(_ p:P,pad:Float)->Bool {
+        guard inRiver(p,pad:pad) else{return false}
+        return !Self.bridgeX.contains{abs(p.x-$0)<3.1-pad}
+    }
+    mutating func riverBanks(){
+        for i in -30...30 {
+            let x=Float(i*4)
+            let width:Float=inRiver(P(x,28)) ? 10:6
+            for side:Float in [-1,1] {
+                let bank=P(x,20+side*width)
+                guard length(bank)<shore(bank)-3 else{continue}
+                if Self.bridgeX.contains(x) {
+                    blocks.append(Box(bank+P(0,side*1.96),0.018,6.9,0.036,3.92,0x9b856c))
+                    continue
+                }
+                // Capped stone embankments in town, rushes and cobbles downstream.
+                if abs(x)<=32 {
+                    let edge=bank+P(0,side*0.15)
+                    blocks.append(Box(edge,-0.49,3.99,1.1,0.52,0x748494))
+                    blocks.append(Box(edge,0.08,3.96,0.14,0.66,0xe1d1ac))
+                }
+                if (abs(x)>32 || i%3==0) && abs(x-Self.bridgeX[1])>4 {
+                    for j in 0...3 {
+                        let k=Float(j),foot=bank+P(k*0.52-0.9,-side*(0.42+0.17*sin(x+k)))
+                        blocks.append(Box(foot,-0.79,0.86,0.76,0.92,j%2==0 ? 0x857d73:0xa5a294,k,radius:0.32))
+                        let h:Float=1.12+0.32*cos(x+3*k)
+                        blocks.append(Box(foot,-0.75+h/2,0.09,h,0.09,0x54883b))
+                        blocks.append(Box(foot,h-0.74,0.15,0.32,0.15,0x8a4d26,radius:0.07))
+                    }
+                }
+            }
+        }
+    }
+    mutating func riverBridges(){
+        for x in Self.bridgeX {
+            let paint=x==0 ? 0xb33e32:0x187b89
+            let center=P(x,20)
+            blocks.append(Box(center,-0.28,7,0.56,12,0x384861))
+            for i in 0..<24 {
+                let point=P(x,14.25+Float(i)*0.5)
+                blocks.append(Box(point,0.025,6.8,0.05,0.485,i%2==0 ? 0xc98953:0xe2aa69))
+            }
+            for side:Float in [-1,1] {
+                let edge=center+P(side*3.26,0)
+                for h:Float in [0.38,1.04] {
+                    blocks.append(Box(edge,h,0.19,0.17,12,paint))
+                }
+                blocks.append(Box(edge,1.16,0.27,0.09,12,0xffc153))
+                for i in -3...3 {
+                    let foot=edge+P(0,Float(i)*2)
+                    let end=abs(i)==3
+                    blocks.append(Box(foot,0.5,0.32,end ? 3:1.7,0.32,paint))
+                    if end {
+                        blocks.append(Box(foot,2.16,0.48,0.55,0.48,0xffdd82,radius:0.08,material:4))
+                        blocks.append(Box(foot,2.5,0.64,0.14,0.64,0x263d55))
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension Island {
+    func bridgeTarget(from a:P,to b:P)->P? {
+        let fromDeck=inRiver(a),toDeck=inRiver(b)
+        if !fromDeck && !toDeck && (a.y-20)*(b.y-20)>=0 {return nil}
+        let x:Float
+        if fromDeck || toDeck {
+            let origin=fromDeck ? a:b
+            x=Self.bridgeX.min{abs(origin.x-$0)<abs(origin.x-$1)}!
+        } else {
+            let west=length(a-P(0,20))+length(b-P(0,20))
+            let bridge=P(Self.bridgeX[1],20)
+            let east=length(a-bridge)+length(b-bridge)
+            x=west<=east ? 0:bridge.x
+        }
+        if !fromDeck && abs(a.x-x)>1.6 {
+            return P(x,a.y<20 ? 8:32)
+        }
+        if toDeck && abs(b.x-x)<3.1 {return b}
+        return P(x,b.y<20 ? 10:30)
     }
 }

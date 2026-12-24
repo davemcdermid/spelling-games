@@ -197,10 +197,10 @@ func testSounds(){
     precondition(cues.suffix(2)==[.success,.success] && cues.count==6)
     game.mode = .play;game.pos=game.world.crates[1];game.openBox()
     game.answer="x";game.finishBox();precondition(cues.count==7 && cues.last == .incorrect)
-    game.foes=[]; game.bag.ammo=7
+    game.foes=[]
     cues.removeAll()
-    for i in Weapon.catalog.indices {
-        game.bag.gun=i; game.cooldown=0; game.shoot()
+    for i in Weapon.catalog.indices where i != Weapon.grenadeIndex {
+        game.bag.gun=i; game.bag.ammo=1; game.cooldown=0; game.shoot()
     }
     precondition(cues == [.pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc])
     let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!

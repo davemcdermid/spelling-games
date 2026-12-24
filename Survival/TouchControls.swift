@@ -49,7 +49,7 @@ func testTouchControls(){
     touch.move(0,point:CGPoint(x:100,y:-100),origin:.zero,game:game)
     touch.move(1,point:CGPoint(x:50,y:-70),origin:.zero,game:game)
     precondition(abs(length(game.stick)-1)<0.001 && game.stick.y>0)
-    precondition(game.yaw>0 && game.scopePitch>0 && game.bag.ammo==4)
+    precondition(game.yaw>0 && game.scopePitch>0 && game.bag.ammo==9)
     touch.end(0,game:game)
     precondition(game.stick == .zero && game.keys.contains(" "))
     touch.clear(game)
@@ -69,6 +69,12 @@ func testPanel(){
             g.tab=tab
             panel.layout(g,review,aim:nil,target:nil)
             let buttons=panel.items.filter{!$0.action.isEmpty}
+            if mode == .intro || mode == .pause {
+                for choice in Season.allCases {precondition(buttons.contains{$0.action==choice.action})}
+            }
+            if mode == .shop && tab==1 {
+                precondition(buttons.filter{Int($0.action) != nil}.map{$0.action}==(2...9).map(String.init))
+            }
             for item in buttons {
                 precondition(CGRect(x:0,y:0,width:940,height:680).contains(item.frame))
                 precondition(!buttons.contains{$0.action != item.action && $0.frame.intersects(item.frame)})

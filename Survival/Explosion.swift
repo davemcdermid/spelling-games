@@ -4,6 +4,10 @@ import simd
 struct Explosion {
     static let lifetime:Float=0.78
     let center:P, floor:Float, start:Float
+    var blast=false
+    init(impact:P,height:Float,at time:Float){
+        center=impact;floor=height;start=time;blast=true
+    }
     let rotation=Float.random(in:0..<(2 * .pi))
     init(_ zombie:Zombie,at time:Float){
         center=zombie.pos;floor=zombie.height;start=time
@@ -11,6 +15,15 @@ struct Explosion {
     func draw(at time:Float,into boxes:inout [Box]){
         let t=time-start
         guard t>=0 && t<Self.lifetime else{return}
+        if blast {
+            let f=min(1,t/0.42)
+            for i in 0..<36 where f<1 {
+                let a=Float(i)*Float.pi/18
+                let p=center+P(sin(a),cos(a))*Grenade.radius*f
+                let size=0.28*(1-f)
+                boxes.append(Box(p,floor+0.12+sin(f*Float.pi)*0.36,size,size,0.5,0xffae2b,a,material:4))
+            }
+        }
         if t<0.16 {
             let size=1.26*(1-t/0.16)
             boxes.append(Box(center,floor+1.18,size,size,size,0xfff391,rotation+t*8,material:4,pitch:t*6))
@@ -41,3 +54,91 @@ struct Explosion {
         }
     }
 }
+
+struct Grenade {
+    static let radius:Float=5
+    var pos:P, height:Float
+    let velocity:P
+    var rise:Float=6
+    func draw(into boxes:inout [Box]){
+        boxes.append(Box(pos,height,0.43,0.48,0.43,0x35583a,radius:0.16))
+        boxes.append(Box(pos,height,0.45,0.12,0.45,0xffb21a,radius:0.06,material:4))
+        boxes.append(Box(pos,height+0.27,0.18,0.12,0.18,0xff582b,material:4))
+    }
+}
+
+extension Game {
+    func advanceGrenade(_ dt:Float){
+        guard var shot=grenade else{return}
+        // Substep to catch walls, narrow landings and targets between frames.
+        let count=max(1,Int(ceil(dt*100)))
+        let step=dt/Float(count)
+        for _ in 0..<count {
+            let next=shot.pos+shot.velocity*step
+            let y=shot.height+shot.rise*step-9*step*step
+            shot.rise-=18*step
+            if world.solidObstacle(next,0.18,y) {
+                detonate(shot.pos,shot.height);return
+            }
+            let house=world.house(next)
+            let floor=house?.surface(next,below:shot.height) ?? 0
+            if y<=floor+0.2 {
+                detonate(next,floor+0.2);return
+            }
+            if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
+                detonate(next,shot.height);return
+            }
+            if foes.contains(where:{length($0.pos-next)<0.7 && y >= $0.height && y <= $0.height+2.4}) {
+                detonate(next,y);return
+            }
+            shot.pos=next;shot.height=y
+        }
+        grenade=shot
+    }
+    func detonate(_ p:P,_ height:Float){
+        grenade=nil
+        explosions.append(Explosion(impact:p,height:height,at:time))
+        playSound?(.burst)
+        for i in foes.indices.reversed(){
+            let foe=foes[i]
+            let dy=height-foe.height
+            // Measure to the zombie's body, excluding targets on other floors.
+            let distance=hypot(length(foe.pos-p),max(0,max(-dy,dy-2.2)))
+            guard abs(dy-1.1)<2.6,distance<Grenade.radius,
+                  world.clear(p,foe.pos,min(height,foe.height+1)) else{continue}
+            foes[i].hp-=min(10,Int(ceil((Grenade.radius-distance)*3)))
+            if foes[i].hp<=0 {
+                explosions.append(Explosion(foes.remove(at:i),at:time))
+                kills+=1
+            }
+        }
+    }
+}
+
+#if os(macOS)
+func testGrenades(){
+    let g=Game()
+    g.testing=true;g.start()
+    g.foes=[Zombie(P(0,-2)),Zombie(P(1,-2)),Zombie(P(0,-5)),Zombie(P(0,-9)),Zombie(P(0,-2))]
+    g.foes[4].height=Building.rise
+    g.cycleWeapon(1);g.shoot();g.shoot()
+    precondition(g.bag.gun==Weapon.grenadeIndex && g.bag.ammo==2)
+    g.mode = .pause;g.tick(2)
+    precondition(g.grenade?.pos==g.pos)
+    g.mode = .play
+    for _ in 0..<60 {g.advanceGrenade(1/60)}
+    precondition(g.grenade==nil && g.kills==2 && g.foes.count==3)
+    precondition(g.foes[0].hp<10 && g.foes[1].hp==10 && g.foes[2].hp==10)
+    g.world.walls.append((P(0,4),0.5))
+    g.foes=[Zombie(P(0,3))]
+    g.cooldown=0;g.shoot();g.advanceGrenade(1)
+    precondition(g.grenade==nil && g.foes[0].hp==10)
+    g.bag.ammo=0;g.cooldown=0;g.shoot();precondition(g.grenade==nil)
+    g.tab=1;g.bag.coins=5;g.buy(7);precondition(g.bag.ammo==0 && g.bag.coins==5)
+    g.bag.coins=6;g.buy(7)
+    precondition(g.bag.ammo==3 && g.bag.coins==0 && g.bag.rounds[0]==10)
+    g.cooldown=0;g.shoot();g.start()
+    precondition(g.bag.rounds[7]==3 && g.grenade==nil)
+    print("Passed grenade impact, splash damage, cover and inventory tests")
+}
+#endif

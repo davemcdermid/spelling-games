@@ -113,6 +113,23 @@ func testWordLists(_ store:UserDefaults){
         practice.mode = .mystery
         let challenge=practice.word.text
         precondition(!practice.skipWord() && practice.word.text==challenge)
+        practice.mode = .spell
+        var earned=0
+        func correct(){
+            earned+=practice.reward
+            practice.answer=practice.word.text;practice.check()
+        }
+        for _ in 0..<4 {correct()}
+        precondition(practice.streak==4 && practice.skipWord() && practice.streak==0)
+        correct()
+        practice.answer="!";practice.check()
+        precondition(practice.streak==0 && practice.bag.coins==earned)
+        for _ in 0..<2 {
+            for _ in 0..<4 {correct()}
+            precondition(practice.streak==4 && practice.bag.coins==earned)
+            correct();earned+=10
+            precondition(practice.streak==0 && practice.bag.coins==earned && practice.note.contains("+10"))
+        }
     }
     let old=ProgressLog(defaults:store).csv
     precondition(WordList.english.next.next == .englishY4 && WordList.englishY4.next == .english)

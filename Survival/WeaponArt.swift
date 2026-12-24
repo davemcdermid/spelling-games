@@ -32,7 +32,7 @@ struct WeaponArt {
             piece(0.07,0.22,0.15,0.16,0.2,steel,r:0.045)
             piece(0.07,0.22,0.16,0.09,0.13,tint,lit:true)
         }
-        piece(-0.035,-0.21,0.16,0.37,0.145,black,angle:-0.22)
+        if index != Weapon.grenadeIndex {piece(-0.035,-0.21,0.16,0.37,0.145,black,angle:-0.22)}
         switch index {
         case 0:
             tip=0.44
@@ -100,6 +100,13 @@ struct WeaponArt {
             tube(-0.19,0.29,0.21,0.228,black)
             piece(-0.3,0.29,0.026,0.166,0.166,tint,r:0.012,lit:true)
             tube(0.45,0.29,0.046,0.28,tint)
+        case Weapon.grenadeIndex:
+            tip=0.18
+            piece(0,0,0.36,0.44,0.36,tint,r:0.13)
+            piece(0,0,0.37,0.055,0.37,black,r:0.025)
+            piece(0,0.25,0.16,0.1,0.16,steel)
+            piece(-0.06,0.32,0.31,0.05,0.1,silver)
+            piece(-0.19,0.17,0.05,0.3,0.1,silver)
         default:
             tip=1.23
             tube(0.18,0,0.94,0.51,black)
@@ -163,7 +170,7 @@ extension Game {
         // Bend the free arm towards the supporting hand on longer models.
         let shoulder=p-right*0.51+forward*0.17
         let elbow=p-right*0.29+forward*0.67
-        let reach:Float=bag.gun==0 ? 0.025 : bag.gun==3 ? 0.29:0.46
+        let reach:Float=bag.gun==0 || bag.gun==Weapon.grenadeIndex ? 0.025 : bag.gun==3 ? 0.29:0.46
         let palm:P=grip+axis*reach-side*0.15
         func limb(_ a:P,_ b:P,_ height:Float,_ color:Int){
             let d=b-a
@@ -172,7 +179,7 @@ extension Game {
         limb(shoulder,elbow,elevation+1.14,Skin.catalog[bag.suit].color)
         limb(elbow,palm,elevation+1.17,0xffbb80)
         boxes.append(Box(palm,base-0.215,0.28,0.3,0.31,0x192744,angle,radius:0.088))
-        if kick>0.53 {
+        if bag.gun != Weapon.grenadeIndex && kick>0.53 {
             let muzzle=grip+axis*(model.tip+0.14)
             let flash=bag.gun==6 ? weapon.tint:0xffdc40
             boxes.append(Box(muzzle,base,0.24,0.24,0.37,flash,angle,radius:0.09,material:4))

@@ -94,7 +94,16 @@ class HUD:NSView,GameControls {
     var restartButton:NSRect {
         NSRect(x:resumeButton.maxX+16,y:resumeButton.minY,width:172,height:46)
     }
+    func seasonButton(_ i:Int)->NSRect {
+        let y=g.mode == .intro ? bounds.midY:max(300,bounds.midY)
+        return NSRect(x:bounds.midX-209+CGFloat(i)*102,y:y-54,width:97,height:36)
+    }
     func pauseClick(_ point:NSPoint){
+        if g.mode == .intro || g.mode == .pause {
+            for (i,choice) in Season.allCases.enumerated() where seasonButton(i).contains(point) {
+                handle(choice.action);return
+            }
+        }
         guard g.mode == .pause else{return}
         if restartButton.contains(point) {handle("restart")}
         else if resumeButton.contains(point) {handle("esc")}
@@ -195,17 +204,7 @@ class HUD:NSView,GameControls {
                 label("Zombie    \(g.foes[index].hp)/10 HP",x,h-90,16,white)
             }
             if g.hurt>1.66 {rect(0,0,w,h,0xee3030,0.2)}
-            rect(w-142,80,126,126,navy,0.79)
-            for zombie in g.foes {
-                let d=zombie.pos-g.pos
-                if length(d)<24 {rect(w-82+CGFloat(dot(d,g.right))*2.45,140-CGFloat(dot(d,g.forward))*2.45,7,7,0xff6969)}
-            }
-            for i in g.remainingBoxes {
-                let d=g.world.crates[i]-g.pos
-                if length(d)<22 {
-                    label("?",w-79+CGFloat(dot(d,g.right))*2.45,133-CGFloat(dot(d,g.forward))*2.45,17,gold)
-                }
-            }
+            g.drawRadar(NSGraphicsContext.current!.cgContext,in:CGRect(x:w-142,y:80,width:126,height:126))
             if g.fallingBox != nil {
                 rect(w-158,211,142,30,navy)
                 label("Box incoming!",w-87,217,14,gold)
@@ -222,11 +221,11 @@ class HUD:NSView,GameControls {
                 rect(x-129,82,258,38,navy)
                 label(g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line",x,90,17,gold)
             }
-            label("▲",w-79,134,15,mint)
+            rect(jumpButton.minX,jumpButton.minY-42,132,36,navy)
             rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
             label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
             rect(16,69,222,32,navy,0.90)
-            label("TAB  Switch   •   2–8  Equip",127,76,14,mint)
+            label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
             if let building=g.world.house(g.pos) {
                 let floor=Int(g.ground/Building.rise)+1
                 let level=g.ground>=building.roof ? "ROOFTOP":"FLOOR "+String(floor)
@@ -253,10 +252,16 @@ class HUD:NSView,GameControls {
             label(g.mode == .intro ? "SPELL TO SURVIVE":"PAUSED",x,y-164,46,gold)
             rect(x-217,y-101,434,36,0x203c56)
             label("L   Change word list     •     "+g.progress.list.rawValue,x,y-94,17,mint)
-            label("Arrow keys move    Mouse or Q/E to turn",x,y-43,16,mint)
-            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y-7,17)
-            label("T   Spell for coins       B   Shops       P   Progress",x,y+33,17,mint)
-            label("Gold ? on radar    X Open a mystery box for a weapon",x,y+73,15)
+            label("Season",x-254,y-44,14,gold)
+            for (i,choice) in Season.allCases.enumerated() {
+                let frame=seasonButton(i),selected=g.seasonChoice==choice
+                rect(frame.minX,frame.minY,frame.width,frame.height,selected ? mint:0x203c56)
+                label(choice.title(g),frame.midX,frame.minY+9,13,selected ? navy:white)
+            }
+            label("Arrow keys move    Mouse or Q/E to turn",x,y-6,15,mint)
+            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+23,16)
+            label("T   Spell for coins       B   Shops       P   Progress",x,y+52,16,mint)
+            label("Gold ? on radar    X Open a mystery box for a weapon",x,y+81,15)
             if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
             if g.mode == .intro {
                 action("RETURN   Start survival")
@@ -282,7 +287,7 @@ class HUD:NSView,GameControls {
             action("RETURN   Back to island")
         case .spell:
             label("SPELL & EARN   •   "+g.progress.list.rawValue,x,y-171,28,mint)
-            label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.retry ? "COIN":"COINS")",x,y-117,17,gold)
+            label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.retry ? "COIN":"COINS")    •    "+g.streakLabel,x,y-117,16,gold)
             let clue=g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen, then type the word"
             let study=g.word.text.uppercased()+(g.spanish ? "  •  "+g.word.meaning:"")
             label(g.hint ? "Study it   "+study:clue,x,y-73,20)
@@ -293,25 +298,18 @@ class HUD:NSView,GameControls {
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action("ESC   Back to island")
         case .shop:
-            label("←  "+["HEALTH SHOP","AMMO & WEAPONS","SKIN SHOP"][g.tab]+"  →",x,y-174,30,mint)
+            label("←  "+["HEALTH SHOP","AMMO SHOP","SKIN SHOP"][g.tab]+"  →",x,y-174,30,mint)
             if g.tab==1 {
-                for (i,row) in g.rows.enumerated(){
-                    let top=y-126+CGFloat(i)*26
-                    let equipped=i==g.bag.gun+1
-                    rect(x-285,top,570,24,equipped ? 0x176554:0x203c56)
-                    label(String(i+1),x-264,top+3,15,gold)
-                    label(row,x-143,top+3,14)
-                    if i>0 {WeaponArt.models[i-1].drawIcon(in:NSRect(x:x-239,y:top+2,width:50,height:20))}
-                    if i==0 {
-                        label("Shared by all guns",x+40,top+3,14,mint)
-                        label("4 coins",x+222,top+3,15,gold)
-                    } else {
-                        let gun=Weapon.catalog[i-1]
-                        let owned=g.bag.guns & (1<<(i-1)) != 0
-                        label("\(gun.damage) dmg",x-57,top+3,14,mint)
-                        label(gun.description,x+66,top+3,14)
-                        label(equipped ? "Equipped":owned ? "Equip":"Box only",x+222,top+3,15,gold)
-                    }
+                for (i,item) in Weapon.catalog.enumerated(){
+                    let top=y-130+CGFloat(i)*26
+                    let owned=g.bag.owns(i)
+                    rect(x-275,top,550,24,g.bag.gun==i ? 0x176554:0x203c56)
+                    label(String(i+2),x-256,top+3,15,gold)
+                    WeaponArt.models[i].drawIcon(in:NSRect(x:x-230,y:top+2,width:56,height:20))
+                    label(item.name,x-100,top+3,15)
+                    label(owned ? "\(g.bag.rounds[i]) left":"Locked",x+20,top+3,14,owned ? mint:0xb4bdc9)
+                    label("+\(item.pack)",x+109,top+3,15)
+                    label("\(item.price) coins",x+211,top+3,15,gold)
                 }
             } else if g.tab==2 {
                 for (i,skin) in Skin.catalog.enumerated(){
@@ -333,7 +331,8 @@ class HUD:NSView,GameControls {
                     label("\(i+1)    "+row,x,top+7,17,gold)
                 }
             }
-            label(g.note.isEmpty ? "← → Switch shops • Press a number to buy or equip":g.note,x,y+85,15)
+            let help=g.tab==1 ? "← → Switch shops    •    Press 2–9 to buy ammo":"← → Switch shops • Press a number to buy or equip"
+            label(g.note.isEmpty ? help:g.note,x,y+85,15)
             action("ESC   Back to island")
         case .dead:
             label("GAME OVER",x,y-181,36,gold)
@@ -355,7 +354,7 @@ class HUD:NSView,GameControls {
 
 func test(){
     let g=Game();g.testing=true;g.start()
-    precondition(g.hp==5 && g.bag.ammo==5 && g.bag.gun==0)
+    precondition(g.hp==5 && g.bag.ammo==10 && g.bag.gun==0)
     for word in WordList.allCases.flatMap({$0.words}) where !word.phrase.isEmpty {
         precondition(word.prompt==word.text+". "+word.phrase+" [[slnc 1000]] "+word.text+".")
     }
@@ -363,28 +362,29 @@ func test(){
     testTouchControls()
     testPanel()
     testExploration()
+    testGrenades()
     let pacing=Game()
     pacing.testing=true;pacing.start()
-    precondition(pacing.foes.count==1 && pacing.spawn==12 && pacing.zombieSpeed==1)
+    precondition(pacing.foes.count==1 && pacing.spawn==16 && pacing.zombieSpeed==1)
     pacing.mode = .spell;pacing.tick(60)
-    precondition(pacing.time==0 && pacing.spawn==12)
+    precondition(pacing.time==0 && pacing.spawn==16)
     pacing.mode = .play
-    for _ in 0..<191 {pacing.tick(0.0625)}
+    for _ in 0..<255 {pacing.tick(0.0625)}
     precondition(pacing.foes.count==1 && pacing.hp==5)
     pacing.tick(0.0625)
-    precondition(pacing.spawn>10 && pacing.spawn<12)
-    for (minute,interval) in ([12,6,3,1.5,0.85] as [Float]).enumerated(){
-        pacing.time=Float(minute)*60
+    precondition(pacing.spawn>14 && pacing.spawn<16)
+    for (stage,interval) in ([16,8,4,2,2] as [Float]).enumerated(){
+        pacing.time=Float(stage)*90
         precondition(pacing.spawnInterval==interval)
-        precondition(pacing.zombieLimit==2+minute*60/7)
+        precondition(pacing.zombieLimit==min(25,2+stage*90/7))
     }
     pacing.time=600
-    precondition(pacing.spawnInterval==0.85 && pacing.zombieLimit==50 && pacing.zombieSpeed==4)
+    precondition(pacing.spawnInterval==2 && pacing.zombieLimit==25 && pacing.zombieSpeed==4)
     pacing.start()
-    precondition(pacing.foes.count==1 && pacing.spawn==12 && pacing.zombieLimit==2)
-    for gun in Weapon.catalog.indices {
+    precondition(pacing.foes.count==1 && pacing.spawn==16 && pacing.zombieLimit==2)
+    for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         let trial=Game()
-        trial.testing=true;trial.start();trial.bag.ammo=20;trial.bag.gun=gun
+        trial.testing=true;trial.start();trial.bag.gun=gun;trial.bag.ammo=20
         trial.foes=[Zombie(P(0,-4))]
         let shots=[10,4,2,5,2,1,3][gun]
         for shot in 1...shots {
@@ -397,8 +397,8 @@ func test(){
     shop.testing=true;shop.start();shop.tab=1
     precondition(shop.rows.count==8)
     shop.bag.coins=999
-    for i in 1..<Weapon.catalog.count {shop.buy(i+1)}
-    precondition(shop.bag.guns==1 && shop.bag.coins==999)
+    for i in shop.lockedGuns {shop.buy(i)}
+    precondition(shop.bag.guns==Bag().guns && shop.bag.coins==999)
     for p in shop.world.crates {precondition(!shop.world.blocked(p,0.46),"Blocked box at "+String(describing:p))}
     shop.openBox();precondition(shop.mode == .play)
     shop.remainingBoxes=Set(shop.world.crates.indices)
@@ -407,19 +407,26 @@ func test(){
     shop.tick(10);precondition(shop.time==0)
     shop.answer="x";shop.finishBox()
     shop.answer=shop.word.text;shop.finishBox()
-    precondition(shop.mode == .result && shop.bag.guns==1)
+    precondition(shop.mode == .result && shop.bag.guns==Bag().guns)
     shop.mode = .play;shop.openBox();precondition(shop.mode == .play)
     shop.pos=shop.world.crates[1];shop.openBox();shop.audioUnavailable()
     precondition(shop.nearbyBox==1)
-    for i in 1..<Weapon.catalog.count {
+    for i in 1...shop.lockedGuns.count {
         shop.mode = .play;shop.pos=shop.world.crates[i];shop.openBox()
         let previous=shop.bag.guns
         shop.answer=shop.word.text;shop.finishBox()
         precondition(shop.mode == .result && shop.bag.guns==previous | (1<<shop.bag.gun))
-        precondition(shop.bag.guns.nonzeroBitCount==i+1 && shop.bag.coins==999)
+        precondition(shop.bag.guns.nonzeroBitCount==i+2 && shop.bag.coins==999)
     }
     precondition(shop.remainingBoxes.isEmpty)
-    shop.buy(7);precondition(shop.bag.gun==6)
+    let previousWeapon=shop.bag.gun
+    shop.buy(99);precondition(shop.bag.gun==previousWeapon && shop.bag.coins==999)
+    shop.equip(0);shop.bag.ammo=2
+    shop.equip(6);precondition(shop.bag.ammo==5)
+    shop.buy(0);shop.buy(6)
+    precondition(shop.bag.gun==6 && shop.bag.coins==987 && shop.bag.ammo==25)
+    shop.equip(0);precondition(shop.bag.ammo==22)
+    shop.equip(6);precondition(shop.bag.ammo==25)
     shop.tab=2
     for i in 3..<Skin.catalog.count {
         shop.bag.coins=Skin.catalog[i].price-1;shop.buy(i)
@@ -430,15 +437,15 @@ func test(){
     }
     shop.tab=1
     let saved=shop.bag
-    precondition(saved.guns==127 && saved.gun==6 && saved.suit==6)
+    precondition(saved.guns==255 && saved.gun==6 && saved.suit==6)
     shop.mode = .play;shop.pos=P(0,6)
     shop.foes=(1...6).map{Zombie(P(0,6-Float($0)))}
     shop.shoot();precondition(shop.foes.map{$0.hp}==[6,6,6,6,6,10])
-    shop.buy(5);shop.cooldown=0;shop.shoot()
+    shop.equip(4);shop.cooldown=0;shop.shoot()
     precondition(shop.foes.map{$0.hp}==[6,10])
     shop.foes=[Zombie(P(0,-34))]
     precondition(shop.target()==nil)
-    shop.buy(6);precondition(shop.target()==0)
+    shop.equip(5);precondition(shop.target()==0)
     shop.start()
     precondition(shop.bag==Bag() && shop.remainingBoxes.isEmpty)
     let lens=[V(0,1.22,0,1),V(1,0,0,0),V(0,0,-1,2)]
@@ -448,9 +455,11 @@ func test(){
     let cam=Game()
     cam.testing=true;cam.start()
     precondition(cam.cameraDistance()==4.8)
-    cam.pos=P(12,-22.75)
+    let house=cam.world.buildings[0]
+    cam.yaw=atan2(-house.front.x,house.front.y)
+    cam.pos=house.point(P(0,-6.75))
     precondition(cam.cameraDistance()==0)
-    cam.pos=P(12,-24.8)
+    cam.pos=house.point(P(0,-8.8))
     precondition(cam.cameraDistance()>1.85 && cam.cameraDistance()<3.5)
     cam.pos=P(0,121)
     precondition(!cam.world.blocked(cam.pos,0.45) && cam.world.blocked(P(3,121),0.45))
@@ -477,7 +486,7 @@ func test(){
     var fragments=[Box]()
     Explosion(elevated,at:0).draw(at:0.2,into:&fragments)
     precondition(!fragments.isEmpty && fragments.allSatisfy{$0.center.y>=9})
-    g.shoot();precondition(g.kills==0 && g.bag.ammo==4 && g.foes.map{$0.hp}==[9])
+    g.shoot();precondition(g.kills==0 && g.bag.ammo==9 && g.foes.map{$0.hp}==[9])
     g.scoped=true
     precondition(g.target()==0)
     g.swipe(100);precondition(g.yaw>0 && g.target()==nil)
@@ -485,7 +494,7 @@ func test(){
     let miss=Game()
     miss.testing=true;miss.start();miss.bag.ammo=Weapon.catalog.count
     miss.foes=[Zombie(P(0,6.5)),Zombie(P(1,6)),Zombie(P(2.3,-3))]
-    for gun in Weapon.catalog.indices {
+    for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         miss.bag.gun=gun;miss.cooldown=0
         let ammo=miss.bag.ammo
         miss.shoot()
@@ -619,7 +628,24 @@ func drawFrame(){
     let now=CACurrentMediaTime()
     if !smoke && !window.isKeyWindow && game.mode == .play {game.mode = .pause;game.keys.removeAll()}
     game.tick(smoke ? 1.0/30:Float(min(0.08,now-last)));last=now
-    if smoke && frames==15 {game.start();game.jump()}
+    if smoke && (1...5).contains(frames) {
+        let choice=Season.allCases[frames%5]
+        let button=hud.seasonButton(frames%5)
+        hud.pauseClick(NSPoint(x:button.midX,y:button.midY))
+        precondition(game.seasonChoice==choice)
+    }
+    if smoke && frames==15 {
+        precondition(game.seasonChoice == .auto && game.season==Season.current)
+        print("Automatic season",game.season.rawValue)
+        game.start();game.jump()
+    }
+    if smoke && frames==18 {hud.handle("9");game.shoot()}
+    if smoke && frames==21 {
+        precondition(game.bag.gun==7 && game.bag.ammo==2)
+        game.bag.coins=8;game.tab=1;hud.handle("b");hud.handle("3");hud.handle("2");hud.handle("9")
+        precondition(game.bag.coins==0 && game.bag.rounds[0]==30 && game.bag.ammo==5)
+    }
+    if smoke && frames==25 {hud.handle("b");hud.handle("2")}
     if smoke && frames==20 {game.explosions=[Explosion(Zombie(P(0,-1)),at:game.time)]}
     if smoke && frames==30 {game.mode = .play;hud.handle("f");precondition(game.scoped);game.aimVertical(1)}
     if smoke && frames==45 {game.aimVertical(-2)}

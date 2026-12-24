@@ -1,16 +1,21 @@
 import simd
 
 struct Building {
-    let center:P, floors:Int
+    let center:P, floors:Int, front:P
+    // Cardinal axes keep the stair and doorway collision planes exact.
+    var across:P {P(front.y,-front.x)}
+    func vector(_ d:P)->P {across*d.x+front*d.y}
+    func point(_ d:P)->P {center+vector(d)}
+    func local(_ p:P)->P {let d=p-center;return P(dot(d,across),dot(d,front))}
     static let rise:Float=4.5
     var roof:Float {Float(floors)*Self.rise}
     func contains(_ p:P,margin:Float=0)->Bool {
-        let d=p-center
+        let d=local(p)
         return max(abs(d.x),abs(d.y))<6+margin
     }
     func stair(_ local:P)->Bool {local.x>=2.4 && local.x<=5.8 && abs(local.y)<3}
     func solid(_ p:P,_ pad:Float,_ height:Float)->Bool {
-        let d=p-center
+        let d=local(p)
         if height>=roof+0.72 {return false}
         if max(abs(d.x),abs(d.y))<5.7-pad {return false}
         let door=height<1.1 && d.y>4 && abs(d.x)<1.65-pad
@@ -19,7 +24,7 @@ struct Building {
     // Run a continuous slope through the centres of the visible treads.
     // Movement, camera height and shot calculations all use this surface.
     func surface(_ p:P,below height:Float)->Float {
-        let d=p-center
+        let d=local(p)
         if stair(d) {
             let step=(3-d.y)*(Self.rise/6)
             let flight=min(Float(floors-1),floor((height-step)/Self.rise))
@@ -32,12 +37,13 @@ extension Island {
     func house(_ p:P,margin:Float=0)->Building? {
         buildings.first{$0.contains(p,margin:margin)}
     }
-    mutating func building(_ p:P,_ n:Int,_ c:Int){
-        let house=Building(center:p,floors:n)
+    mutating func building(_ p:P,_ n:Int,_ c:Int,front:P){
+        let house=Building(center:p,floors:n,front:front)
         buildings.append(house)
-        let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? 0xdb4b39:0x1579ae
+        let trimColor=c==0xffda96 ? 0x157a72:c==0x8ae3cb ? 0xb53e54:c==0xff9981 ? 0x3755a2:0x9b4429
+        let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? trimColor:0x1579ae
         func block(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ material:Float=0)->Box {
-            Box(p+P(x,z),y,w,h,d,color,material:material)
+            Box(house.point(P(x,z)),y,front.x==0 ? w:d,h,front.x==0 ? d:w,color,material:material,landscape:color==0x687692 ? .roof:.fixed)
         }
         blocks.append(block(0,0.008,0,11.6,0.016,11.6,0xe7c596))
         for floor in 0..<n {
@@ -96,6 +102,44 @@ extension Island {
                 blocks.append(block(1.6-abs(Float(j))*0.25,y+0.035,4+Float(j)*0.27,0.3,0.03,0.28,0x008964))
             }
         }
+        if n==1 {
+            // Dress the street front and both sides so the market also has window gardens.
+            for face in [P(0,1),P(-1,0),P(1,0)] {
+                func detail(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int){
+                    let at=face*z+P(face.y,-face.x)*x
+                    blocks.append(block(at.x,y,at.y,face.x==0 ? w:d,h,face.x==0 ? d:w,color))
+                }
+                for pane:Float in [-3.6,3.6] {
+                    for edge:Float in [-1,1] {
+                        let shutter=pane+edge*1.58
+                        detail(shutter,2.2,6.08,0.52,2.09,0.14,accent)
+                        for h:Float in [1.46,2.94] {detail(shutter,h,6.16,0.47,0.095,0.055,ivory)}
+                    }
+                    detail(pane,2.46,6.1,2.34,0.08,0.09,ivory)
+                    detail(pane,2.2,6.11,0.085,1.92,0.1,ivory)
+                    detail(pane,1.03,6.21,2.56,0.37,0.47,0x944929)
+                    detail(pane,1.21,6.21,2.64,0.1,0.54,0xe99057)
+                    detail(pane,1.33,6.21,2.37,0.19,0.42,0x31804c)
+                    for j in -2...2 {
+                        let color=[0xff6482,0xffd049,0xfff7db,0xff8042,0xff6494][j+2]
+                        detail(pane+Float(j)*0.46,j%2==0 ? 1.52:1.43,6.29,0.24,0.22,0.26,color)
+                    }
+                }
+            }
+            for side:Float in [-1,1] {
+                blocks.append(block(side*1.94,2.92,6.27,0.36,0.62,0.4,dark))
+                blocks.append(block(side*1.94,2.93,6.31,0.38,0.4,0.43,0xffdf88,7))
+                blocks.append(block(0,4.14,side*6.14,12.46,0.18,0.36,ivory))
+                blocks.append(block(side*6.14,4.14,0,0.36,0.18,12.12,ivory))
+            }
+            // The flue sits on the rear parapet, clear of the playable roof.
+            blocks.append(block(-3.75,5.13,-5.88,0.95,1.72,0.57,0xa84b34))
+            for y:Float in [4.94,5.39,5.84] {
+                blocks.append(block(-3.75,y,-5.88,0.98,0.065,0.61,0xe5b783))
+            }
+            blocks.append(block(-3.75,6,-5.88,1.17,0.22,0.82,dark))
+        }
+        blocks.append(block(0,0.024,6.48,2.75,0.048,0.92,accent))
         for i in -4...4 {
             blocks.append(block(Float(i)*0.5,3.68,6.37,0.5,0.22,1.24,i%2==0 ? accent:ivory))
         }
@@ -133,7 +177,7 @@ extension Game {
                     let y=house.surface(next,below:floorY+0.32)
                     if floorY-y>0.34 {continue}
                     // No entry underneath a flight from its high end.
-                    let local=next-house.center
+                    let local=house.local(next)
                     if house.stair(local) && local.y<2.66 && y==0 {continue}
                     floorY=y
                 } else if floorY>0 && world.house(next,margin:0.46)==nil {
@@ -189,12 +233,12 @@ extension Game {
             }
             return true
         }
-        guard ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
+        guard world.bridgeTarget(from:zombie.pos,to:pos)==nil,ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
               let building=world.house(pos),!building.contains(zombie.pos) else{return false}
         let d=zombie.pos-building.center
         let side=abs(d.x)>abs(d.y)
         let normal=side ? P(d.x<0 ? -1:1,0):P(0,d.y<0 ? -1:1)
-        // Keep the landing clear of the east stairwell and the front door.
+        // Keep the landing clear of the stairwell and the front door.
         let offset=side ? P(0,d.y<0 ? -4:4):P(d.x<0 ? -4:4,0)
         let target=building.center+normal*6.5+offset
         let delta=target-zombie.pos
@@ -212,36 +256,37 @@ extension Game {
     func pursuit(_ zombie:Zombie)->P {
         let goal=world.house(pos)
         guard let b=world.house(zombie.pos) else {
+            if let crossing=world.bridgeTarget(from:zombie.pos,to:pos) {return crossing}
             if let b=goal {
-                let local=zombie.pos-b.center
+                let local=b.local(zombie.pos)
                 if local.y<7 && abs(local.x)>5 {
-                    return b.center+P(local.x<0 ? -7:7,7.4)
+                    return b.point(P(local.x<0 ? -7:7,7.4))
                 }
-                if local.y < -6 {return b.center+P(7,-7)}
-                if abs(local.x)>0.65 {return b.center+P(0,7)}
-                return b.center+P(0,4.3)
+                if local.y < -6 {return b.point(P(7,-7))}
+                if abs(local.x)>0.65 {return b.point(P(0,7))}
+                return b.point(P(0,4.3))
             }
             return pos
         }
-        let here=zombie.pos-b.center
+        let here=b.local(zombie.pos)
         let inside=goal?.center==b.center
-        let target=inside ? pos-b.center:P(0,4.3)
+        let target=inside ? b.local(pos):P(0,4.3)
         let level=b.routeLevel(here,zombie.height)
         let destination=inside ? b.routeLevel(target,ground):0
         if level%2==1 {
             // Stay between the rails, even when the last tread is flush with the floor.
             if level==destination {return pos}
-            return b.center+P(4,destination>level ? -4:4)
+            return b.point(P(4,destination>level ? -4:4))
         }
         if level==destination {
-            if !inside && abs(here.x)<0.65 && here.y>3.9 {return b.center+P(0,7.4)}
-            return b.center+b.acrossLanding(here,target)
+            if !inside && abs(here.x)<0.65 && here.y>3.9 {return b.point(P(0,7.4))}
+            return b.point(b.acrossLanding(here,target))
         }
         let side:Float=destination>level ? 1:-1
         if here.y*side>=3 && abs(here.x-4)<0.35 {
-            return b.center+P(4,-4*side)
+            return b.point(P(4,-4*side))
         }
-        return b.center+b.acrossLanding(here,P(4,4*side))
+        return b.point(b.acrossLanding(here,P(4,4*side)))
     }
 }
 

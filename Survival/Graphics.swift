@@ -45,9 +45,12 @@ class Scene:MTKView {
         depth=gpu.makeDepthStencilState(descriptor:state)
     }
     private var loadedSeed:UInt64?
+    private var loadedSeason:Season?
     private func loadIsland(_ gpu:MTLDevice){
-        let flat=g.world.blocks.filter{$0.style.x==0}
-        let curves=g.world.blocks.filter{$0.style.x>0}
+        let scenery=g.world.blocks.map{g.season.decorate($0)}
+        loadedSeason=g.season
+        let flat=scenery.filter{$0.style.x==0}
+        let curves=scenery.filter{$0.style.x>0}
         loadedSeed=g.world.seed
         terrain=Scenery(flat,gpu)
         rounded=Scenery(curves,gpu)
@@ -56,7 +59,7 @@ class Scene:MTKView {
     private var lastCameraTime:Float=0
     var aimPoint:P?
     func render(){
-        if loadedSeed != g.world.seed {
+        if loadedSeed != g.world.seed || loadedSeason != g.season {
             loadIsland(device!)
             follow=CameraFollow();lastCameraTime=g.time
         }
@@ -89,6 +92,7 @@ class Scene:MTKView {
         let cameraBytes=camera.count*MemoryLayout<V>.stride
         boxes.removeAll(keepingCapacity:true)
         g.drawCrates(&boxes)
+        g.grenade?.draw(into:&boxes)
         func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false){
             let skin=enemy ? 0x8ed637:0xffbb80
             let shirt=guide?.color ?? (enemy ? 0x854acb:Skin.catalog[g.bag.suit].color)
@@ -257,6 +261,7 @@ class Scene:MTKView {
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count
         g.animatePlaza(into:&boxes)
+        g.drawSeason(into:&boxes)
         for burst in g.explosions {burst.draw(at:g.time,into:&boxes)}
         // Reuse a buffer only after the corresponding GPU work has finished.
         slots.wait()
@@ -309,5 +314,54 @@ class Scene:MTKView {
 #if os(macOS)
         if smoke {cmd.waitUntilCompleted();precondition(cmd.status == .completed);completedFrames+=1}
 #endif
+    }
+}
+
+extension Season {
+    // Change only the render copy. Positions, collision and pickups stay intact.
+    func decorate(_ original:Box)->Box {
+        guard self != .summer,let surface=Landscape(rawValue:original.style.w),surface != .fixed else{return original}
+        var b=original
+        let c=original.center
+        let variant=abs(Int(c.x*3+c.z*7))%4
+        let color:Int
+        switch (self,surface) {
+        case (.winter,.grass):color=0xe2f2ff
+        case (.winter,.roof):color=0xc5dff2
+        case (.winter,.evergreen):color=0x7ab8b8
+        case (.winter,.canopy),(.winter,.shrub):color=variant==0 ? 0xc1dfed:0xeaf8ff
+        case (.autumn,.grass):color=0xbbbd4c
+        case (.autumn,.canopy),(.autumn,.shrub):color=[0xe35129,0xf89024,0xffbf29,0xbc3b22][variant]
+        case (.spring,.grass):color=0x98d957
+        case (.spring,.canopy):color=[0xffabcd,0x6dcc54,0xffd5dd,0xa8df53][variant]
+        case (.spring,.shrub):color=0x58bd55
+        default:return original
+        }
+        b.size.w=Float(color)
+        return b
+    }
+}
+
+extension Game {
+    func drawSeason(into boxes:inout [Box]){
+        guard season != .summer else{return}
+        let snow=season == .winter
+        let color=snow ? 0xf4fbff:season == .spring ? 0xffbad6:0xf99836
+        let speed:Float=snow ? 1.45:1.05
+        // Repeat a world-space field around the player, never below a roof.
+        func wrap(_ n:Float,_ width:Float)->Float {n-width*floor(n/width)}
+        for i in 0..<(snow ? 180:38) {
+            let k=Float(i)
+            let wave=time*1.4+k*3.23
+            let x=wrap(k*11.017+sin(wave)*0.7-pos.x,26)-13
+            let z=wrap(k*17.663+cos(wave*0.8)*0.57-pos.y,26)-13
+            let delta=P(x,z)
+            if dot(delta,forward)<(-4) || length_squared(delta)<1 {continue}
+            let p=pos+delta
+            let y=feet+wrap(k*7.189-time*speed-feet,12)-2
+            if y<0.12 || y<(world.house(p)?.roof ?? 0) {continue}
+            let size:Float=snow ? 0.055:0.1
+            boxes.append(Box(p,y,size,snow ? size:0.035,size,color,wave,material:snow ? 4:0,pitch:wave*1.6))
+        }
     }
 }

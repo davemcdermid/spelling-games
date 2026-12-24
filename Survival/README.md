@@ -1,12 +1,14 @@
 # Spell to Survive
 
-Open the app on an Apple silicon Mac and press Return. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. The southern road ends at a fishing pier. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. Red dots show nearby zombies.
+Open the app on an Apple silicon Mac and press Return. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. An east–west river separates the city from the villages. Cross on the red main avenue bridge or the teal bridge 72 units east. Both players and zombies use the bridges. The southern road ends at a fishing pier. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. The mint arrow points ahead. Red dots show zombies and gold question marks show supplies. Blue-grey buildings are towers and tan buildings are cottages. Mint marks show their entrances. Look for blue rings at fountains, striped market stalls, a lighthouse, a pier and purple diamonds at forest relics. Blue water and tan bridges mark the river crossings.
+
+Choose Auto, Spring, Summer, Autumn or Winter from the start or pause screen. On Mac you can also press S to cycle through them. Auto uses the local month and device region to estimate the current season. The app opens in Auto each time. Changing the season updates the scenery without restarting your run.
 
 Each run starts at sunrise. A full day and night lasts 5 minutes of active play, with sunset at 2:30. Windows light up at dusk and your headtorch comes on automatically. Aim with the scope to direct the beam.
 
 Look for mint exclamation marks and walk up to a guide for a tip. Mia waits near the start, Zoe in the northern city and Finn by the fishing pier. Find Kai at the western market and Ivy at the eastern market.
 
-Each run generates a new island, roughly three times the previous area. The main road, lighthouse and pier stay aligned to help you navigate. Side streets, villages, the city skyline, forests, beaches and mystery box locations vary. Enter buildings beneath striped awnings. Follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
+Each run generates a new island, roughly three times the previous area. The main road, lighthouse and pier stay aligned to help you navigate. Villages, tower heights, entrances, forests, beaches and mystery box locations vary. Each city block has four towers with entrances facing four different streets. Paved alleys cut through the middle. City streets are six units wide, with three-unit pavements on either side. Trees and road-facing benches line the pavements, with cars parked along the kerbs. Village cottages form rows of three, with end entrances facing the side streets and central entrances facing the market. Look for flower boxes, painted shutters and lanterns around the cottages. Fruit signs hang above the market counters. A striped awning and matching doorstep mark each entrance. Follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
 
 Look for carved stone owls, crystal clusters, swords in boulders and walk-through arches among the birches, pines and tall broadleaf trees. These landmarks are decorative. The plaza fountains and traffic lights pause while you spell or shop.
 
@@ -22,18 +24,19 @@ Play in landscape. Move with the lower-left stick and drag the view to turn. Tap
 
 ## Mac gameplay
 
-Each run starts with one zombie. The next one can appear after 12 seconds. The interval halves every minute of active play down to 0.85 seconds. Zombies also gradually move faster and the crowd limit grows to 50. Pausing, spelling and shopping freeze the difficulty timer.
+Each run starts with one zombie. The next one can appear after 16 seconds. The interval halves every 90 seconds of active play down to 2 seconds. Zombies also gradually move faster and the crowd limit grows to 25. Pausing, spelling and shopping freeze the difficulty timer.
 
 - Use ↑ and ↓ to move forward and backward, ← and → to step sideways, and Q and E to turn. Move the mouse or slide one finger on the trackpad to turn. The pointer hides during play and returns in menus or when you press Esc to pause. Choose Resume to continue or Restart to begin a fresh run on a new island.
 - Press J or left-click during play to jump. You can leap over the low rooftop walls.
-- Tab cycles through unlocked weapons. Shift-Tab cycles backwards. Keys 2–8 equip an unlocked weapon directly using the numbers in Ammo & Weapons. Switching keeps the shared ammo and remaining firing cooldown.
+- Equip grenades with 9 or G and press Space to throw. On iPad, tap your weapon to cycle to grenades and tap Throw. It explodes on impact, damaging zombies within 5 units. Walls shield zombies from the blast. You can throw another after it explodes.
+- Tab cycles through unlocked weapons. Shift-Tab cycles backwards. Keys 2–9 equip the pistol, carbine, blaster, SMG, shotgun, sniper rifle, arc cannon or grenades once unlocked. Each weapon keeps its own ammunition. Switching keeps the remaining firing cooldown.
 - Hold F to use the scope (4× on the sniper rifle, 2× on other guns). In the scope, move the mouse or slide one finger in any direction or use W/S to aim up/down and Q/E to turn. R levels the scope. Release F to leave the scope and reset its tilt. The red sight dot grows when a zombie is on target. The scope slows turning for precision and only hits targets under the crosshair.
 - Hold Space to shoot. A red health bar marks your target and amber bars show other injured zombies. Each zombie starts with 10 HP. The pistol deals 1 damage per shot, the carbine deals 3 and the blaster deals 5 to each of up to three distinct targets. A narrow aiming margin helps with unscoped shots. The shotgun has a wider spread. Turn to face nearby zombies before firing. Shots use one round, even if they miss.
-- Press T to freeze time and practise spelling. Listen, type and press Return. Space replays the prompt and 1 shows the spelling. Press → to skip to a different word. Skipping earns no coins and adds no attempt. Earlier submissions still count. Mystery boxes cannot be skipped. A correct first attempt earns 3, 5 or 8 coins by difficulty. After a wrong answer, solving that word earns 1 coin, however many retries you need. Esc resumes survival.
-- Press B for shops. Switch with the arrow keys and press the number beside an item to buy or equip it. Each health purchase costs 5 coins and restores 10 HP, capped at 50. At full health you pay nothing. All weapons share ammunition. The carbine fires faster and the blaster hits up to three targets.
+- Press T to freeze time and practise spelling. Listen, type and press Return. Space replays the prompt and 1 shows the spelling. Press → to skip to a different word. Skipping earns no coins and adds no attempt. Earlier submissions still count. Mystery boxes cannot be skipped. A correct first attempt earns 3, 5 or 8 coins by difficulty. After a wrong answer, solving that word earns 1 coin, however many retries you need. Every five consecutive correct answers in Spell & Earn award 10 extra coins. A wrong answer, skip or leaving practice resets the streak. Replays and hints are allowed. Esc resumes survival.
+- Press B for shops. Switch with the arrow keys and press the number beside an item to buy or equip it. Each health purchase costs 5 coins and restores 10 HP, capped at 50. At full health you pay nothing. Only the equipped gun receives purchased rounds. The carbine fires faster and the blaster hits up to three targets.
 - Esc pauses or resumes. Command-Q quits.
 
-Each round starts with a pistol, 5 rounds of ammunition, 5/50 HP, the default skin and no coins. Spelling history and the five longest survival times are saved locally. Only active play counts towards your time. The bottom-right heart and bar show your remaining health. Each hit costs 3 HP. If you run out of ammo, earn coins with T and buy more in the Ammo & Weapons menu.
+Each round starts with a pistol, 10 rounds of ammunition, 3 grenades, 5/50 HP, the default skin and no coins. Spelling history and the five longest survival times are saved locally. Only active play counts towards your time. The bottom-right heart and bar show your remaining health. Each hit costs 3 HP. If you run out of ammo, earn coins with T and buy more in the Ammo Shop.
 
 Correct spellings play a rising chime. Incorrect spellings play two soft descending notes. Both cues work in practice and mystery boxes.
 
@@ -59,19 +62,20 @@ Each list has separate history and CSV exports, shared by players on this Mac ac
 
 Look for purple and gold boxes across the island. Nearby boxes show up as gold question marks on the radar. Walk close and press X to pause and open one. Space replays the word, example sentence and word again. Type your answer and press Return. There are no hints or retries. A wrong answer or Esc uses up that box for this run. A parachute brings one new box every 30 seconds of active play, starting at 0:30. Wait eight seconds for it to land. Unopened boxes stay until the run ends or all weapons are unlocked.
 
-A correct answer unlocks and equips a random weapon you do not own. Weapons reset at the start of each round. Coins can only buy ammo, health or skins.
+A correct answer unlocks and equips a random weapon you do not own, with five rounds. Weapons reset at the start of each round. Coins can only buy ammo, health or skins.
 
-Press B and use the arrows to select Ammo & Weapons. Press 1 for 20 shared rounds at 4 coins. Use keys 2–8 to equip unlocked weapons for free.
+Press B and use the arrows to select the Ammo Shop. Press the weapon number to refill any unlocked weapon without changing your current selection. On iPad, open Shops, choose Ammo and tap a row. Gun packs contain 20 rounds each. Grenade packs contain three grenades.
 
-| Key | Gun | Damage per target | Max targets | Range |
-| --- | --- | ---: | ---: | ---: |
-| 2 | Pistol | 1 | 1 | 32 |
-| 3 | Carbine | 3 | 1 | 32 |
-| 4 | Blaster | 5 | 3 | 32 |
-| 5 | SMG | 2 | 1 | 21 |
-| 6 | Shotgun | 7 | 4 | 10 |
-| 7 | Sniper rifle | 10 | 1 | 55 |
-| 8 | Arc cannon | 4 | 5 | 25 |
+| Key | Gun | Damage per target | Max targets | Range | Pack cost (coins) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2 | Pistol | 1 | 1 | 32 | 2 |
+| 3 | Carbine | 3 | 1 | 32 | 4 |
+| 4 | Blaster | 5 | 3 | 32 | 6 |
+| 5 | SMG | 2 | 1 | 21 | 5 |
+| 6 | Shotgun | 7 | 4 | 10 | 7 |
+| 7 | Sniper rifle | 10 | 1 | 55 | 9 |
+| 8 | Arc cannon | 4 | 5 | 25 | 10 |
+| 9 | Grenades | Up to 10 | All in blast | 5-unit radius | 6 |
 
 ## Skin shop
 

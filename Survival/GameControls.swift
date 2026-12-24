@@ -10,6 +10,14 @@ protocol GameControls:AnyObject {
 
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
+        if g.mode == .intro || g.mode == .pause {
+            if let choice=Season.allCases.first(where:{$0.action==k}) {g.seasonChoice=choice;return}
+            if k=="s",let i=Season.allCases.firstIndex(of:g.seasonChoice) {
+                let count=Season.allCases.count
+                g.seasonChoice=Season.allCases[(i+(backwards ? count-1:1))%count]
+                return
+            }
+        }
         if g.mode == .pause && k=="restart" {g.start();return}
         if g.mode == .review {review.handle(k,g);return}
         if k=="p" && [.intro,.dead,.pause,.play].contains(g.mode) {
@@ -27,6 +35,7 @@ extension GameControls {
             return
         }
         if k=="esc" {
+            if g.mode == .spell {g.streak=0}
             g.activeBox=nil
             stopVoice();g.keys.removeAll()
             g.mode = g.mode == .play ? .pause:.play
@@ -55,13 +64,15 @@ extension GameControls {
         if k=="b" {g.keys.removeAll();g.mode = g.mode == .shop ? .play:.shop;g.note="";return}
         if g.mode == .shop {
             if k=="left" || k=="right" {g.tab=(g.tab+(k=="left" ? 2:1))%3;g.note=""}
-            else if let i=Int(k){g.buy(i-1)}
+            else if let i=Int(k){g.buy(i-(g.tab==1 ? 2:1))}
         } else if g.mode == .play {
             switch k {
             case "z":g.zip()
             case "j":g.jump()
+            case "g":g.equip(Weapon.grenadeIndex)
             case "tab":g.cycleWeapon(backwards ? -1:1)
             case "f":
+                guard g.bag.gun != Weapon.grenadeIndex else{return}
                 #if os(macOS)
                 g.scoped=true
                 #else
