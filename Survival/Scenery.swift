@@ -8,9 +8,9 @@ struct Scenery {
         func visible(_ camera:[V],shadow:Bool)->Bool {
             if shadow {
                 // Project the entire volume along the sun direction used by lightSpace.
-                let slope=P(0.55,0.42)
+                let slope=P(camera[5].x,camera[5].y)
                 let delta=P(center.x,center.z)+slope*center.y-P(camera[3].x,camera[3].y)
-                let extent=P(half.x,half.z)+slope*half.y
+                let extent=P(half.x,half.z)+P(abs(slope.x),abs(slope.y))*half.y
                 return abs(delta.x)<=36+extent.x && abs(delta.y)<=36+extent.y
             }
             let c=camera[0],r=camera[1],f=camera[2]

@@ -97,13 +97,45 @@ enum Cue:Int, CaseIterable {
     }
 }
 
+extension Game {
+    var moanVolume:Float {
+        guard mode == .play else{return 0}
+        var nearest:Float=9
+        for zombie in foes {
+            let d=zombie.pos-pos
+            nearest=min(nearest,sqrt(d.x*d.x+d.y*d.y+pow(zombie.height-feet,2)))
+        }
+        return 0.065*smoothProgress((9-nearest)/7)
+    }
+}
+
 final class GameSounds {
+    private let moan=Bundle.main.url(forResource:"ZombieMoan",withExtension:"wav")
+        .flatMap {try? AVAudioPlayer(contentsOf:$0)}
+    private var nextMoan:Float=0
+    func updateMoan(_ game:Game){
+        guard let player=moan else{return}
+        let gain=game.moanVolume
+        if gain==0 {
+            if player.isPlaying {player.stop();player.currentTime=0}
+            if game.mode != .play {nextMoan=0}
+            return
+        }
+        player.volume=gain
+        if !player.isPlaying && game.time>=nextMoan {
+            player.currentTime=0
+            player.play()
+            nextMoan=game.time+Float.random(in:4.5...7)
+        }
+    }
+
     let engine=AVAudioEngine()
     let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
     let nodes=(0..<5).map{_ in AVAudioPlayerNode()}
     var clips=[AVAudioPCMBuffer]()
     var nextFire=1
     init(){
+        nodes[0].volume=0.25 // Dedicated footstep channel
         clips=Cue.allCases.map{$0.makeBuffer(format)}
         for node in nodes {
             engine.attach(node)
@@ -131,6 +163,23 @@ final class GameSounds {
 func testSounds(){
     let game=Game()
     game.testing=true;game.start()
+    let probe=Game()
+    probe.mode = .play
+    probe.foes=[Zombie(probe.pos+P(0,10))]
+    precondition(probe.moanVolume==0)
+    probe.foes[0].pos=probe.pos+P(0,5)
+    let distant=probe.moanVolume
+    probe.foes[0].pos=probe.pos
+    let close=probe.moanVolume
+    precondition(distant>0 && close>distant && close<0.1)
+    probe.foes.append(Zombie(probe.pos))
+    precondition(probe.moanVolume==close)
+    probe.mode = .pause
+    precondition(probe.moanVolume==0)
+    if Bundle.main.bundleURL.pathExtension=="app" {
+        let url=Bundle.main.url(forResource:"ZombieMoan",withExtension:"wav")!
+        precondition((try! AVAudioFile(forReading:url)).length>0)
+    }
     var cues=[Cue]()
     game.playSound={cues.append($0)}
     game.tick(0.1);precondition(cues.isEmpty)
@@ -142,6 +191,7 @@ func testSounds(){
     precondition(cues.count==3 && cues.last == .pistol)
     game.answer="x";game.check();precondition(cues.count==4 && cues.last == .incorrect)
     game.answer=game.word.text;game.check()
+    game.remainingBoxes=[0,1]
     game.pos=game.world.crates[0];game.openBox()
     game.answer=game.word.text;game.finishBox()
     precondition(cues.suffix(2)==[.success,.success] && cues.count==6)

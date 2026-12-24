@@ -1,3 +1,28 @@
+import simd
+
+// One revolution per five minutes of active play. Keep celestial motion and
+// shadow projection in the same frame data for both platforms.
+struct Daylight {
+    static let period:Float=300
+    let sun,shadow,moon:V
+    init(_ seconds:Float){
+        let phase=seconds.truncatingRemainder(dividingBy:Self.period)*(2*Float.pi/Self.period)
+        let h=sin(phase), east=cos(phase)
+        let day=smoothProgress((h+0.26)/0.62)
+        let twilight=1-smoothProgress(abs(h)/0.45)
+        let lamps=1-smoothProgress((h+0.16)/0.33)
+        let solar=normalize(SIMD3<Float>(east,h,-0.36))
+        let lunar=normalize(SIMD3<Float>(-east,-0.21*h,-0.94))
+        sun=V(solar,day)
+        moon=V(lunar,lamps)
+        // Limit the length of shadows at the horizon. Crossfade at dusk.
+        let sunSlope=P(-east,0.36)/max(0.55,h)
+        let moonSlope=P(east,0.94)/1.35
+        let slope=moonSlope+(sunSlope-moonSlope)*day
+        shadow=V(slope.x,slope.y,twilight,h)
+    }
+}
+
 let shader="""
 #include <metal_stdlib>
 using namespace metal;
@@ -8,9 +33,43 @@ vertex Sky skyVertex(uint id [[vertex_id]]){
     float2 v=float2(id==1?3:-1,id==2?3:-1);
     return {float4(v,0.99999,1),v};
 }
+float hashCell(float2 p){
+    float3 q=fract(p.xyx*float3(0.1031,0.1030,0.0973));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+}
+float3 horizon(float3 ray,constant float4 *cam){
+    float3 base=mix(float3(0.088,0.15,0.31),float3(0.76,0.935,1),cam[4].w);
+    float toward=saturate(dot(ray,cam[4].xyz));
+    float3 dusk=mix(float3(0.78,0.36,0.59),float3(1,0.73,0.32),toward*toward);
+    return mix(base,dusk,cam[5].z);
+}
 fragment float4 skyColor(Sky in [[stage_in]],constant float4 *cam [[buffer(0)]]){
-    float height=in.uv.y/cam[2].w-cam[1].w;
-    float3 sky=mix(float3(0.76,0.935,1),float3(0.16,0.62,1),smoothstep(-0.07,0.38,height));
+    float tilt=cam[1].w, level=sqrt(1-tilt*tilt);
+    float2 screen=in.uv*float2(cam[0].w,1)/cam[2].w;
+    float3 ray=normalize(cam[1].xyz*screen.x+cam[2].xyz*(level+tilt*screen.y)+float3(0,screen.y*level-tilt,0));
+    float day=cam[4].w, dusk=cam[5].z, h=max(ray.y,0.0);
+    float3 high=mix(float3(0.017,0.027,0.115),float3(0.12,0.54,0.98),day);
+    high=mix(high,float3(0.19,0.12,0.43),dusk);
+    float3 band=mix(float3(0.055,0.088,0.22),float3(0.42,0.77,1),day);
+    band=mix(band,float3(0.95,0.37,0.48),dusk);
+    float3 sky=mix(horizon(ray,cam),band,smoothstep(0.0,0.135,h));
+    sky=mix(sky,high,smoothstep(0.06,0.46,h));
+    float sunDist=length(ray-cam[4].xyz);
+    float moonDist=length(ray-cam[6].xyz);
+    float sunrise=smoothstep(-0.16,0.02,cam[5].w);
+    sky+=float3(1,0.59,0.19)*exp(-sunDist*5.5)*(0.44+0.54*dusk)*sunrise;
+    sky=mix(sky,float3(1,0.98,0.79),1-smoothstep(0.052,0.055,sunDist));
+    if(day<1 && h>0){
+        // Project star cells onto a dome so stars stay fixed while turning.
+        float2 stars=ray.xz/(1+h)*155;
+        float seed=hashCell(floor(stars));
+        float sparkle=0.78+0.22*sin(cam[3].z*1.7+seed*360);
+        float point=1-smoothstep(0.025,0.16,length(fract(stars)-0.5));
+        sky+=float3(0.82,0.89,1)*point*step(0.956,seed)*sparkle*(1-day)*smoothstep(0.02,0.15,h);
+        sky+=float3(0.44,0.66,1)*exp(-moonDist*10)*cam[6].w;
+        sky=mix(sky,float3(0.91,0.97,1),cam[6].w*(1-smoothstep(0.04,0.043,moonDist)));
+    }
     return float4(sky,1);
 }
 float2 rotateXZ(float2 p,float a){
@@ -41,12 +100,12 @@ Point surface(Box b,uint id){
     n.xz=rotateXZ(n.xz,b.center.w);
     return {v+b.center.xyz,n};
 }
-float3 lightSpace(float3 p,float2 origin){
-    return float3((p.xz+float2(0.55,0.42)*p.y-origin)/36.0,0.85-p.y/40.0);
+float3 lightSpace(float3 p,float2 origin,float2 slope){
+    return float3((p.xz+slope*p.y-origin)/36.0,0.85-p.y/40.0);
 }
 vertex float4 castShadow(uint id [[vertex_id]],uint i [[instance_id]],constant float4 *cam [[buffer(0)]],device const Box *boxes [[buffer(1)]]){
     if(boxes[i].style.y==4 && boxes[i].size.z<0.06)return float4(2,2,2,1);
-    return float4(lightSpace(surface(boxes[i],id).world,cam[3].xy),1);
+    return float4(lightSpace(surface(boxes[i],id).world,cam[3].xy,cam[5].xy),1);
 }
 vertex Out drawBox(uint id [[vertex_id]],uint i [[instance_id]],constant float4 *cam [[buffer(0)]],device const Box *boxes [[buffer(1)]]){
     Box b=boxes[i];
@@ -65,8 +124,9 @@ vertex Out drawBox(uint id [[vertex_id]],uint i [[instance_id]],constant float4 
 }
 fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],constant float4 *cam [[buffer(0)]]){
     float3 n=normalize(o.normal),v=normalize(o.view);
-    float3 sun=normalize(float3(-0.55,1,-0.42));
-    float3 sp=lightSpace(o.world+n*0.035,cam[3].xy);
+    float day=cam[4].w, dusk=cam[5].z, lamps=cam[6].w;
+    float3 sun=normalize(float3(-cam[5].x,1,-cam[5].y));
+    float3 sp=lightSpace(o.world+n*0.035,cam[3].xy,cam[5].xy);
     float2 uv=sp.xy*float2(0.5,-0.5)+0.5;
     constexpr sampler samp(coord::normalized,filter::linear,address::clamp_to_edge,compare_func::less_equal);
     float border=max(abs(sp.x),abs(sp.y));
@@ -100,12 +160,47 @@ fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],c
     float diffuse=max(dot(n,sun),0.0);
     float spec=pow(saturate(dot(n,normalize(v+sun))),36.0);
     float rim=pow(1-saturate(dot(v,n)),3.0);
-    float3 ambient=float3(0.61,0.69,0.81)+n.y*0.07;
-    float3 color=col*(ambient+float3(0.51,0.43,0.31)*lit*diffuse);
-    color+=lit*spec*0.26+rim*float3(0.05,0.085,0.12);
-    if(o.material==3)color=mix(color,float3(0.82,0.97,1),0.18+0.45*rim+0.08*sin(o.world.y*2));
+    float3 ambient=mix(float3(0.26,0.34,0.55),float3(0.61,0.69,0.81),day)+n.y*0.06;
+    float3 key=mix(float3(0.21,0.31,0.49),float3(0.51,0.43,0.31),day);
+    key=mix(key,float3(0.79,0.36,0.16),dusk);
+    float3 color=col*(ambient+key*lit*diffuse);
+    color+=lit*spec*key*0.53+rim*float3(0.05,0.085,0.12);
+    if(o.material==3 || o.material==5){
+        color=mix(color,float3(0.82,0.97,1),0.18+0.45*rim+0.08*sin(o.world.y*2));
+        if(o.material==5){
+            float room=hashCell(floor(o.world.xz/3)+floor(o.world.y/4.5)*17);
+            float3 bulb=mix(float3(1,0.64,0.24),float3(1,0.94,0.68),room);
+            color=mix(color,bulb*(0.84+0.16*room),smoothstep(0.0,0.65,lamps-0.3*room));
+        }
+    }
+    if(o.material==6){
+        color=mix(ambient*0.48,float3(1),day);
+        color=mix(color,mix(float3(1,0.49,0.39),float3(0.51,0.3,0.58),saturate(n.y+0.4)),dusk);
+    }
+    if(lamps>0 && o.material!=6){
+        float3 delta=o.world-cam[7].xyz;
+        float range=length(delta);
+        float3 beam=delta/max(range,0.001);
+        float cone=dot(beam,cam[8].xyz);
+        float strength=(0.36*smoothstep(0.82,0.956,cone)+0.64*smoothstep(0.94,0.995,cone));
+        strength*=smoothstep(0.3,1.0,range)*(1-smoothstep(5.0,24.0,range));
+        color+=lamps*strength*(0.48+0.52*saturate(dot(n,-beam)))*(col+0.16)*float3(1.15,1.03,0.73);
+    }
     if(o.material==4)color=col;
+    if(o.material==7)color=mix(color,float3(1,0.97,0.76),lamps);
+    float3 haze=horizon(-v,cam);
     float fog=smoothstep(12.0,118.0,o.dist);
-    return float4(mix(color,float3(0.76,0.935,1),fog),1);
+    if(o.material==5)fog*=1-0.45*lamps;
+    if(o.material==2 && n.y>0.9){
+        float wave=sin(p.y*3.2+sin(p.x*1.7+o.time)+o.time*1.5);
+        float3 reflection=reflect(-v,n);
+        float sunPath=length(reflection-cam[4].xyz);
+        float moonPath=length(reflection-cam[6].xyz);
+        float glitter=0.35+0.65*smoothstep(-0.3,0.9,wave);
+        color=mix(color,haze,0.38+rim*0.34);
+        color+=glitter*(float3(1,0.65,0.27)*exp(-sunPath*9)*day*2+float3(0.53,0.8,1)*exp(-moonPath*8)*lamps);
+        fog*=0.48;
+    }
+    return float4(mix(color,haze,fog),1);
 }
 """

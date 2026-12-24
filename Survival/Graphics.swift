@@ -81,30 +81,74 @@ class Scene:MTKView {
         let height=g.feet+1.75+distance*0.35-0.55*scopeMix
         var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
         camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,0))
+        let daylight=Daylight(g.time)
+        camera.append(contentsOf:[daylight.sun,daylight.shadow,daylight.moon])
+        let angle:Float=aiming ? pitch:-0.17
+        camera.append(V(g.pos.x,g.feet+2.13,g.pos.y,0))
+        camera.append(V(f.x*cos(angle),sin(angle),f.y*cos(angle),0))
+        let cameraBytes=camera.count*MemoryLayout<V>.stride
         boxes.removeAll(keepingCapacity:true)
         g.drawCrates(&boxes)
-        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0){
+        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false){
             let skin=enemy ? 0x8ed637:0xffbb80
-            let shirt=enemy ? 0x854acb:Skin.catalog[g.bag.suit].color
+            let shirt=guide?.color ?? (enemy ? 0x854acb:Skin.catalog[g.bag.suit].color)
             let dark=0x192744
             let stride=g.strideDistance/1.45+(g.leftFoot ? 0:1)
-            let phase=enemy ? g.time*6+p.x*0.34:stride*Float.pi
+            let phase:Float=guide != nil ? 0:(enemy ? g.time*6+p.x*0.34:stride*Float.pi)
             let swing:Float=sin(phase)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
-            let bob=abs(swing)*0.12+elevation
+            let player = !enemy && guide==nil && g.ride==nil
+            let air:Float=player ? smoothProgress(g.jumpHeight/0.55):0
+            let landing:Float=player ? sin(Float.pi*g.landingTime/0.18):0
+            let reach:Float=climbing ? sin(elevation*4.2):0
+            let bob=elevation+(climbing ? 0:abs(swing)*0.12*(1-air))-0.14*landing
             func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ c:Int,_ radius:Float=0.04,_ tilt:Float=0,_ glow:Float=0){
                 let offset=P(cos(a),sin(a))*x+P(-sin(a),cos(a))*z
                 boxes.append(Box(p+offset,y+bob,w,h,d,c,a,radius:radius,material:glow,pitch:tilt))
             }
+            // Joint positions use local (height, depth), with negative depth facing forward.
+            func limb(_ x:Float,_ start:P,_ end:P,_ width:Float,_ color:Int){
+                let mid=(start+end)*0.5, delta=end-start
+                part(x,mid.x,mid.y,width,length(delta)+0.09,width,color,0.075,atan2(delta.y,delta.x))
+            }
             for side:Float in [-1,1] {
                 let step=side*swing, x=side*0.205
-                part(x,0.45,-sin(step)*0.31,0.386,0.64,0.42,0x294878,0.065,step)
-                part(x,0.14,-sin(step)*0.6-0.06,0.4,0.23,0.56,dark,0.07,step)
-                part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)
-                let lift:Float=enemy ? 0.1*side*sin(phase):0
-                part(side*0.55,1.25+lift,-0.05,0.34,0.38,0.48,shirt,0.085)
-                if enemy || side>0 {
-                    part(side*0.55,1.24+lift,-0.42,0.31,0.32,0.49,skin,0.075)
-                    part(side*0.55,1.24+lift,-0.76,0.34,0.35,0.33,enemy ? skin:dark,0.115)
+                if climbing || air>0 || landing>0 {
+                    let high:Float=(1-side*reach)*0.5
+                    let lead:Float=side*(0.13+0.08*tanh(g.verticalSpeed/4))
+                    let tuck:Float=climbing ? 0.12+high*0.36:air*(0.34+lead)+landing*0.14
+                    let knee=P(0.45+tuck*0.61,-0.06-tuck*0.65)
+                    let ankle=P(0.15+tuck,climbing ? -0.18:air*(0.17-lead))
+                    limb(x,P(0.8,0),knee,0.34,0x294878)
+                    limb(x,knee,ankle,0.3,0x294878)
+                    part(x,ankle.x,ankle.y-0.06,0.4,0.23,0.52,dark,0.07)
+                    part(x,ankle.x-0.1,ankle.y-0.06,0.41,0.08,0.54,0xecf2fa)
+                } else {
+                    part(x,0.45,-sin(step)*0.31,0.386,0.64,0.42,0x294878,0.065,step)
+                    part(x,0.14,-sin(step)*0.6-0.06,0.4,0.23,0.56,dark,0.07,step)
+                    part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)
+                }
+                let arm=side*0.55
+                if climbing {
+                    let grip:Float=(1+side*reach)*0.5
+                    let elbow=P(1.16+0.6*grip,-0.24)
+                    let hand=P(1.55+0.68*grip,-0.48)
+                    limb(arm,P(1.39,0),elbow,0.29,shirt)
+                    limb(arm,elbow,hand,0.24,skin)
+                    part(arm,hand.x,hand.y,0.31,0.29,0.24,skin,0.09)
+                } else if air>0 && side<0 {
+                    let elbow=P(1.07,0.24*air)
+                    limb(arm,P(1.4,0),elbow,0.31,shirt)
+                    limb(arm,elbow,P(0.83+0.27*air,0.57*air),0.26,skin)
+                } else {
+                    let lift:Float=enemy ? 0.1*side*sin(phase):0
+                    part(side*0.55,1.25+lift,-0.05,0.34,0.38,0.48,shirt,0.085)
+                    if guide != nil {
+                        let wave:Float=side>0 ? 0.8+0.24*sin(g.time*5):0
+                        part(side*0.56,0.94+wave,-0.29,0.3,0.4,0.32,skin,0.09)
+                    } else if enemy || side>0 {
+                        part(side*0.55,1.24+lift,-0.42,0.31,0.32,0.49,skin,0.075)
+                        part(side*0.55,1.24+lift,-0.76,0.34,0.35,0.33,enemy ? skin:dark,0.115)
+                    }
                 }
                 part(side*0.172,1.86,-0.357,0.15,0.18,0.061,dark,0.03)
                 part(side*0.172,1.86,-0.39,0.078,0.093,0.02,enemy ? 0xffeb45:0xffffff,0.01,0,4)
@@ -132,6 +176,17 @@ class Scene:MTKView {
                 part(0,2.01,-0.26,0.9,0.105,0.88,dark)
                 part(0,2.33,0,0.15,0.075,0.15,0xffce37)
                 part(0,2.095,0.407,0.32,0.086,0.046,dark)
+                if guide != nil {
+                    part(0,1.67,-0.36,0.21,0.05,0.035,dark)
+                    part(0,1.3,-0.26,0.22,0.15,0.04,0xffffff)
+                    let y:Float=2.76+0.06*sin(g.time*3)
+                    part(0,y,0,0.13,0.34,0.13,0x47ffcb,0.04,0,4)
+                    part(0,y-0.3,0,0.13,0.13,0.13,0x47ffcb,0.04,0,4)
+                    return
+                }
+                // Headtorch sits above the brim on every player outfit.
+                part(0,2.15,-0.44,0.34,0.23,0.21,dark,0.06)
+                part(0,2.15,-0.56,0.23,0.16,0.06,0xffdb86,0.03,0,7)
                 switch g.bag.suit {
                 case 3:
                     for side:Float in [-1,1] {
@@ -192,9 +247,12 @@ class Scene:MTKView {
         // Adjust for range and the shoulder camera without snapping sideways to a foe.
         let sightRange=aim.map {dot(g.foes[$0].pos-g.pos,f)} ?? 12
         aimPoint=aiming ? .zero : projectAim(g.pos+f*sightRange,camera:camera,elevation:aim.map{g.foes[$0].height} ?? g.feet)
+        for guide in g.world.guides where length(guide.pos-g.pos)<36 {
+            let d=g.pos-guide.pos
+            person(guide.pos,atan2(d.x,-d.y),false,false,guide:guide)
+        }
         for (i,zombie) in g.foes.enumerated(){
-            let d=g.pos-zombie.pos
-            person(zombie.pos,atan2(d.x,-d.y),true,i==aim,zombie.hp,zombie.height)
+            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.height,climbing:zombie.climb != nil)
         }
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count
@@ -214,7 +272,7 @@ class Scene:MTKView {
         }
         func geometry(_ enc:MTLRenderCommandEncoder,shadow:Bool){
             enc.setDepthStencilState(depth)
-            enc.setVertexBytes(&camera,length:64,index:0)
+            enc.setVertexBytes(&camera,length:cameraBytes,index:0)
             terrain.draw(enc,camera,shadow:shadow,indices:nil)
             rounded.draw(enc,camera,shadow:shadow,indices:indices)
             if bytes>0,let people=actors {
@@ -238,7 +296,7 @@ class Scene:MTKView {
         geometry(caster,shadow:true)
         caster.endEncoding()
         guard let enc=cmd.makeRenderCommandEncoder(descriptor:pass) else{return}
-        enc.setFragmentBytes(&camera,length:64,index:0)
+        enc.setFragmentBytes(&camera,length:cameraBytes,index:0)
         enc.setRenderPipelineState(sky)
         enc.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         enc.setRenderPipelineState(pipeline)

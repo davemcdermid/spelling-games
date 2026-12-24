@@ -26,6 +26,13 @@ extension Island {
         for side in sides {
             villages.append(P(side*Float(rng.pick([32,44,56])),Float(rng.pick([20,32,44,56]))))
         }
+        guides=[
+            Guide(pos:P(-1.6,3),color:0xff8042,tip:"Mia • Spell words to earn coins!"),
+            Guide(pos:villages[0]+P(0,2.3),color:0x14bfa2,tip:"Kai • Zombies can climb walls!"),
+            Guide(pos:P(16,northRoad+1),color:0xffcc27,tip:"Zoe • Zip lines only go downhill."),
+            Guide(pos:villages[1]+P(0,2.3),color:0xf05a99,tip:"Ivy • Gold boxes hold weapons!"),
+            Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!")
+        ]
         func onRoad(_ p:P,_ settlements:[P],_ margin:Float)->Bool {
             if abs(p.x)<margin {return true}
             let end=p.x<0 ? west:east
@@ -123,18 +130,13 @@ extension Island {
         }
         for i in clearings.sorted(by:>) {walls.remove(at:i)}
         for (p,kind) in relics {forestRelic(kind,at:p)}
-        for i in 0..<43 where i%7 != 2 && i != 0 {
-            let angle=Float(i)*2*Float.pi/43
-            let dir=P(sin(angle),cos(angle))
-            let p=dir*(shore(dir)+22)
-            let h=rng.between(6,18)
-            blocks.append(Box(p,h/2-2,20,h,18,0x497da3,angle,radius:4))
-            blocks.append(Box(p,h-4,20.4,5,18.4,0x259662,angle,radius:2.45))
+        for (index,angle) in [Float(0.96),2.69,4.22,5.91].enumerated(){
+            offshoreShip(angle,cargo:index%2==0)
         }
         for _ in 0..<54 {
             let p=P(rng.between(-145,145),rng.between(-145,145))
-            blocks.append(Box(p,39,17,3.8,7,0xffffff,radius:1.88,material:4))
-            blocks.append(Box(p,41,10,5,6,0xffffff,radius:2.48,material:4))
+            blocks.append(Box(p,39,17,3.8,7,0xffffff,radius:1.88,material:6))
+            blocks.append(Box(p,41,10,5,6,0xffffff,radius:2.48,material:6))
         }
         for _ in 0..<440 {
             let p=P(rng.between(-110,110),rng.between(-110,110))
@@ -153,6 +155,7 @@ extension Island {
             for _ in 0..<100 {
                 let a=angle+rng.between(-0.18,0.18)
                 let p=P(sin(a),cos(a))*rng.between(20,96)
+                if guides.contains(where:{length(p-$0.pos)<3}) {continue}
                 if house(p,margin:1.5)==nil && !blocked(p,1.5) && crates.allSatisfy({length(p-$0)>14}){
                     crates.append(p);break
                 }

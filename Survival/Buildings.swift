@@ -54,9 +54,9 @@ extension Island {
                 blocks.append(block(sign*6,top-0.25,0,0.12,0.25,12.1,ivory))
                 for pane:Float in [-3.6,3.6] {
                     blocks.append(block(pane,y+2.2,sign*5.86,2.6,2.24,0.38,dark))
-                    blocks.append(block(pane,y+2.2,sign*5.86,2.31,1.94,0.42,0x3fa3cd,3))
+                    blocks.append(block(pane,y+2.2,sign*5.86,2.31,1.94,0.42,0x3fa3cd,5))
                     blocks.append(block(sign*5.86,y+2.2,pane,0.39,2.24,2.6,dark))
-                    blocks.append(block(sign*5.86,y+2.2,pane,0.43,1.94,2.31,0x3fa3cd,3))
+                    blocks.append(block(sign*5.86,y+2.2,pane,0.43,1.94,2.31,0x3fa3cd,5))
                 }
             }
             blocks.append(block(0,y+2.15,-5.85,11.4,4.3,0.3,c))
@@ -125,6 +125,11 @@ extension Game {
                           length(next-home.center)<length(p-home.center) else {continue}
                 }
                 if let house=world.house(next) {
+                    // Above the parapet, a falling player is clear of every flight.
+                    if floorY==0 && lift>=house.roof+0.72 {
+                        p=next
+                        continue
+                    }
                     let y=house.surface(next,below:floorY+0.32)
                     if floorY-y>0.34 {continue}
                     // No entry underneath a flight from its high end.
@@ -140,6 +145,7 @@ extension Game {
         return (p,floorY)
     }
     func advancePlayer(_ displacement:P,_ dt:Float) {
+        landingTime=max(0,landingTime-dt)
         if let line=ride {advanceRide(line,dt);return}
         let previous=ground
         (pos,ground)=walk(pos,displacement,ground,jumpHeight)
@@ -153,15 +159,56 @@ extension Game {
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
             if parachute {
                 if let roof=world.house(pos,margin:0.45),jumpHeight<=roof.roof+0.72 {
-                    ground=roof.roof;jumpHeight=0
+                    // Land inside the parapet so the wall cannot pin us against the stairwell.
+                    let inset=P(repeating:5.2)
+                    pos=roof.center+clamp(pos-roof.center,min: -inset,max:inset)
+                    ground=roof.surface(pos,below:roof.roof)
+                    jumpHeight=0
                 }
             } else if let home=world.house(pos,margin:0.45),ground<home.roof {
                 let limit:Float=home.contains(pos,margin:-0.8) ? 1.38:0.88
                 if jumpHeight>limit {jumpHeight=limit;verticalSpeed=min(0,verticalSpeed)}
             }
-            if jumpHeight==0 {verticalSpeed=0;parachute=false}
+            if jumpHeight==0 {landingTime=0.18;verticalSpeed=0;parachute=false}
         }
     }
+    // Finish crossing the parapet even if the player leaves during the climb.
+    func advanceClimb(_ zombie:inout Zombie,_ travel:Float)->Bool {
+        if let (building,normal)=zombie.climb {
+            let clearance=building.roof+0.8
+            let remaining=dot(zombie.pos-building.center,normal)-5
+            if remaining>0.001 {
+                if zombie.height<clearance {
+                    zombie.height=min(clearance,zombie.height+travel)
+                } else {
+                    zombie.pos-=normal*min(remaining,travel)
+                }
+            } else {
+                zombie.height=max(building.roof,zombie.height-travel)
+                if zombie.height==building.roof {zombie.climb=nil}
+            }
+            return true
+        }
+        guard ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
+              let building=world.house(pos),!building.contains(zombie.pos) else{return false}
+        let d=zombie.pos-building.center
+        let side=abs(d.x)>abs(d.y)
+        let normal=side ? P(d.x<0 ? -1:1,0):P(0,d.y<0 ? -1:1)
+        // Keep the landing clear of the east stairwell and the front door.
+        let offset=side ? P(0,d.y<0 ? -4:4):P(d.x<0 ? -4:4,0)
+        let target=building.center+normal*6.5+offset
+        let delta=target-zombie.pos
+        let distance=length(delta)
+        if distance<0.05 {
+            zombie.climb=(building,normal)
+            return true
+        }
+        let next=walk(zombie.pos,delta*(min(distance,travel)/distance),0).0
+        guard next != zombie.pos else{return false}
+        zombie.pos=next
+        return true
+    }
+
     func pursuit(_ zombie:Zombie)->P {
         let goal=world.house(pos)
         guard let b=world.house(zombie.pos) else {

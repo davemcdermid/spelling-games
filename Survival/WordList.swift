@@ -120,7 +120,7 @@ func testWordLists(_ store:UserDefaults){
     precondition(WordList.selected(store) == .englishY4 && !g.spanish && g.progress.records.isEmpty)
     precondition(englishY4Words.count==108 && Set(englishY4Words.map{$0.text}).count==108)
     g.progress.submit("accident",correct:true,hinted:false,defaults:store)
-    g.start();g.pos=g.world.crates[0];g.openBox()
+    g.start();g.remainingBoxes=[0];g.pos=g.world.crates[0];g.openBox()
     precondition(g.mode == .mystery && englishY4Words.contains{$0.text==g.word.text})
     g.mode = .pause
     precondition(ProgressLog(list:.englishY4,defaults:store)["accident"].independent==1)
@@ -140,7 +140,7 @@ func testWordLists(_ store:UserDefaults){
     for key in ["a","n","tab","o","s"] {g.typeLetter(key)}
     precondition(g.answer=="años");g.check()
     precondition(g.progress["años"].independent==1 && g.progress.csv.contains("años,medium,1,0,1,0,"))
-    g.mode = .play;g.pos=g.world.crates[0];g.openBox()
+    g.mode = .play;g.remainingBoxes=[0];g.pos=g.world.crates[0];g.openBox()
     precondition(g.mode == .mystery && !g.word.meaning.isEmpty)
     g.progress.submit("lápiz",correct:true,hinted:true,defaults:store)
     g.mode = .pause;g.selectList(.english,defaults:store)

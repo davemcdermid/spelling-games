@@ -63,6 +63,7 @@ final class IslandController:UIViewController,MTKViewDelegate {
         hud?.resetTouches()
         hud?.stopVoice()
         if game.mode == .play {game.mode = .pause}
+        sounds.updateMoan(game)
     }
     func resume(){
         last=CACurrentMediaTime()
@@ -72,6 +73,7 @@ final class IslandController:UIViewController,MTKViewDelegate {
     func draw(in view:MTKView){
         let now=CACurrentMediaTime()
         game.tick(Float(min(0.08,now-last)))
+        sounds.updateMoan(game)
         last=now
         scene.render()
         hud.aim=scene.aimPoint;hud.target=scene.targetIndex

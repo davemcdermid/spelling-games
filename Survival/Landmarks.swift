@@ -193,3 +193,61 @@ extension Game {
         }
     }
 }
+
+extension Island {
+    mutating func offshoreShip(_ angle:Float,cargo:Bool){
+        let radial=P(sin(angle),cos(angle))
+        let center=radial*(shore(radial)+25)
+        let heading:Float=cargo ? -angle:Float.pi-angle
+        let axis=P(cos(heading),sin(heading))
+        let beam=P(-axis.y,axis.x)
+        let navy=0x183557,cream=0xfff4da,glass=0x176285
+        let paint=cargo ? 0xd84931:0x198aba
+        func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ radius:Float=0){
+            blocks.append(Box(center+axis*x+beam*z,y,w,h,d,color,heading,radius:radius))
+        }
+        // Waterline, hull and narrowing bow.
+        part(0,-0.63,0,18,1.4,5.2,paint,0.62)
+        part(0,0.55,0,18.6,1.65,5.6,navy,0.72)
+        part(0,1.4,0,18.5,0.32,5.6,cream,0.14)
+        for i in 0..<4 {
+            let x=9.35+Float(i)*0.52
+            let width=4.6-Float(i)*1.08
+            part(x,0.23,0,0.92,2.4,width,navy,0.26)
+            part(x,1.43,0,0.92,0.31,width,cream,0.12)
+        }
+        if cargo {
+            let colors=[0xf59b28,0x1caca6,0xe85538,0x4076cd]
+            for row in 0..<2 {
+                for col in 0..<3 {
+                    for level in 0..<(col==1 ? 1:2) {
+                        part(Float(col)*4.1-1.9,2.48+Float(level)*1.9,Float(row)*2.46-1.23,
+                             3.95,1.84,2.35,colors[(col+row+level*2)%4],0.08)
+                    }
+                }
+            }
+        } else {
+            for level in 0..<2 {
+                let y=2.45+Float(level)*1.83
+                part(0,y,0,15,1.82,4.6,cream,0.36)
+                for side:Float in [-1,1] {
+                    for i in -5...5 {part(Float(i)*1.25,y,side*2.3,0.87,0.86,0.09,glass,0.04)}
+                }
+                part(0,y+0.92,0,15.5,0.2,5,paint,0.09)
+            }
+        }
+        let bridge:Float=cargo ? -6.3:5
+        if cargo {part(bridge,3.4,0,4,3.8,4.5,cream,0.22)}
+        part(bridge,5.92,0,4.4,1.4,4.9,cream,0.25)
+        part(bridge,6.05,0,4.48,0.69,4.98,glass,0.19)
+        part(bridge,6.75,0,4.8,0.3,5.2,cream,0.13)
+        part(bridge,7.96,0,0.15,2.2,0.15,navy)
+        part(bridge-0.84,8.59,0,1.65,0.87,0.12,0xff5331)
+        if !cargo {
+            for x:Float in [-4,-1] {
+                part(x,6.42,0,1.9,2.6,2.3,0xffb622,0.36)
+                part(x,7.56,0,2,0.68,2.4,navy,0.25)
+            }
+        }
+    }
+}

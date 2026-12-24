@@ -10,6 +10,7 @@ protocol GameControls:AnyObject {
 
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
+        if g.mode == .pause && k=="restart" {g.start();return}
         if g.mode == .review {review.handle(k,g);return}
         if k=="p" && [.intro,.dead,.pause,.play].contains(g.mode) {
             review.open(g);return
@@ -60,7 +61,12 @@ extension GameControls {
             case "z":g.zip()
             case "j":g.jump()
             case "tab":g.cycleWeapon(backwards ? -1:1)
-            case "f":g.scoped.toggle()
+            case "f":
+                #if os(macOS)
+                g.scoped=true
+                #else
+                g.scoped.toggle()
+                #endif
             case "r":g.scopePitch=0
             default:
                 if let number=Int(k) {g.equip(number-2)}

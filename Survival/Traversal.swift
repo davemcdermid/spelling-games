@@ -18,7 +18,9 @@ extension Island {
         for west in buildings where west.center.x == -12 && west.floors>1 {
             guard let east=buildings.first(where:{$0.center==west.center+P(24,0)}) else{continue}
             let line=ZipLine(start:west.center+P(4.8,-4.3),end:east.center+P(-4.8,-4.3),from:west.roof,to:east.roof)
-            lines.append(line)
+            guard line.from != line.to else {continue}
+            // Draw west to east, but store the ride from the higher platform.
+            lines.append(line.from>line.to ? line:line.reversed)
             let h=line.cableHeight
             for end in [line,line.reversed] {
                 let p=end.start,y=end.from
@@ -41,9 +43,8 @@ extension Island {
 extension Game {
     var nearbyLine:ZipLine? {
         guard ride==nil,jumpHeight==0,verticalSpeed==0 else{return nil}
-        for line in world.lines {
+        for line in world.lines where line.from>line.to {
             if ground==line.from && length(pos-line.start)<2 {return line}
-            if ground==line.to && length(pos-line.end)<2 {return line.reversed}
         }
         return nil
     }

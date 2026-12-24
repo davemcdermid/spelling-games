@@ -25,6 +25,7 @@ struct Island {
     let seed:UInt64
     let phase:P
     var villages=[P]()
+    var guides=[Guide]()
     var obstacles=[CameraObstacle]()
     var walls=[(P,Float)]()
     var lines=[ZipLine]()
@@ -53,8 +54,13 @@ enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
 struct Zombie {
     static let maxHP=10
     var pos:P
+    var climb:(building:Building,normal:P)?
     var hp=Zombie.maxHP
     var height:Float=0, recoil:Float=0
+    func facing(_ target:P)->Float {
+        let direction=climb.map { -$0.normal } ?? (target-pos)
+        return atan2(direction.x,-direction.y)
+    }
     init(_ p:P){pos=p}
 }
 func smoothProgress(_ value:Float)->Float {
@@ -74,7 +80,15 @@ struct Pace {
     }
 }
 
+struct Guide {
+    let pos:P, color:Int, tip:String
+}
+
 class Game {
+    var nearbyGuide:Guide? {
+        guard feet<2, !scoped else{return nil}
+        return world.guides.first{length(pos-$0.pos)<3.2}
+    }
     var weapon:Weapon {Weapon.catalog[bag.gun]}
     var sniper:Bool {bag.gun==5}
     lazy var world=Island()
@@ -85,6 +99,7 @@ class Game {
     var boardingScope:Float?
     var boardingOrigin=P.zero, boardingTurn:Float=0
     var ride:ZipLine?, rideTime:Float=0, parachute=false
+    var landingTime:Float=0
     var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
     var explosions=[Explosion]()
     var foes=[Zombie](), kills=0, tab=0
@@ -107,6 +122,8 @@ class Game {
     var forward:P {P(sin(yaw),-cos(yaw))}
     var right:P {P(cos(yaw),sin(yaw))}
     var remainingBoxes=Set<Int>()
+    var fallingBox:Int?
+    var nextDrop=Game.dropInterval
     var activeBox:Int?
     var progress=ProgressLog()
     var playSound:((Cue)->Void)?
@@ -122,7 +139,7 @@ class Game {
     }
     // Only active survival time advances the difficulty.
     var spawnInterval:Float {max(0.85,12*pow(0.5,time/60))}
-    var zombieLimit:Int {min(45,2+Int(time/7))}
+    var zombieLimit:Int {min(50,2+Int(time/7))}
     var zombieSpeed:Float {min(4,1+time/80)}
     func equip(_ index:Int){
         guard Weapon.catalog.indices.contains(index),bag.guns & (1<<index) != 0,bag.gun != index else{return}
@@ -142,8 +159,8 @@ class Game {
         explosions.removeAll()
         pace=Pace();strideDistance=0;leftFoot=true
         ride=nil;rideTime=0;parachute=false
-        ground=0;jumpHeight=0;verticalSpeed=0
-        activeBox=nil;remainingBoxes=lockedGuns.isEmpty ? []:Set(world.crates.indices)
+        landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
+        activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
         scoped=false; pos=P(0,6); yaw=0; hp=5; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
         foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
     }
@@ -183,6 +200,7 @@ class Game {
     func tick(_ dt:Float){
         guard mode == .play else{return}
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
+        updateDrops()
         let cutoff=time-Explosion.lifetime
         explosions.removeAll{$0.start<=cutoff}
         func held(_ s:String)->Float {keys.contains(s) ? 1:0}
@@ -219,6 +237,7 @@ class Game {
         }
         for i in foes.indices {
             foes[i].recoil=max(0,foes[i].recoil-dt)
+            if advanceClimb(&foes[i],zombieSpeed*dt) {continue}
             let d=pos-foes[i].pos, r=length(d)
             let closeInHeight=abs(foes[i].height-feet)<1.35
             if r<1.35 && closeInHeight && hurt<=0 && world.clear(pos,foes[i].pos,ground){

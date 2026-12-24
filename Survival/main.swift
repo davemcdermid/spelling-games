@@ -5,15 +5,36 @@ func ink(_ value:Int)->NSColor {
 }
 let gold=0xffd05a, mint=0x79efbc, navy=0x102338, white=0xffffff
 class HUD:NSView,GameControls {
-    // AppKit manages the cursor as the pointer enters and leaves the game view.
-    private let gameCursor=NSCursor(image:NSImage(size:NSSize(width:16,height:16),flipped:false){rect in
-        NSGraphicsContext.current?.cgContext.clear(rect)
-        return true
-    },hotSpot:.zero)
-    override func resetCursorRects(){
-        super.resetCursorRects()
-        addCursorRect(bounds,cursor:gameCursor)
+    private(set) var captured=false
+    private var savedPointer:CGPoint?
+    func syncPointer(){
+        let active=g.mode == .play && window?.isKeyWindow==true && NSApp.isActive
+        if active {capturePointer()} else {
+            g.scoped=false
+            releasePointer()
+        }
     }
+    private func capturePointer(){
+        guard !captured,let window=window,let screen=NSScreen.screens.first else{return}
+        let center=window.convertPoint(toScreen:convert(NSPoint(x:bounds.midX,y:bounds.midY),to:nil))
+        savedPointer=CGEvent(source:nil)?.location
+        NSCursor.hide()
+        CGWarpMouseCursorPosition(CGPoint(x:center.x,y:screen.frame.maxY-center.y))
+        CGAssociateMouseAndMouseCursorPosition(0)
+        captured=true
+    }
+    func releasePointer(){
+        guard captured else{return}
+        captured=false
+        CGAssociateMouseAndMouseCursorPosition(1)
+        if let point=savedPointer {CGWarpMouseCursorPosition(point)}
+        NSCursor.unhide()
+    }
+    override func mouseMoved(with event:NSEvent){
+        guard captured else{return}
+        g.swipe(Float(event.deltaX),vertical: -Float(event.deltaY))
+    }
+    override func mouseDragged(with event:NSEvent){mouseMoved(with:event)}
     var aimPoint:P?
     var targetIndex:Int?
     let g:Game
@@ -41,12 +62,11 @@ class HUD:NSView,GameControls {
             if g.mode == .mystery {g.audioUnavailable()} else {g.hint=true}
         }
     }
-    override func scrollWheel(with event:NSEvent){
-        guard event.momentumPhase.isEmpty else {return}
-        let direction:Float=event.isDirectionInvertedFromDevice ? 1:-1
-        g.swipe(Float(event.scrollingDeltaX)*direction,vertical:Float(event.scrollingDeltaY)*direction)
+    func releaseKey(_ k:String){
+        g.keys.remove(k)
+        if k=="f" {g.scoped=false}
     }
-    override func keyUp(with event:NSEvent){g.keys.remove(key(event))}
+    override func keyUp(with event:NSEvent){releaseKey(key(event))}
     func key(_ e:NSEvent)->String{
         switch e.keyCode {
         case 48:return "tab"
@@ -64,11 +84,25 @@ class HUD:NSView,GameControls {
         if event.isARepeat {return}
         let k=key(event)
         handle(k,backwards:event.modifierFlags.contains(.shift))
+        syncPointer()
     }
     func stopVoice(){voice?.stopSpeaking()}
     var jumpButton:NSRect {NSRect(x:bounds.width-148,y:bounds.height-130,width:132,height:44)}
+    var resumeButton:NSRect {
+        NSRect(x:bounds.midX-208,y:max(300,bounds.midY)+119,width:228,height:46)
+    }
+    var restartButton:NSRect {
+        NSRect(x:resumeButton.maxX+16,y:resumeButton.minY,width:172,height:46)
+    }
+    func pauseClick(_ point:NSPoint){
+        guard g.mode == .pause else{return}
+        if restartButton.contains(point) {handle("restart")}
+        else if resumeButton.contains(point) {handle("esc")}
+        syncPointer()
+    }
     override func mouseDown(with event:NSEvent){
-        if jumpButton.contains(convert(event.locationInWindow,from:nil)) {g.jump()}
+        if captured {g.jump()}
+        else {pauseClick(convert(event.locationInWindow,from:nil))}
     }
     override func draw(_ dirtyRect:NSRect){
         NSGraphicsContext.current!.cgContext.clear(bounds)
@@ -172,9 +206,17 @@ class HUD:NSView,GameControls {
                     label("?",w-79+CGFloat(dot(d,g.right))*2.45,133-CGFloat(dot(d,g.forward))*2.45,17,gold)
                 }
             }
+            if g.fallingBox != nil {
+                rect(w-158,211,142,30,navy)
+                label("Box incoming!",w-87,217,14,gold)
+            }
             if g.nearbyBox != nil {
                 rect(x-153,135,306,39,navy)
                 label("X   Open mystery box • One try",x,144,17,gold)
+            }
+            if let guide=g.nearbyGuide, g.nearbyBox==nil {
+                rect(x-166,135,332,39,navy)
+                label(guide.tip,x,144,17,mint)
             }
             if g.nearbyLine != nil || g.ride != nil || g.parachute {
                 rect(x-129,82,258,38,navy)
@@ -182,7 +224,7 @@ class HUD:NSView,GameControls {
             }
             label("▲",w-79,134,15,mint)
             rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
-            label("↑  JUMP   J",jumpButton.midX,jumpButton.minY+11,17,navy)
+            label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
             rect(16,69,222,32,navy,0.90)
             label("TAB  Switch   •   2–8  Equip",127,76,14,mint)
             if let building=g.world.house(g.pos) {
@@ -193,7 +235,7 @@ class HUD:NSView,GameControls {
             }
             let strip=min(w-242,720)
             rect(16,h-66,strip,42,navy,0.93)
-            let help=strip<620 ? "Arrows Move   Q/E Turn   F Scope   Space Fire   T Spell   B Shops   Esc Pause":"↑ ↓ ← → Move  Q/E Turn  F Scope  SPACE Fire  T Spell  B Shops  ESC Pause"
+            let help=strip<620 ? "Arrows Move   Q/E Turn   Hold F to scope   Space Fire   T Spell   B Shops   Esc Pause":"↑ ↓ ← → Move  Q/E Turn  Hold F to scope  SPACE Fire  T Spell  B Shops  ESC Pause"
             label(help,16+strip/2,h-54,strip<620 ? 13:15)
             if g.bag.ammo==0 {rect(x-183,105,366,30,navy);label("Empty!  T Earn coins   B Buy ammo",x,110,16,gold)}
             return
@@ -211,12 +253,19 @@ class HUD:NSView,GameControls {
             label(g.mode == .intro ? "SPELL TO SURVIVE":"PAUSED",x,y-164,46,gold)
             rect(x-217,y-101,434,36,0x203c56)
             label("L   Change word list     •     "+g.progress.list.rawValue,x,y-94,17,mint)
-            label("Arrow keys move    Q/E or two-finger swipe to turn",x,y-43,16,mint)
-            label("J Jump    Tab Switch weapon    F Scope    Space Fire",x,y-7,17)
+            label("Arrow keys move    Mouse or Q/E to turn",x,y-43,16,mint)
+            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y-7,17)
             label("T   Spell for coins       B   Shops       P   Progress",x,y+33,17,mint)
             label("Gold ? on radar    X Open a mystery box for a weapon",x,y+73,15)
             if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
-            action(g.mode == .intro ? "RETURN   Start survival":"ESC   Back to island")
+            if g.mode == .intro {
+                action("RETURN   Start survival")
+            } else {
+                for (button,text,color) in [(resumeButton,"ESC   Resume",mint),(restartButton,"Restart",gold)] {
+                    rect(button.minX,button.minY,button.width,button.height,color)
+                    label(text,button.midX,button.minY+12,18,navy)
+                }
+            }
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
             label("Spell it in one try to unlock a new weapon.",x,y-105,19,mint)
@@ -330,7 +379,7 @@ func test(){
         precondition(pacing.zombieLimit==2+minute*60/7)
     }
     pacing.time=600
-    precondition(pacing.spawnInterval==0.85 && pacing.zombieLimit==45 && pacing.zombieSpeed==4)
+    precondition(pacing.spawnInterval==0.85 && pacing.zombieLimit==50 && pacing.zombieSpeed==4)
     pacing.start()
     precondition(pacing.foes.count==1 && pacing.spawn==12 && pacing.zombieLimit==2)
     for gun in Weapon.catalog.indices {
@@ -352,6 +401,7 @@ func test(){
     precondition(shop.bag.guns==1 && shop.bag.coins==999)
     for p in shop.world.crates {precondition(!shop.world.blocked(p,0.46),"Blocked box at "+String(describing:p))}
     shop.openBox();precondition(shop.mode == .play)
+    shop.remainingBoxes=Set(shop.world.crates.indices)
     shop.pos=shop.world.crates[0];shop.openBox()
     precondition(shop.mode == .mystery && shop.nearbyBox==nil)
     shop.tick(10);precondition(shop.time==0)
@@ -390,7 +440,7 @@ func test(){
     precondition(shop.target()==nil)
     shop.buy(6);precondition(shop.target()==0)
     shop.start()
-    precondition(shop.bag==Bag() && shop.remainingBoxes==Set(shop.world.crates.indices))
+    precondition(shop.bag==Bag() && shop.remainingBoxes.isEmpty)
     let lens=[V(0,1.22,0,1),V(1,0,0,0),V(0,0,-1,2)]
     precondition(projectAim(P(0,-8),camera:lens) == P.zero)
     precondition(projectAim(P(-2,-8),camera:lens) == P(-0.5,0))
@@ -492,6 +542,7 @@ func test(){
     }
     learner.word=sample;learner.answer="x";learner.check()
     learner.answer=sample.text;learner.check()
+    learner.remainingBoxes=[0,1]
     learner.pos=learner.world.crates[0];learner.openBox()
     learner.word=sample;learner.answer=sample.text;learner.finishBox()
     learner.mode = .play;learner.pos=learner.world.crates[1];learner.openBox()
@@ -532,6 +583,7 @@ game.bestTimes=UserDefaults.standard.array(forKey:Game.scoreKey) as? [Int] ?? []
 game.start();game.mode = .intro
 let scene=Scene(game,gpu),hud=HUD(game)
 let window=NSWindow(contentRect:scene.bounds,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+window.acceptsMouseMovedEvents=true
 window.title="Spell to Survive"
 window.contentMinSize=NSSize(width:780,height:540)
 for view:NSView in [scene,hud] {
@@ -547,7 +599,14 @@ menu.addItem(item);item.submenu=sub
 sub.addItem(withTitle:"Quit Spell to Survive",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
 hud.installWordMenu(menu)
 app.mainMenu=menu
-NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:nil){_ in app.terminate(nil)}
+NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:nil){_ in
+    hud.releasePointer()
+    game.scoped=false
+    if game.mode == .play {game.mode = .pause;game.keys.removeAll()}
+    sounds.updateMoan(game)
+}
+NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:app,queue:nil){_ in hud.releasePointer()}
+NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:nil){_ in hud.releasePointer();app.terminate(nil)}
 var last=CACurrentMediaTime()
 let smoke=CommandLine.arguments.contains("--smoke")
 var frames=0,completedFrames=0
@@ -562,14 +621,32 @@ func drawFrame(){
     game.tick(smoke ? 1.0/30:Float(min(0.08,now-last)));last=now
     if smoke && frames==15 {game.start();game.jump()}
     if smoke && frames==20 {game.explosions=[Explosion(Zombie(P(0,-1)),at:game.time)]}
-    if smoke && frames==30 {game.mode = .play;game.scoped=true;game.aimVertical(1)}
+    if smoke && frames==30 {game.mode = .play;hud.handle("f");precondition(game.scoped);game.aimVertical(1)}
     if smoke && frames==45 {game.aimVertical(-2)}
+    if smoke && frames==47 {
+        hud.releaseKey("f")
+        precondition(!game.scoped && game.scopePitch==0)
+    }
     if smoke && frames==49,let line=game.world.lines.first {
         game.pos=line.start;game.ground=line.from;game.jumpHeight=0;game.verticalSpeed=0
         game.zip()
     }
     if smoke && frames==83 {
         game.ride=nil;game.ground=0;game.jumpHeight=10;game.verticalSpeed = -3
+    }
+    if smoke && frames==86 {game.mode = .pause}
+    // Exercise dawn, full daylight, sunset and moonlight during the rendering test.
+    if smoke && [16,31,52,70].contains(frames) {
+        game.time = frames==16 ? 3 : frames==31 ? 75 : frames==52 ? 150 : 225
+    }
+    sounds.updateMoan(game)
+    hud.syncPointer()
+    if smoke && frames==86 {precondition(!hud.captured)}
+    if smoke && frames==87 {
+        let list=game.progress.list, scores=game.bestTimes
+        hud.pauseClick(NSPoint(x:hud.restartButton.midX,y:hud.restartButton.midY))
+        precondition(game.mode == .play && game.time==0 && game.hp==5 && game.foes.count==1)
+        precondition(game.progress.list==list && game.bestTimes==scores)
     }
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1

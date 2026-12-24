@@ -47,12 +47,17 @@ struct Panel {
                 title("Move with the left stick. Drag the view to aim.",y-158,23)
                 title("Hold Fire to shoot. Tap your weapon to switch.",y-103)
                 title("Spell for coins and spend them in Shops.",y-48,21,mint)
-                title("Find gold boxes for weapons. Ride zip lines from rooftops.",y+7)
+                title("Find gold boxes for weapons. Ride zip lines downhill.",y+7)
                 title("Best time   "+duration(g.bestTimes.first ?? 0),y+66,22,gold)
             }
             add("List   •   "+g.progress.list.rawValue,x-151,y+151,286,60,"l")
             add("Spelling progress",x+151,y+151,286,60,"p")
-            add(dead ? "Try again":paused ? "Resume":"Start survival",x,y+238,588,68,paused ? "esc":"return",.primary)
+            if paused {
+                add("Resume",x-151,y+238,286,68,"esc",.primary)
+                add("Restart",x+151,y+238,286,68,"restart",.warning)
+            } else {
+                add(dead ? "Try again":"Start survival",x,y+238,588,68,"return",.primary)
+            }
         case .spell,.mystery:
             let box=g.mode == .mystery
             title(box ? "MYSTERY BOX   •   ONE TRY":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s"),y-262,27,gold)
@@ -131,6 +136,7 @@ struct Panel {
         add("Shops",width-173,46,104,56,"b")
         add("Pause",width-64,46,94,56,"esc")
         add("",width-86,160,137,137,"",.panel)
+        if g.fallingBox != nil {add("Box incoming!",width-86,250,144,34,"",.panel,gold,15)}
         for foe in g.foes {
             radar(foe.pos-g.pos,g,false)
         }
@@ -141,6 +147,7 @@ struct Panel {
         if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
         else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
+        else if let guide=g.nearbyGuide {add(guide.tip,x,122,330,44,"",.panel,mint,16)}
         if g.scoped {add("Level aim",116,125,190,52,"r")}
         if let index=target,g.foes.indices.contains(index){
             add("Zombie   \(g.foes[index].hp)/10 HP",x,height-130,220,42,"",.panel)

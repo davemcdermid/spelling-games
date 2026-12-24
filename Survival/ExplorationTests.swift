@@ -1,5 +1,27 @@
 import simd
 func testExploration(){
+    precondition(Daylight(0).sun==Daylight(300).sun)
+    precondition(Daylight(75).sun.w==1 && Daylight(75).moon.w==0)
+    precondition(Daylight(225).sun.w==0 && Daylight(225).moon.w==1)
+    precondition(Daylight(150).shadow.z>0.99 && Daylight(0).sun.x>0 && Daylight(150).sun.x<0)
+    let drops=Game()
+    drops.testing=true;drops.start()
+    drops.time=29;drops.tick(0.1)
+    precondition(drops.remainingBoxes.isEmpty)
+    drops.time=30;drops.tick(0.01)
+    let firstBox=drops.fallingBox!
+    drops.pos=drops.world.crates[firstBox]
+    precondition(drops.nearbyBox==nil)
+    drops.mode = .pause;let progress=drops.dropProgress;drops.tick(60)
+    precondition(drops.dropProgress==progress)
+    drops.mode = .play;drops.time=38;drops.tick(0.01)
+    precondition(drops.nearbyBox==firstBox)
+    for drop in 2...20 {
+        drops.time=Float(drop*30);drops.updateDrops()
+        precondition(drops.remainingBoxes.count==drop && drops.fallingBox != nil)
+    }
+    drops.start()
+    precondition(drops.remainingBoxes.isEmpty && drops.fallingBox==nil && drops.nextDrop==30)
     var pace=Pace()
     for second in 0..<120 {
         switch second%60 {
@@ -64,6 +86,19 @@ func testExploration(){
         g.world=Island(seed:seed)
         precondition(g.world.crates.count==16 && !g.world.blocked(P(0,6),0.5))
         for p in g.world.crates {precondition(!g.world.blocked(p,0.5) && g.world.house(p)==nil)}
+        precondition(g.world.guides.count==5)
+        for (i,guide) in g.world.guides.enumerated() {
+            let p=guide.pos
+            precondition(!g.world.blocked(p,0.7) && g.world.house(p)==nil)
+            precondition(g.world.crates.allSatisfy{length(p-$0)>3})
+            precondition(g.world.guides.prefix(i).allSatisfy{length(p-$0.pos)>25})
+            // Follow the main road and turn onto each guide's street.
+            for target in [P(0,p.y),p] {
+                let origin=target.x==0 ? P(0,6):P(0,p.y)
+                let end=g.walk(origin,target-origin,0).0
+                precondition(length(end-target)<0.02,"Guide route blocked at \(end) heading for \(p)")
+            }
+        }
         precondition(g.world.relics.count==8)
         for (p,kind) in g.world.relics {
             precondition(g.world.crates.allSatisfy{length(p-$0)>=7})
@@ -73,24 +108,26 @@ func testExploration(){
             } else {precondition(g.world.blocked(p,0.45))}
         }
         precondition(!g.world.lines.isEmpty)
-        for line in g.world.lines {
-            g.pos=line.start;g.ground=line.from
-            for trip in [line,line.reversed] {
-                let startYaw=g.yaw
-                let origin=trip.start+P(0,0.75)
-                g.pos=origin
-                g.zip()
-                precondition(g.ride != nil && g.pos==origin && g.yaw==startYaw)
-                g.advancePlayer(.zero,ZipLine.boarding/2)
-                precondition(abs(g.yaw-startYaw-g.boardingTurn/2)<0.001)
-                precondition(length(g.pos-(origin+trip.start)/2)<0.001)
-                for _ in 0..<200 where g.ride != nil {
-                    g.advancePlayer(P(0,1),0.02)
-                    precondition(!g.parachute)
-                }
-                precondition(dot(g.forward,normalize(trip.end-trip.start))>0.999)
-                precondition(g.ride==nil && g.pos==trip.end && g.feet==trip.to)
+        for trip in g.world.lines {
+            precondition(trip.from>trip.to)
+            g.ground=trip.from
+            let startYaw=g.yaw
+            let origin=trip.start+P(0,0.75)
+            g.pos=origin
+            g.zip()
+            precondition(g.ride != nil && g.pos==origin && g.yaw==startYaw)
+            g.advancePlayer(.zero,ZipLine.boarding/2)
+            precondition(abs(g.yaw-startYaw-g.boardingTurn/2)<0.001)
+            precondition(length(g.pos-(origin+trip.start)/2)<0.001)
+            for _ in 0..<200 where g.ride != nil {
+                g.advancePlayer(P(0,1),0.02)
+                precondition(!g.parachute)
             }
+            precondition(dot(g.forward,normalize(trip.end-trip.start))>0.999)
+            precondition(g.ride==nil && g.pos==trip.end && g.feet==trip.to)
+            precondition(g.nearbyLine==nil)
+            g.zip()
+            precondition(g.ride==nil)
         }
         let launch=g.world.buildings[0]
         g.pos=launch.center+P(0,-5);g.ground=launch.roof
@@ -123,7 +160,22 @@ func testExploration(){
             go(0,7)
         }
     }
+    for guide in g.world.guides {
+        g.pos=guide.pos
+        precondition(!g.world.blocked(g.pos,0.45))
+        precondition(g.nearbyGuide?.tip==guide.tip)
+    }
     let tower=g.world.buildings[0]
+    // Drift over the stair opening, then walk back up to the roof.
+    for x:Float in [4,5.95] {
+        g.pos=tower.center+P(x,-3.1)
+        g.ground=0;g.jumpHeight=tower.roof+1;g.verticalSpeed = -3
+        for _ in 0..<7 {g.advancePlayer(P(0,0.1),0.02)}
+        precondition(!g.parachute && g.jumpHeight==0)
+        precondition(abs(g.ground-(tower.roof-0.45))<0.001)
+        g.advancePlayer(P(0,-1),0.02)
+        precondition(g.ground==tower.roof && g.pos.y<tower.center.y-3)
+    }
     var camera=CameraFollow()
     precondition(camera.update(limit:0,dt:0.016)==0)
     let first=camera.update(limit:4.8,dt:0.016)
@@ -137,6 +189,20 @@ func testExploration(){
             g.advancePlayer(P(0,direction/15),1/60)
             precondition(abs(abs(g.scopeEye-before)-0.05)<0.001,"Uneven stair movement")
         }
+    }
+    g.pos=tower.center;g.ground=tower.roof
+    for side in [P(8,0),P(-8,0),P(0,8),P(0,-8)] {
+        var climber=Zombie(tower.center+side)
+        for _ in 0..<500 {
+            if !g.advanceClimb(&climber,0.1) {break}
+            if climber.climb != nil {
+                let yaw=climber.facing(tower.center+side*2)
+                precondition(dot(P(sin(yaw),-cos(yaw)),normalize(side)) < -0.999)
+            }
+        }
+        precondition(climber.climb==nil && climber.height==tower.roof)
+        precondition(!tower.solid(climber.pos,0.45,climber.height))
+        precondition(!tower.stair(climber.pos-tower.center))
     }
     // Run a full pursuit at both normal and late-game movement speeds.
     for stride:Float in [0.075,0.32] {
