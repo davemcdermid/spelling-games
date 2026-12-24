@@ -1,8 +1,12 @@
+#if os(iOS)
+import UIKit
+#else
 import Cocoa
+#endif
 import MetalKit
 
 func color(_ c:Int)->NSColor {
-    NSColor(srgbRed:CGFloat(c >> 16)/255,green:CGFloat(c >> 8 & 255)/255,blue:CGFloat(c & 255)/255,alpha:1)
+    NSColor(red:CGFloat(c >> 16)/255,green:CGFloat(c >> 8 & 255)/255,blue:CGFloat(c & 255)/255,alpha:1)
 }
 struct World {
     var vertices = [SIMD4<Float>]()
@@ -63,6 +67,7 @@ struct World {
         quad(0x291e34,x+21,188,10,6)
     }
 }
+#if os(macOS)
 class Landscape:NSView {
     override var isFlipped:Bool { true }
     var world=World(0)
@@ -77,7 +82,13 @@ class Landscape:NSView {
         }
     }
 }
+#endif
 import SceneKit
+#if os(iOS)
+typealias SceneScalar = Float
+#else
+typealias SceneScalar = CGFloat
+#endif
 
 class Islands:SCNView {
     let stage=SCNScene(), pivot=SCNNode(), fox=SCNNode(), lid=SCNNode(), prize=SCNNode()
@@ -130,7 +141,7 @@ class Islands:SCNView {
             puff.runAction(.repeatForever(.sequence([drift,drift.reversed()])))
         }
         for side:CGFloat in [-1,1] {
-            let island=SCNNode();root.addChildNode(island);island.position.x=side*7.5
+            let island=SCNNode();root.addChildNode(island);island.position.x=SceneScalar(side*7.5)
             for i in -2...2 {
                 for k in -2...2 where abs(i)+abs(k)<4 {
                     let x=CGFloat(i),z=CGFloat(k), h=3.1-0.53*(abs(x)+abs(z))
@@ -155,7 +166,7 @@ class Islands:SCNView {
             }
         }
         for i in 0..<5 {
-            let span=SCNNode();root.addChildNode(span);span.position.x=CGFloat(i*2-4)
+            let span=SCNNode();root.addChildNode(span);span.position.x=SceneScalar(i*2-4)
             spans.append(span);span.isHidden=true
             for j in 0..<4 {cube(span,CGFloat(j)*0.5-0.75,-0.12,0,0.47,0.24,1.85,j%2==0 ? 0xffc253:0xe48c35)}
             for z:CGFloat in [-0.72,0.72] {cube(span,0,-0.31,z,2,0.21,0.19,0x763f36)}
@@ -204,7 +215,7 @@ class Islands:SCNView {
         prize.isHidden=true;lid.eulerAngles.x=0
         if n==0 {fox.position=SCNVector3(-6,0,0);return}
         let x=CGFloat(n*2-6)+(n==5 ? 1.85:0)
-        fox.runAction(.sequence([.move(to:SCNVector3((fox.position.x+x)/2,1,0),duration:0.25),.move(to:SCNVector3(x,0,0),duration:0.25)]))
+        fox.runAction(.sequence([.move(to:SCNVector3((CGFloat(fox.position.x)+x)/2,1,0),duration:0.25),.move(to:SCNVector3(x,0,0),duration:0.25)]))
         if n==5 {
             lid.runAction(.sequence([.wait(duration:0.48),.rotateBy(x:-1.85,y:0,z:0,duration:0.36)]))
             prize.runAction(.sequence([.wait(duration:0.82),.unhide()]),forKey:"reveal")
@@ -228,9 +239,16 @@ extension Islands {
                 node.geometry?.firstMaterial?.diffuse.contents=color(palette[i])
             }
         }
+        #if os(iOS)
+        let gradient=CAGradientLayer()
+        gradient.frame=CGRect(x:0,y:0,width:32,height:512)
+        gradient.colors=[color(palette[6]).cgColor,color(palette[5]).cgColor]
+        stage.background.contents=UIGraphicsImageRenderer(size:gradient.bounds.size).image { gradient.render(in:$0.cgContext) }
+        #else
         let image=NSImage(size:NSSize(width:32,height:512))
         image.lockFocus()
         NSGradient(starting:color(palette[5]),ending:color(palette[6]))!.draw(in:NSMakeRect(0,0,32,512),angle:90)
         image.unlockFocus();stage.background.contents=image
+        #endif
     }
 }

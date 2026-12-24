@@ -1,0 +1,121 @@
+word,grade,phrase,meaning
+hola,easy,Mi amigo dice hola.,hello
+adiós,medium,Le digo adiós a mi amiga.,goodbye
+gracias,medium,Muchas gracias por el regalo.,thank you
+perdón,medium,Te pido perdón.,sorry
+sí,easy,Mi hermana dice que sí.,yes
+no,easy,Hoy no tengo clase.,no
+bien,easy,Estoy muy bien.,well
+mal,easy,Hoy me siento mal.,badly
+nombre,medium,Mi nombre es Ana.,name
+años,medium,Tengo doce años.,years
+uno,easy,El número uno es fácil.,one
+dos,easy,Tengo dos gatos.,two
+tres,easy,Hay tres libros.,three
+cuatro,medium,La mesa tiene cuatro patas.,four
+cinco,easy,Tengo cinco lápices.,five
+seis,easy,Son las seis.,six
+siete,medium,Una semana tiene siete días.,seven
+ocho,easy,Hay ocho sillas.,eight
+nueve,medium,Son las nueve.,nine
+diez,medium,Tengo diez dedos.,ten
+rojo,easy,El tomate es rojo.,red
+azul,easy,El cielo es azul.,blue
+verde,easy,Mi mochila es verde.,green
+amarillo,hard,El sol es amarillo.,yellow
+negro,easy,El gato es negro.,black
+blanco,medium,El papel es blanco.,white
+rosa,easy,Mi camiseta es rosa.,pink
+morado,medium,El vestido es morado.,purple
+gris,easy,El cielo está gris.,grey
+marrón,hard,El perro es marrón.,brown
+madre,easy,Mi madre canta.,mother
+padre,easy,Mi padre cocina.,father
+hermano,medium,Mi hermano juega al tenis.,brother
+hermana,medium,Mi hermana lee un libro.,sister
+abuelo,medium,Mi abuelo tiene un perro.,grandfather
+abuela,medium,Mi abuela vive en Madrid.,grandmother
+familia,medium,Mi familia es pequeña.,family
+amigo,easy,Mi amigo se llama Luis.,male friend
+amiga,easy,Mi amiga toca la guitarra.,female friend
+primo,easy,Mi primo tiene diez años.,male cousin
+perro,medium,El perro corre.,dog
+gato,easy,El gato duerme.,cat
+pez,easy,El pez nada.,fish
+pájaro,hard,Un pájaro canta en el árbol.,bird
+caballo,hard,El caballo es blanco.,horse
+conejo,medium,Mi conejo come zanahorias.,rabbit
+ratón,medium,El ratón come queso.,mouse
+vaca,easy,La vaca come hierba.,cow
+oveja,medium,La oveja tiene lana.,sheep
+tortuga,medium,La tortuga camina despacio.,turtle
+agua,easy,Bebo agua fría.,water
+pan,easy,Como pan con queso.,bread
+leche,easy,Bebo leche por la mañana.,milk
+queso,medium,Me gusta el queso.,cheese
+manzana,medium,La manzana es roja.,apple
+plátano,hard,El plátano es amarillo.,banana
+arroz,medium,Comemos arroz con pollo.,rice
+pollo,medium,El pollo está caliente.,chicken
+huevo,medium,Hay un huevo en el plato.,egg
+desayuno,hard,El desayuno está listo.,breakfast
+escuela,medium,Voy a la escuela.,school
+libro,easy,Leo un libro.,book
+lápiz,medium,Escribo con un lápiz.,pencil
+bolígrafo,hard,Tengo un bolígrafo azul.,pen
+mochila,medium,Mi mochila pesa mucho.,backpack
+cuaderno,hard,Escribo en mi cuaderno.,notebook
+profesor,medium,El profesor habla español.,male teacher
+clase,easy,La clase empieza a las nueve.,class
+mesa,easy,El libro está en la mesa.,table
+silla,medium,La silla es de madera.,chair
+casa,easy,Mi casa es pequeña.,house
+cocina,medium,La nevera está en la cocina.,kitchen
+baño,medium,El baño está arriba.,bathroom
+dormitorio,hard,Mi dormitorio tiene dos ventanas.,bedroom
+puerta,medium,Abre la puerta.,door
+ventana,medium,Miro por la ventana.,window
+cama,easy,Mi cama es cómoda.,bed
+parque,medium,Jugamos en el parque.,park
+playa,easy,La playa tiene arena.,beach
+ciudad,hard,Mi ciudad es grande.,city
+lunes,easy,El lunes tengo música.,Monday
+martes,easy,El martes juego al fútbol.,Tuesday
+miércoles,hard,El miércoles voy a nadar.,Wednesday
+jueves,medium,El jueves tengo inglés.,Thursday
+viernes,medium,El viernes veo a mis amigos.,Friday
+sábado,hard,El sábado voy al parque.,Saturday
+domingo,medium,El domingo descanso.,Sunday
+hoy,easy,Hoy hace sol.,today
+mañana,medium,Mañana voy al cine.,tomorrow
+ayer,easy,Ayer fui al colegio.,yesterday
+sol,easy,Hoy hace sol.,sun
+lluvia,hard,La lluvia moja la calle.,rain
+nieve,medium,Hay nieve en la montaña.,snow
+viento,medium,Hoy hace mucho viento.,wind
+frío,medium,En invierno hace frío.,cold
+calor,medium,En verano hace calor.,heat
+grande,medium,El elefante es grande.,big
+pequeño,hard,El ratón es pequeño.,small
+feliz,easy,Estoy muy feliz.,happy
+triste,medium,Estoy triste hoy.,sad
+hablar,medium,Quiero hablar español.,to speak
+leer,easy,Me gusta leer cuentos.,to read
+escribir,hard,Voy a escribir una carta.,to write
+comer,easy,Quiero comer una manzana.,to eat
+beber,easy,Quiero beber agua.,to drink
+jugar,medium,Me gusta jugar al fútbol.,to play
+correr,medium,Me gusta correr en el parque.,to run
+nadar,easy,Sé nadar muy bien.,to swim
+bailar,medium,Me encanta bailar.,to dance
+escuchar,hard,Me gusta escuchar música.,to listen
+fútbol,hard,Mi deporte favorito es el fútbol.,football
+música,medium,Escucho música en casa.,music
+español,hard,Aprendo español en clase.,Spanish
+inglés,hard,Hablo inglés en casa.,English
+mano,easy,Levanto la mano.,hand
+cabeza,medium,Me duele la cabeza.,head
+ojos,easy,Tengo los ojos verdes.,eyes
+pelo,easy,Mi pelo es corto.,hair
+camiseta,hard,Llevo una camiseta roja.,T-shirt
+zapatos,medium,Mis zapatos son negros.,shoes

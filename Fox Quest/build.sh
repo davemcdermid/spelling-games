@@ -5,7 +5,7 @@ mkdir -p "Fox Quest.app/Contents/MacOS"
 resources="Fox Quest.app/Contents/Resources"
 mkdir -p "$resources"
 work=$(mktemp -d)
-LC_ALL=C awk -f spellings.awk Spellings.csv > "$work/Spellings.swift"
+SRCROOT="$PWD" SCRIPT_OUTPUT_FILE_0="$work/Spellings.swift" sh iPad/Words.sh
 mkdir "$work/FoxQuest.iconset"
 swiftc -module-cache-path /tmp/spellcache Icon.swift -o "$work/drawIcon"
 "$work/drawIcon" "$work/FoxQuest.iconset"

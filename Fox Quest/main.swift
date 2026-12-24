@@ -1,5 +1,10 @@
 import SceneKit
+import AVFoundation
+#if os(iOS)
+import UIKit
+#else
 import Cocoa
+#endif
 import MetalKit
 
 let defaults=UserDefaults.standard
@@ -18,10 +23,13 @@ enum Grade:String,CaseIterable {
 struct Spelling {
     let text:String
     let grade:Grade
+    let phrase,meaning:String
+    var prompt:[String] {phrase.isEmpty ? [text] : [text,phrase,text]}
 }
-func bridgeWords()->[Spelling] {
+let lists=[("English Y5",builtInWords),("English Y4",englishY4Words),("Spanish Y7",spanishWords)]
+func bridgeWords(_ list:Int=0)->[Spelling] {
     Grade.allCases.flatMap { grade in
-        builtInWords.filter{$0.grade==grade}.shuffled().prefix(grade == .hard ? 1:2)
+        lists[list].1.filter{$0.grade==grade}.shuffled().prefix(grade == .hard ? 1:2)
     }.shuffled()
 }
 let skins:[(name:String,price:Int,fur:Int)]=[
@@ -72,11 +80,14 @@ class Game:NSView {
         guard screen == .lobby else {return}
         hard=memory;screen = .playing;round()
     }
+    var list=defaults.integer(forKey:"wordList")
+    #if os(macOS)
     override var isFlipped:Bool {true}
     override var acceptsFirstResponder:Bool {true}
     let sky=Landscape(frame:NSMakeRect(0,0,1000,700))
+    #endif
     var gpu:Islands?
-    let voice=NSSpeechSynthesizer()
+    let voice=AVSpeechSynthesizer()
     var deck=[Spelling](), tiles=[Character](), used=[Int]()
     var step=0, chests=defaults.integer(forKey:"chests")
     var hard=false, solved=false
@@ -90,11 +101,20 @@ class Game:NSView {
             let view=Islands(frame:NSMakeRect(0,70,1000,302),options:[SCNView.Option.preferredRenderingAPI.rawValue:SCNRenderingAPI.metal.rawValue])
             view.build();gpu=view
         }
+        #if os(macOS)
         if let view=gpu {addSubview(view)} else {addSubview(sky)}
         let overlay=Overlay(frame:bounds)
         overlay.wantsLayer=true; overlay.game=self; addSubview(overlay)
+        #else
+        if let view=gpu {addSubview(view)}
+        let overlay=Overlay(frame:bounds)
+        overlay.isOpaque=false
+        overlay.game=self
+        addSubview(overlay)
+        #endif
         reset()
     }
+    #if os(macOS)
     @objc func confirmResetProgress(_ sender:Any?) {
         let alert=NSAlert()
         alert.alertStyle = .warning
@@ -105,6 +125,7 @@ class Game:NSView {
         guard alert.runModal() == .alertSecondButtonReturn else {return}
         resetProgress(defaults)
     }
+    #endif
     func resetProgress(_ storage:UserDefaults){
         for key in ["points","streak","best","chests","skins","equipped"] {storage.removeObject(forKey:key)}
         stats=Progress(storage)
@@ -113,8 +134,8 @@ class Game:NSView {
         reset()
     }
     func reset(){
-        deck=bridgeWords(); step=0; solved=false; entered=[]; used=[]
-        screen = .lobby; voice.stopSpeaking(); update()
+        deck=bridgeWords(list); step=0; solved=false; entered=[]; used=[]
+        screen = .lobby; voice.stopSpeaking(at:.immediate); update()
     }
     func round(){
         solved=false; entered=[]; used=[]; message=""
@@ -123,15 +144,30 @@ class Game:NSView {
         update(); speak()
     }
     func speak(){
-        voice.stopSpeaking()
-        if !CommandLine.arguments.contains("--test") && step<5 {voice.startSpeaking(word)}
+        voice.stopSpeaking(at:.immediate)
+        guard !CommandLine.arguments.contains("--test"), !solved, step<5 else {return}
+        let speaker=AVSpeechSynthesisVoice(language:list==2 ? "es-ES":"en-GB")
+        for (index,text) in deck[step].prompt.enumerated() {
+            let speech=AVSpeechUtterance(string:text)
+            speech.voice=speaker
+            speech.rate=list==2 ? 0.41:0.45
+            speech.preUtteranceDelay=[0,0.35,1][index]
+            voice.speak(speech)
+        }
     }
     func update(){
         let skin=screen == .shop ? preview:stats.equipped
         gpu?.wear(skin)
+        #if os(macOS)
         let w=World(step,skins[skin].fur)
-        sky.world=w; gpu?.advance(step); gpu?.region(stats.level)
+        sky.world=w
+        #endif
+        gpu?.advance(step); gpu?.region(stats.level)
+        #if os(macOS)
         sky.needsDisplay=true; subviews.last?.needsDisplay=true
+        #else
+        subviews.last?.setNeedsDisplay()
+        #endif
     }
     func choose(_ i:Int){
         guard !hard && !solved && step<5 && !used.contains(i) else {return}
@@ -139,7 +175,7 @@ class Game:NSView {
         enter(tiles[i])
     }
     func enter(_ letter:Character){
-        guard !solved && letter.isASCII && letter.isLetter else {return}
+        guard !solved && letter.isLetter else {return}
         entered.append(letter); message=""
         guard entered.count==tiles.count else {update();return}
         if guess==word {
@@ -151,7 +187,9 @@ class Game:NSView {
                 (stats.streak%3==0 ? "\(stats.streak) in a row! Streak bonus!" : (step==5 ? "Treasure unlocked!" : "Great spelling!"))
             if !CommandLine.arguments.contains("--test") {stats.save(defaults)}
             if step==5 {chests+=1; if !CommandLine.arguments.contains("--test") {defaults.set(chests,forKey:"chests")}}
+            #if os(macOS)
             if !CommandLine.arguments.contains("--test") { NSSound(named:"Glass")?.play() }
+            #endif
         } else {
             stats.streak=0
             if !CommandLine.arguments.contains("--test") {stats.save(defaults)}
@@ -174,6 +212,7 @@ class Game:NSView {
         message="Next letter is  "+String(Array(word)[n]).uppercased()
         update()
     }
+    #if os(macOS)
     override func keyDown(with event:NSEvent){
         guard screen == .playing else {return}
         if event.keyCode==36 && solved { if step==5 {reset()} else {round()}; return }
@@ -184,9 +223,25 @@ class Game:NSView {
         else if let i=tiles.indices.first(where:{tiles[$0]==c && !used.contains($0)}) {choose(i)}
         else if c.isLetter {message="That letter isn’t available. Try another.";update()}
     }
+    #endif
 }
 class Overlay:NSView {
     unowned var game:Game!
+    #if os(iOS)
+    override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?){
+        guard let point=touches.first?.location(in:self) else {return}
+        game.buttons.first(where:{$0.0.contains(point)})?.1()
+        displayIfNeededAfterTap()
+    }
+    private func displayIfNeededAfterTap(){
+        layer.displayIfNeeded()
+    }
+    override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?){
+        guard let t=touches.first else {return}
+        let a=t.previousLocation(in:self), b=t.location(in:self)
+        if b.y<372 {game.gpu?.orbit(b.x-a.x,b.y-a.y)}
+    }
+    #else
     override var isFlipped:Bool {true}
     override func mouseDragged(with event:NSEvent){
         if convert(event.locationInWindow,from:nil).y < 372 {game.gpu?.orbit(event.deltaX,event.deltaY)}
@@ -196,11 +251,17 @@ class Overlay:NSView {
         game.window?.makeFirstResponder(game)
         game.buttons.first(where:{$0.0.contains(p)})?.1()
     }
+    #endif
     override func draw(_ dirty:NSRect){
         let g=game!, navy=0x13203e, gold=0xffd459, mint=0x64efbe
         g.buttons=[]
         func box(_ r:NSRect,_ c:Int,_ radius:CGFloat=12){
-            color(c).setFill();NSBezierPath(roundedRect:r,xRadius:radius,yRadius:radius).fill()
+            color(c).setFill()
+            #if os(iOS)
+            UIBezierPath(roundedRect:r,cornerRadius:radius).fill()
+            #else
+            NSBezierPath(roundedRect:r,xRadius:radius,yRadius:radius).fill()
+            #endif
         }
         func label(_ s:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ c:Int=0xffffff){
             let a:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:size,weight:.heavy),.foregroundColor:color(c)]
@@ -237,7 +298,12 @@ class Overlay:NSView {
         box(NSMakeRect(0,372,1000,350),navy,0)
         box(NSMakeRect(0,372,1000,5),0x395681,0)
         if g.screen == .lobby {
-            label("Choose your challenge",500,424,32)
+            label("Choose your challenge",370,424,30)
+            button(lists[g.list].0+"  ›",720,424,200,mint){
+                g.list=(g.list+1)%lists.count
+                defaults.set(g.list,forKey:"wordList")
+                g.reset()
+            }
             for i in 0...1 {
                 let x=CGFloat(290+i*420), accent=i==0 ? mint:gold
                 let r=NSMakeRect(x-195,465,390,156)
@@ -274,13 +340,15 @@ class Overlay:NSView {
         if g.solved {
             label(g.celebration,500,420,30,gold)
             label(g.guess.uppercased(),500,478,42,mint)
-            label(g.award,500,535,21)
+            let entry=g.deck[g.step-1]
+            label(entry.phrase+(entry.meaning.isEmpty ? "" : "  •  "+entry.meaning),500,515,17)
+            label(g.award,500,549,19)
             label("\(750-stats.points%750) points to level \(stats.level+1)",500,577,17,0xb6cbea)
             button(g.step==5 ? "Choose mode   ↵":"Next word   ↵",500,636,215,gold){if g.step==5 {g.reset()} else {g.round()}}
             return
         }
         label(g.hard ? "Listen and type the word" : "Unscramble the word",500,418,27)
-        button("Hear word",150,416,154,mint){g.speak()}
+        button("Hear word & phrase",150,416,198,mint){g.speak()}
         button("Hint",850,416,115,0x304468){g.hint()}
         let count=g.tiles.count
         for i in 0..<count {
@@ -297,13 +365,30 @@ class Overlay:NSView {
                 g.buttons.append((b,{g.choose(i)}))
             }
         }
-        label(g.message.isEmpty ? (g.hard ? "Press Space to hear it again" : "Click the blocks or use your keyboard") : g.message,500,553,17,g.message.isEmpty ? 0xb6cbea:gold)
+        #if os(iOS)
+        if g.hard {
+            let rows=g.list==2 ? ["qwertyuiopáé","asdfghjklñí","zxcvbnmóú"] : ["qwertyuiop","asdfghjkl","zxcvbnm"]
+            for (row,keys) in rows.enumerated(){
+                for (i,key) in keys.enumerated(){
+                    let x=500+CGFloat(2*i-keys.count+1)*36
+                    button(String(key).uppercased(),x,568+CGFloat(row)*50,65,gold){g.enter(key)}
+                }
+            }
+            label(g.message,500,448,15,gold)
+            button("⌫  Undo",920,492,120,0x304468){g.undo()}
+            return
+        }
+        #endif
+        label(g.message.isEmpty ? (g.hard ? "Press Space to hear it again" : "Tap the blocks in order") : g.message,500,553,17,g.message.isEmpty ? 0xb6cbea:gold)
         let left=3-stats.streak%3
         let grade=g.deck[g.step].grade
         label("\(grade.rawValue.uppercased())  +\(grade.points(memory:g.hard)) points    •    \(left) more in a row for +100    •    +150 per chest",500,676,15,gold)
         button("⌫  Undo",872,551,120,0x304468){g.undo()}
     }
 }
+#if os(iOS)
+UIApplicationMain(CommandLine.argc,CommandLine.unsafeArgv,nil,NSStringFromClass(AppDelegate.self))
+#else
 let app=NSApplication.shared
 class Delegate:NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
@@ -328,8 +413,14 @@ window.title="Fox Quest";window.contentView=game;window.center()
 game.start();window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
 app.activate(ignoringOtherApps:true)
 if CommandLine.arguments.contains("--test") {
-    for _ in 0..<100 {
-        let sample=bridgeWords()
+    for (_,entries) in lists {
+        for entry in entries {
+            assert(!entry.phrase.isEmpty && entry.prompt == [entry.text,entry.phrase,entry.text])
+        }
+    }
+    print("All word and phrase prompts passed")
+    for n in 0..<300 {
+        let sample=bridgeWords(n%3)
         assert(Set(sample.map{$0.text}).count==5)
         assert(Grade.allCases.map{ grade in sample.filter{$0.grade==grade}.count } == [2,2,1])
     }
@@ -341,14 +432,14 @@ if CommandLine.arguments.contains("--test") {
         }
         assert(trial.points==(memory ? 625:475))
     }
-    print("Compiled spellings:",builtInWords.count,"100 mixed rounds and both scoring modes passed")
+    print("Compiled spellings:",lists.map{$0.1.count},"300 mixed rounds and both scoring modes passed")
     print("Metal:",game.gpu?.renderingAPI == .metal)
     if let view=game.gpu {try! view.snapshot().tiffRepresentation!.write(to:URL(fileURLWithPath:"/tmp/foxscene.tiff"))}
     assert(game.screen == .lobby)
     game.begin(false);game.begin(true)
     assert(!game.hard && game.screen == .playing)
     game.stats.points=0;game.stats.streak=0;game.stats.best=0
-    game.deck=bridgeWords()
+    game.deck=bridgeWords(game.list)
     for n in 1...5 {
         game.round(); game.choose(0); game.undo(); game.hint(); assert(game.used.isEmpty)
         for c in game.word { game.choose(game.tiles.indices.first{game.tiles[$0]==c && !game.used.contains($0)}!) }
@@ -357,7 +448,7 @@ if CommandLine.arguments.contains("--test") {
     assert(game.stats.points==850 && game.stats.level==2 && game.stats.best==5)
     RunLoop.main.run(until:Date().addingTimeInterval(1.1))
     if let view=game.gpu {try! view.snapshot().tiffRepresentation!.write(to:URL(fileURLWithPath:"/tmp/foxend.tiff"))}
-    assert(game.chests==defaults.integer(forKey:"chests")+1); game.reset();game.deck[0]=Spelling(text:"abc",grade:.easy);game.begin(true)
+    assert(game.chests==defaults.integer(forKey:"chests")+1); game.reset();game.deck[0]=Spelling(text:"abc",grade:.easy,phrase:"",meaning:"");game.begin(true)
     game.enter("a");game.enter("z")
     assert(game.guess=="az" && game.message.isEmpty && game.stats.streak==5)
     game.undo();game.enter("z");game.enter("z")
@@ -389,3 +480,5 @@ if CommandLine.arguments.contains("--test") {
     print("Rewards, levels and persistence passed"); exit(0)
 }
 app.run()
+
+#endif
