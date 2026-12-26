@@ -75,9 +75,9 @@ func testExploration(){
     g.swipe(0,vertical:150)
     precondition(g.scopePitch==0 && g.cameraPitch>0)
     g.aimVertical(100)
-    precondition(g.cameraPitch==Float.pi/6)
+    precondition(abs(g.cameraPitch-Float.pi*Tuning.Player.tiltDegrees/180)<0.000001)
     g.aimVertical(-100)
-    precondition(g.cameraPitch == -Float.pi/6)
+    precondition(abs(g.cameraPitch+Float.pi*Tuning.Player.tiltDegrees/180)<0.000001)
     g.levelView()
     precondition(g.cameraPitch==0)
     g.scoped=true
