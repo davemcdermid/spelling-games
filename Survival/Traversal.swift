@@ -313,3 +313,52 @@ extension Game {
         waterMotion=motion.progress<1 ? motion:nil
     }
 }
+
+extension Sewer {
+    struct Rat {
+        let pos:P, forward:P
+        func draw(at time:Float,into boxes:inout [Box]){
+            let right=P(-forward.y,forward.x), angle=atan2(forward.x,-forward.y)
+            let step=sin(time*19+pos.x)
+            func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int){
+                boxes.append(Box(pos+right*x+forward*z,Sewer.floor+y,w,h,d,color,angle,radius:min(w,h,d)*0.42))
+            }
+            part(0,0.15+abs(step)*0.025,0,0.32,0.28,0.54,0x79665d)
+            part(0,0.19,0.27,0.24,0.21,0.26,0x998477)
+            part(0,0.16,0.41,0.085,0.07,0.075,0xf49196)
+            for side:Float in [-1,1] {
+                part(side*0.1,0.30,0.21,0.11,0.13,0.07,0xe19693)
+                part(side*0.088,0.23,0.36,0.05,0.05,0.05,0x151222)
+                for end:Float in [-1,1] {
+                    part(side*0.12,0.05,end*(0.16+side*step*0.06),0.08,0.09,0.13,0xd69287)
+                }
+            }
+            for i in 0..<6 {
+                let t=Float(i)
+                part(t*0.019*sin(time*9-t*0.55),0.065,-0.24-t*0.065,0.05,0.05,0.1,0xd69287)
+            }
+        }
+    }
+    // Opposite circuits pass all four ladders via the central avenue.
+    static func rats(at time:Float)->[Rat] {
+        let perLoop=5
+        var rats=[Rat]()
+        rats.reserveCapacity(2*perLoop)
+        for i in 0..<perLoop {
+            let offset=Float(i)*240/Float(perLoop)
+            let distance=(time*2.4+3+offset).truncatingRemainder(dividingBy:240)
+            let start=P(-40.65,-8)
+            var p=start,d=distance
+            for (axis,span) in [(P(1,0),Float(40)),(P(0,-1),80),(P(-1,0),40),(P(0,1),80)] {
+                if d<span {
+                    p+=axis*d
+                    rats.append(Rat(pos:p,forward:axis))
+                    rats.append(Rat(pos:P(0,-96)-p,forward:-axis))
+                    break
+                }
+                p+=axis*span;d-=span
+            }
+        }
+        return rats
+    }
+}

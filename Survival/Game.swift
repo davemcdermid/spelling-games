@@ -34,6 +34,7 @@ struct Island {
     let phase:P
     var landTiles=Set<P>(),beaches=Set<P>()
     var streets=Set<P>()
+    var streetLights=[V]()
     var villages=[P]()
     var guides=[Guide]()
     var obstacles=ObstacleGrid()
@@ -75,6 +76,7 @@ enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
 struct Zombie {
     static let maxHP=Tuning.Enemies.hp
     var pos:P
+    var navigation=ChaseRoute()
     var ladder:LadderTrip?
     var underground:Bool {ladder != nil || height<0}
     var lighthouseWall:P?
@@ -108,7 +110,36 @@ struct Pace {
 }
 
 struct Guide {
-    let pos:P, color:Int, tip:String
+    let home:P, color:Int, tip:String
+    var pos:P, direction=P.zero
+    var remaining:Float=0
+    init(pos:P,color:Int,tip:String){
+        self.pos=pos;home=pos;self.color=color;self.tip=tip
+    }
+}
+
+extension Island {
+    mutating func wander(_ dt:Float,player:P?){
+        for i in guides.indices {
+            var guide=guides[i]
+            defer {guides[i]=guide}
+            if let player,length(player-guide.pos)<3.2 {
+                guide.direction = .zero;guide.remaining=0
+                continue
+            }
+            guide.remaining-=dt
+            if guide.remaining<=0 {
+                let angle=Float.random(in:0..<(2 * .pi))
+                guide.direction=P(cos(angle),sin(angle))
+                guide.remaining=Float.random(in:1...3.5)
+            }
+            let next=guide.pos+guide.direction*min(dt*1.2,0.2)
+            if length(next-guide.home)>7 || blocked(next,0.5) || house(next,margin:0.5) != nil ||
+                traffic.contains(where:{$0.overlaps(next)}) || crates.contains(where:{length(next-$0)<1.1}) {
+                guide.direction = .zero;guide.remaining=0
+            } else {guide.pos=next}
+        }
+    }
 }
 
 class Game {
@@ -140,9 +171,13 @@ class Game {
     var ladder:LadderTrip?
     var ride:ZipLine?, rideTime:Float=0, parachute=false
     var landingTime:Float=0
+    static let deathDuration:Float=3.5
+    var deathTime=Game.deathDuration
+    var showingDeath:Bool {mode == .dead && deathTime<Self.deathDuration}
     var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
     var explosions=[Explosion]()
     var grenade:Grenade?
+    private var searchedThisTick=false
     var foes=[Zombie](), kills=0, tab=0
     var word=builtInWords[0], answer="", note="", hint=false
     var retry=false
@@ -254,6 +289,7 @@ class Game {
         pace=Pace();strideDistance=0;leftFoot=true
         ladder=nil;ride=nil;rideTime=0;parachute=false
         waterMotion=nil;splash=nil
+        deathTime=Self.deathDuration
         landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
         activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
         scoped=false; cameraPitch=0; pos=P(0,6); yaw=0; hp=Tuning.Player.startingHP; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
@@ -339,6 +375,10 @@ class Game {
     }
 
     func tick(_ dt:Float){
+        if showingDeath {
+            deathTime=min(Self.deathDuration,deathTime+dt)
+            return
+        }
         guard mode == .play else{return}
         let wasCooling=cooldown>0
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
@@ -357,6 +397,7 @@ class Game {
         let speed=parachute ? 5:swimming ? 3:pace.speed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
         if !underground {updateDog(dt)}
+        world.wander(dt,player:underground || feet>=2 ? nil:pos)
         var npcs=foes.compactMap{!$0.underground && $0.height<CityCar.roofHeight ? $0.pos:nil}
         npcs+=world.guides.map{$0.pos}
         if dog.height<CityCar.roofHeight {
@@ -392,6 +433,7 @@ class Game {
                 }
             }
         }
+        searchedThisTick=false
         for i in foes.indices {
             foes[i].recoil=max(0,foes[i].recoil-dt)
             if var trip=foes[i].ladder {
@@ -411,20 +453,23 @@ class Game {
                 guard zombieSpace(sewerAccess,0,excluding:i),
                       zombieSpace(sewerAccess,Sewer.floor,excluding:i) else{continue}
                 foes[i].pos=sewerAccess
+                foes[i].navigation=ChaseRoute()
                 foes[i].ladder=LadderTrip(descending:!below)
                 continue
             }
             let d=pos-foes[i].pos, r=length(d)
             let closeInHeight=below==underground && ladder==nil && abs(foes[i].height-feet)<1.35
-            if r<Tuning.Enemies.attackRange && closeInHeight && hurt<=0 && (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground)){
+            let inReach=r<Tuning.Enemies.attackRange && closeInHeight &&
+                (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground))
+            if inReach && hurt<=0 {
                 hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown;foes[i].recoil=Tuning.Enemies.recoilTime
                 if hp==0 {
-                    mode = .dead; keys.removeAll()
+                    mode = .dead; deathTime=0; keys.removeAll()
                     recordTime(Int(time),defaults:testing ? nil : .standard)
                     return
                 }
             }
-            if r>1 || !closeInHeight || foes[i].recoil>0 {
+            if r>1 || !inReach || foes[i].recoil>0 {
                 let zombie=foes[i]
                 let recoil=zombie.recoil>0
                 let target:P
@@ -435,7 +480,8 @@ class Game {
                 } else {
                     target=pursuit(zombie,pushing:time>=zombie.detourUntil)
                 }
-                let path=recoil ? -d:target-zombie.pos
+                let waypoint=recoil ? target:chaseWaypoint(i,toward:target)
+                let path=recoil ? -d:waypoint-zombie.pos
                 let distance=length(path)
                 let speed=zombieSpeed*(world.water(zombie.pos) ? 0.65:1)
                 let travel=recoil ? 6*dt:min(distance,speed*dt)
@@ -520,5 +566,99 @@ enum Season:String,CaseIterable {
         let south:Set<String>=["AO","AQ","AR","AU","BO","BR","BW","BI","CL","CD","CG","KM","FJ","FK","PF","TF","ID","LS","MG","MW","MU","YT","MZ","NA","NC","NZ","PG","PY","PE","RE","RW","WS","SC","SB","ZA","GS","SZ","TZ","TL","TO","TV","UY","VU","ZM","ZW"]
         let region=(Locale.current as NSLocale).object(forKey:.countryCode) as? String ?? ""
         return calendarSeason(month:month,southern:south.contains(region))
+    }
+}
+
+// Keep the local detour separate from the stair, bridge and sewer route planners.
+struct ChaseRoute {
+    var steps=[P]()
+    var destination=P.zero,checkpoint=P.zero,aim=P.zero
+    var checkAt:Float=0,retryAt:Float=0,height:Float=0
+}
+
+extension Game {
+    func chaseWaypoint(_ i:Int,toward target:P)->P {
+        let z=foes[i]
+        var route=z.navigation
+        defer {foes[i].navigation=route}
+        if route.height != z.height || length(target-route.destination)>3 {
+            route=ChaseRoute()
+            route.height=z.height
+            route.destination=target
+        }
+        while let next=route.steps.last,length(next-z.pos)<0.06 {
+            route.steps.removeLast()
+            route.checkAt=0
+        }
+        if time>=route.checkAt {
+            // Measure net progress so oscillating against a corner counts as blocked.
+            let gain=length(route.checkpoint-route.aim)-length(z.pos-route.aim)
+            if route.checkAt>0 && gain<0.16 && time>=route.retryAt {
+                // Leave the checkpoint due so the next blocked pursuer gets
+                // the following frame rather than searching with the whole crowd.
+                if searchedThisTick {return route.steps.last ?? target}
+                searchedThisTick=true
+                route.steps=alternateRoute(i,to:target)
+                route.destination=target
+                route.retryAt=time+1
+            }
+            route.checkpoint=z.pos
+            route.aim=route.steps.last ?? target
+            route.checkAt=time+0.55
+        }
+        return route.steps.last ?? target
+    }
+
+    // Breadth-first search on the current floor. Probe with ordinary collision
+    // rules without moving furniture or actors. Actual movement rechecks each step.
+    func alternateRoute(_ i:Int,to target:P)->[P] {
+        let z=foes[i]
+        func reachable(_ a:P,_ b:P)->Bool {
+            let count=max(1,Int(ceil(length(b-a)/0.21)))
+            var p=a
+            for j in 1...count {
+                let q=a+(b-a)*(Float(j)/Float(count))
+                guard zombieSpace(q,z.height,excluding:i) else{return false}
+                if z.underground {
+                    if !Sewer.fits(q,0.55) {return false}
+                } else {
+                    let (end,h)=walk(p,q-p,z.height,avoidingFurniture:true)
+                    if h != z.height || length_squared(end-q)>0.000001 {return false}
+                }
+                p=q
+            }
+            return true
+        }
+        if reachable(z.pos,target) {return []}
+        var queue=[P.zero],parent=[P.zero:P.zero]
+        var head=0,best=P.zero,remaining=length(target-z.pos)
+        let axes=[P(1,0),P(-1,0),P(0,1),P(0,-1)]
+        search: while head<queue.count && head<800 {
+            let cell=queue[head],p=z.pos+cell*0.6
+            head+=1
+            for axis in axes {
+                let next=cell+axis
+                if parent[next] != nil {continue}
+                let q=z.pos+next*0.6
+                guard reachable(p,q) else{continue}
+                parent[next]=cell
+                queue.append(next)
+                let distance=length(target-q)
+                if distance<remaining {
+                    best=next;remaining=distance
+                    if distance<0.45 || reachable(q,target) {break search}
+                    // A player surrounded by other zombies can still be attacked
+                    // from a free position just outside their footprint.
+                    if target==pos && distance<Tuning.Enemies.attackRange &&
+                        (z.underground ? Sewer.clear(q,pos):world.clear(q,pos,z.height)) {break search}
+                }
+            }
+        }
+        var steps=[P]()
+        while best != .zero {
+            steps.append(z.pos+best*0.6)
+            best=parent[best]!
+        }
+        return steps
     }
 }

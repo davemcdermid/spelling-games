@@ -183,6 +183,7 @@ final class TouchHUD:UIView,GameControls {
     override func draw(_ rect:CGRect){
         guard let ctx=UIGraphicsGetCurrentContext() else{return}
         ctx.clear(bounds)
+        if g.showingDeath {return}
         ctx.scaleBy(x:scale,y:scale)
         let area=CGRect(x:0,y:0,width:panel.width,height:panel.height)
         if g.mode != .play {

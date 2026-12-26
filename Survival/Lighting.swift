@@ -23,6 +23,46 @@ struct Daylight {
     }
 }
 
+// The main avenue has one row of lamps on each side. Index those and the
+// aligned building footprints by terrain tile once, rather than searching
+// every light for every pixel.
+struct LightGrid {
+    static let half=30, width=2*half+1
+    static let streetRadius:Float=5.9
+    struct Cell {
+        var room=V.zero,ceiling=V.zero,left=V.zero,right=V.zero
+    }
+    var cells=Array(repeating:Cell(),count:width*width)
+    static func index(_ p:P)->Int {
+        let x=Int(floor(p.x/Island.tileSize+0.5))+half
+        let z=Int(floor(p.y/Island.tileSize+0.5))+half
+        return z*width+x
+    }
+    init(_ world:Island){
+        for house in world.buildings {
+            let light=house.point(Building.lightOffset)
+            // Village centres can fall halfway between tile centres.
+            let corner=P(repeating:5.76)
+            let first=Self.index(house.center-corner),last=Self.index(house.center+corner)
+            for row in (first/Self.width)...(last/Self.width) {
+                for column in (first%Self.width)...(last%Self.width) {
+                    let i=row*Self.width+column
+                    cells[i].room=V(house.center.x,house.center.y,house.roof,house.office ? 1:0)
+                    cells[i].ceiling=V(light.x,Building.rise-Building.lightInset,light.y,Building.rise)
+                }
+            }
+        }
+        for lamp in world.streetLights {
+            for x in -2...2 {
+                for z in -1...1 {
+                    let i=Self.index(P(lamp.x,lamp.z)+P(Float(x),Float(z))*Island.tileSize)
+                    if lamp.x<0 {cells[i].left=lamp} else {cells[i].right=lamp}
+                }
+            }
+        }
+    }
+}
+
 let shader="""
 #include <metal_stdlib>
 using namespace metal;
@@ -138,7 +178,39 @@ vertex Out drawBox(uint id [[vertex_id]],uint i [[instance_id]],constant float4 
     o.dist=d;o.view=-p;o.material=b.style.y;o.time=cam[3].z;
     return o;
 }
-fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],constant float4 *cam [[buffer(0)]]){
+struct LightCell {float4 room,ceiling,left,right;};
+float3 streetLight(float4 lamp,float3 p,float3 n,float3 col){
+    float3 delta=lamp.xyz-p;
+    if(lamp.w==0 || delta.y<=0)return float3(0);
+    float radius=length(delta.xz);
+    float3 L=delta/max(length(delta),0.001);
+    float cone=smoothstep(0.40,0.89,L.y);
+    float pool=1-smoothstep(0.65,lamp.w,radius);
+    float diffuse=0.16+0.84*saturate(dot(n,L));
+    return float3(1,0.78,0.44)*(col+0.13)*pool*cone*diffuse*1.65;
+}
+float3 localLighting(device const LightCell *grid,float3 p,float3 n,float3 col){
+    int2 tile=int2(floor(p.xz/\(Island.tileSize)+0.5));
+    if(any(abs(tile)>\(LightGrid.half)))return float3(0);
+    int index=(tile.y+\(LightGrid.half))*\(LightGrid.width)+tile.x+\(LightGrid.half);
+    device const LightCell &cell=grid[index];
+    float4 room=cell.room;
+    if(p.y>=0 && p.y<room.z && all(abs(p.xz-room.xy)<5.76)){
+        // Use the ceiling of the current storey, never a light across a slab.
+        float4 lamp=cell.ceiling;
+        float3 delta=lamp.xyz-p;
+        delta.y+=floor(p.y/lamp.w)*lamp.w;
+        float distance2=dot(delta,delta);
+        float facing=saturate(dot(n,delta*rsqrt(max(distance2,0.01))));
+        float3 tint=mix(float3(1,0.80,0.55),float3(0.94,0.96,1),room.w);
+        float direct=(0.15+0.85*facing)/(1+0.035*distance2);
+        return tint*(col+0.06)*(0.31+1.05*direct);
+    }
+    if(p.y<3.8 && abs(p.x)<9.5)
+        return streetLight(cell.left,p,n,col)+streetLight(cell.right,p,n,col);
+    return float3(0);
+}
+fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1)]],depth2d<float> shadows [[texture(0)]],constant float4 *cam [[buffer(0)]]){
     float3 n=normalize(o.normal),v=normalize(o.view);
     float day=cam[4].w, dusk=cam[5].z, lamps=cam[6].w;
     float3 sun=normalize(float3(-cam[5].x,1,-cam[5].y));
@@ -208,6 +280,7 @@ fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],c
         if(o.material==4)color=col*1.4;
         return float4(mix(color,float3(0.025,0.09,0.11),smoothstep(4.0,38.0,o.dist)),1);
     }
+    if(lamps>0 && o.material!=6)color+=lamps*localLighting(grid,o.world,n,col);
     if(o.material==4)color=col;
     if(o.material==7)color=mix(color,float3(1,0.97,0.76),lamps);
     float3 haze=horizon(-v,cam);

@@ -143,6 +143,7 @@ class HUD:NSView,GameControls {
     }
     override func draw(_ dirtyRect:NSRect){
         NSGraphicsContext.current!.cgContext.clear(bounds)
+        if g.showingDeath {return}
         if g.mode == .review {drawReview();return}
         let w=bounds.width,h=bounds.height,x=w/2
         let y=g.mode == .play || g.mode == .intro ? h/2:max(300,h/2)
@@ -660,7 +661,12 @@ func test(){
         precondition(g.mode == (hit==lethalHit ? .dead:.play))
     }
     let score=Int(g.time)
-    precondition(g.bestTimes==[score])
+    precondition(g.bestTimes==[score] && g.showingDeath)
+    let stopped=g.time
+    g.tick(1)
+    precondition(g.showingDeath && g.deathTime==1 && g.time==stopped)
+    g.tick(Game.deathDuration)
+    precondition(!g.showingDeath && g.mode == .dead && g.time==stopped)
     g.start()
     precondition(g.bag==Bag() && g.hp==Tuning.Player.startingHP && g.time==0 && g.bestTimes==[score])
     let learner=Game()
@@ -838,10 +844,24 @@ func drawFrame(){
         game.foes[0].lighthouseWall=P(1,0)
         game.foes[0].height=9
     }
-    if smoke && frames>144 {game.time+=0.16}
+    if smoke && frames>144 && frames<200 {game.time+=0.16}
+    if smoke && frames==188 {
+        game.time=225;game.foes=[];game.pos=P(0,-21);game.ground=0;game.yaw=0;game.levelView()
+    }
+    if smoke && (frames==192 || frames==196) {
+        let office=frames==192
+        let room=game.world.buildings.first{office ? $0.office && $0.floors>1 : !$0.office}!
+        game.pos=room.point(P(0,4));game.yaw=atan2(-room.front.x,room.front.y)
+        game.ground=office ? Building.rise:0
+    }
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1
-    if smoke && frames==188 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames,"samples per pixel",scene.sampleCount);app.terminate(nil)}
+    if smoke && frames==200 {
+        game.pos=P(0,4);game.ground=0;game.yaw=0;game.mode = .play
+        game.hp=1;game.hurt=0;game.foes=[Zombie(game.pos+game.forward)]
+    }
+    if smoke && frames==210 {precondition(game.showingDeath)}
+    if smoke && frames==312 {precondition(game.mode == .dead && !game.showingDeath);precondition(completedFrames>0);print("Completed Metal frames",completedFrames,"samples per pixel",scene.sampleCount);app.terminate(nil)}
 }
 let driver=FrameDriver()
 scene.delegate=driver

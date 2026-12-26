@@ -6,9 +6,9 @@ Open Settings from the start or pause screen. Easy allows up to 12 zombies and i
 
 Choose Auto, Spring, Summer, Autumn or Winter from the start or pause screen. On Mac you can also press S to cycle through them. Auto uses the local month and device region to estimate the current season. Auto is the initial default. Changing the season updates the scenery without restarting your run.
 
-Each run starts at sunrise. A full day and night lasts 5 minutes of active play, with sunset at 2:30. Windows light up at dusk and your headtorch comes on automatically. Aim with the scope to direct the beam.
+Each run starts at sunrise. A full day and night lasts 5 minutes of active play, with sunset at 2:30. At dusk, streetlights illuminate the road, ceiling lights brighten each floor of homes and offices, and your headtorch comes on automatically. Aim with the scope to direct the beam.
 
-Look for mint exclamation marks and walk up to a guide for a tip. Mia waits near the start, Zoe in the northern city and Finn by the fishing pier. Find Kai at the western market and Ivy at the eastern market.
+Look for mint exclamation marks and walk up to a guide for a tip. Guides wander and stop to chat when you approach. Mia stays near the start, Zoe in the northern city and Finn by the fishing pier. Find Kai at the western market and Ivy at the eastern market. Sam and Bea roam the central city streets. Ten rats scurry through the sewers.
 
 Look for a dog with a turquoise collar trotting along the city roads, a brown bear wandering in the woods and birds flying between treetops. Walk within four units of the dog outdoors to have it follow about 3.5 units behind. It waits outside when you enter a building and stops if you get more than 12 units ahead. Come back within four units outdoors to reunite. It barks when a zombie comes within ten units of it, with a four-second break between warnings. Turning off sound effects mutes the bark. The animals are peaceful.
 

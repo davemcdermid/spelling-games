@@ -173,6 +173,30 @@ func testExploration(){
         print("Passed sewer roads, pursuit, camera and combat checks")
     }
     do {
+        // Escaping this pocket requires walking away from the player first.
+        let trapped=Game()
+        trapped.testing=true;trapped.start();trapped.spawn=999;trapped.hurt=999
+        trapped.pos=P(0,-5)
+        trapped.foes=[Zombie(P(0,1))]
+        trapped.world.traffic=[]
+        trapped.world.walls=[]
+        for x in -3...3 {trapped.world.walls.append((P(Float(x),0),0.5))}
+        for y in 1...3 {
+            for side:Float in [-3,3] {trapped.world.walls.append((P(side,Float(y)),0.5))}
+        }
+        var escaped=false
+        for _ in 0..<450 {
+            trapped.tick(0.05)
+            let point=trapped.foes[0].pos
+            precondition(!trapped.world.blocked(point,0.45))
+            if point.y>3.9 {escaped=true}
+            if length(point-trapped.pos)<1.2 {break}
+        }
+        precondition(escaped && length(trapped.foes[0].pos-trapped.pos)<1.2,
+                     "Failed to escape pocket at "+String(describing:trapped.foes[0].pos))
+        print("Passed zombie alternate route around enclosing walls")
+    }
+    do {
         let crowd=Game()
         crowd.testing=true;crowd.start();crowd.spawn=999;crowd.hurt=999
         let gap=Tuning.Enemies.separation
@@ -419,6 +443,53 @@ func testExploration(){
     precondition(Daylight(75).sun.w==1 && Daylight(75).moon.w==0)
     precondition(Daylight(225).sun.w==0 && Daylight(225).moon.w==1)
     precondition(Daylight(150).shadow.z>0.99 && Daylight(0).sun.x>0 && Daylight(150).sun.x<0)
+    let nightGrid=LightGrid(menu.world)
+    precondition(MemoryLayout<LightGrid.Cell>.stride==4*MemoryLayout<V>.stride)
+    for side:Float in [-1,1] {
+        let avenue=menu.world.streetLights.filter{$0.x*side>0 && (-88 ... -8).contains($0.z)}
+        precondition(avenue.count==6)
+        for (a,b) in zip(avenue,avenue.dropFirst()) {
+            precondition((12...16).contains(b.z-a.z))
+        }
+    }
+    for lamp in menu.world.streetLights {
+        for delta in [P.zero,P(-5.8,0),P(5.8,0),P(0,-5.8),P(0,5.8)] {
+            let cell=nightGrid.cells[LightGrid.index(P(lamp.x,lamp.z)+delta)]
+            precondition((lamp.x<0 ? cell.left:cell.right)==lamp)
+        }
+    }
+    let fixtures=menu.world.blocks.filter{$0.style.y==7}
+    for house in menu.world.buildings {
+        let cell=nightGrid.cells[LightGrid.index(house.center+P(5.6,-5.6))]
+        precondition(cell.room.z==house.roof)
+        for level in 0..<house.floors {
+            let y=Float(level)*Building.rise+cell.ceiling.y
+            precondition(fixtures.contains{abs($0.center.y-y)<0.001 && $0.center.x==cell.ceiling.x && $0.center.z==cell.ceiling.z})
+        }
+    }
+    for tick in 0..<500 {
+        let rats=Sewer.rats(at:Float(tick)/5)
+        precondition(rats.count==10)
+        for (i,rat) in rats.enumerated() {
+            precondition(rats.prefix(i).allSatisfy{length($0.pos-rat.pos)>1})
+        }
+        precondition(rats.allSatisfy{Sewer.fits($0.pos,0.5)})
+    }
+    var neighbourhood=menu.world
+    let startGuide=neighbourhood.guides[0].pos
+    neighbourhood.guides[0].direction=P(0,1)
+    neighbourhood.guides[0].remaining=1
+    neighbourhood.wander(0.1,player:nil)
+    precondition(neighbourhood.guides[0].pos != startGuide)
+    let paused=neighbourhood.guides[0].pos
+    for _ in 0..<120 {
+        neighbourhood.wander(0.1,player:startGuide)
+        for guide in neighbourhood.guides {
+            precondition(length(guide.pos-guide.home)<=7 && !neighbourhood.blocked(guide.pos,0.45))
+            precondition(!neighbourhood.traffic.contains{$0.overlaps(guide.pos)})
+        }
+    }
+    precondition(neighbourhood.guides[0].pos==paused)
     let drops=Game()
     drops.testing=true;drops.start()
     drops.time=29;drops.tick(0.1)
@@ -646,7 +717,7 @@ func testExploration(){
             precondition(connected.contains(tile),"Disconnected door at \(street) seed \(seed)")
             precondition(length(g.walk(street,(4-setback)*b.front,0).0-b.point(P(0,4)))<0.01)
         }
-        precondition(g.world.guides.count==5)
+        precondition(g.world.guides.count==7)
         for (i,guide) in g.world.guides.enumerated() {
             let p=guide.pos
             precondition(!g.world.blocked(p,0.7) && g.world.house(p)==nil)

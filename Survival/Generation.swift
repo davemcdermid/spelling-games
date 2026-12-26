@@ -34,7 +34,9 @@ extension Island {
             Guide(pos:villages[0]+P(-3.5,1.05),color:0x14bfa2,tip:"Kai • Zombies can climb walls!"),
             Guide(pos:P(16,northRoad+3.4),color:0xffcc27,tip:"Zoe • Zip lines only go downhill."),
             Guide(pos:villages[1]+P(-3.5,1.05),color:0xf05a99,tip:"Ivy • Boxes give guns or coins!"),
-            Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!")
+            Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!"),
+            Guide(pos:P(-56,-48),color:0x48b9ff,tip:"Sam • Press Z on a manhole to climb down."),
+            Guide(pos:P(56,-48),color:0x96cc38,tip:"Bea • Zombies can swim too!")
         ]
         layStreets()
         let palette=[0xffa15a,0x51bcd4,0xf87265,0x9187dd,0x39bc9e,0xffd465]
@@ -101,13 +103,18 @@ extension Island {
                     blocks.append(Box(p,0.04,1.4,0.08,4,0xc3d1dd))
                     blocks.append(Box(p-P(side*0.62,0),0.07,0.2,0.14,4,0xf3f2e6))
                 }
-                if (-88 ... -8).contains(p.y) ? (p.y == -28 || p.y == -68) : abs(j)%4==2 {
+                // Three pairs per city block, clear of doors and cross streets.
+                let cityLamp=[-80,-68,-56,-40,-28,-16].contains(j*4)
+                if (-88 ... -8).contains(p.y) ? cityLamp : abs(j)%4==2 {
                     let foot=p+P(side*0.54,0)
                     walls.append((foot,0.16))
                     blocks.append(Box(foot,1.9,0.14,3.8,0.14,0x203452))
                     blocks.append(Box(foot,0.31,0.32,0.62,0.32,0x304766))
                     blocks.append(Box(p,3.86,1.3,0.14,0.22,0x203452))
-                    blocks.append(Box(p-P(side*0.5,0),3.73,0.62,0.18,0.4,0xffee93,radius:0.07,material:4))
+                    let bulb=p-P(side*0.5,0)
+                    let lamp=V(bulb.x,3.73,bulb.y,LightGrid.streetRadius)
+                    streetLights.append(lamp)
+                    blocks.append(Box(bulb,lamp.y,0.62,0.18,0.4,0xffee93,radius:0.07,material:7))
                 }
             }
         }

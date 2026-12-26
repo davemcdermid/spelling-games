@@ -16,7 +16,7 @@ struct CameraObstacle {
     // Sweep a padded sight line from the avatar's torso and head towards the camera.
     func limit(from pos:P,along direction:P,maximum:Float,elevation:Float=0,level:Bool=false)->Float {
         let delta=center-pos
-        if abs(delta.x)>halfSize.x+6 || abs(delta.y)>halfSize.y+6 {return maximum}
+        if abs(delta.x)>halfSize.x+maximum*abs(direction.x)+0.23 || abs(delta.y)>halfSize.y+maximum*abs(direction.y)+0.23 {return maximum}
         var near:Float=0,far=maximum
         for axis in 0...1 {
             let extent=halfSize[axis]+0.23
@@ -82,6 +82,22 @@ extension Sewer {
 
 extension Game {
     var cameraDirection:P {-forward+right*0.19}
+    // Sweep the retreat separately from the shoulder camera. Stay under
+    // ceilings and stop short of walls even when the player died in scope.
+    func deathCameraLimit()->P {
+        if underground {return P(cameraDistance(),3.18)}
+        var back:Float=7.6, rise:Float=7
+        let direction=cameraDirection
+        _=world.obstacles.contains(from:pos,to:pos+direction*back,padding:0.3) { piece in
+            guard piece.top>ground+1.2 && piece.bottom<ground+7.3 else{return false}
+            let limit=piece.limit(from:pos,along:direction,maximum:back,level:true)
+            if piece.bottom>ground+2.6 {
+                if limit<back || limit==0 {rise=min(rise,piece.bottom-ground-0.3)}
+            } else {back=limit}
+            return false
+        }
+        return P(back,rise)
+    }
     func cameraDistance()->Float {
         if scoped && mode == .play {return 0}
         if underground {return Sewer.cameraDistance(from:pos,along:cameraDirection,feet:feet,climbing:ladder != nil)}

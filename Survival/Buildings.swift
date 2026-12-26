@@ -16,6 +16,7 @@ struct Building {
     func point(_ d:P)->P {center+vector(d)}
     func local(_ p:P)->P {let d=p-center;return P(dot(d,across),dot(d,front))}
     static let rise:Float=4.5
+    static let lightOffset=P(-1,0),lightInset:Float=0.24
     var roof:Float {Float(floors)*Self.rise}
     func contains(_ p:P,margin:Float=0)->Bool {
         let d=local(p)
@@ -105,7 +106,7 @@ extension Island {
                 blocks.append(block(4.05,tread-0.125,z,3.3,0.25,1/3,0x995433))
                 blocks.append(block(4.05,tread-0.022,z+0.143,3.3,0.048,0.05,0xffca51,4))
             }
-            blocks.append(block(-1,top-0.24,0,2.6,0.08,0.68,0xfff5ba,4))
+            blocks.append(block(Building.lightOffset.x,top-Building.lightInset,Building.lightOffset.y,2.6,0.08,0.68,0xfff5ba,7))
             // Match each landing to a colour and a count of illuminated floor markers.
             let trim=[0x007f83,0xe06439,0x425cbc,0x9a4cb3,0x278158,0xc24763][floor%6]
             blocks.append(block(-1,y+0.025,0,2.9,0.024,8.6,trim))
