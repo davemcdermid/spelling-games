@@ -1,10 +1,11 @@
 import AVFoundation
 
 enum Cue:Int, CaseIterable {
-    case leftStep, rightStep, success, burst, incorrect
+    case bark, leftStep, rightStep, success, burst, incorrect
     case pistol, carbine, blaster, smg, shotgun, sniper, arc
     var duration:Double {
         switch self {
+        case .bark:return 0.52
         case .incorrect:return 0.33
         case .success:return 0.46
         case .burst:return 0.32
@@ -35,6 +36,14 @@ enum Cue:Int, CaseIterable {
             softNoise += 0.18*(noise-softNoise)
             var sample=0.0
             switch self {
+            case .bark:
+                // Two short, rough voiced bursts with falling pitch.
+                for onset in [0.0,0.26] where t>=onset {
+                    let u=t-onset
+                    let phase=tau*((165+onset*80)*u+10*(1-exp(-22*u)))+0.24*softNoise
+                    let voice=sin(phase)+0.65*sin(phase*2)+0.42*sin(phase*3)
+                    sample+=min(1,u*120)*exp(-16*u)*(0.37*tanh(voice*2)+0.28*softNoise)
+                }
             case .leftStep,.rightStep:
                 let pitch:Double=self == .leftStep ? 142:122
                 let tap=sin(tau*(pitch*t-275*t*t))
@@ -115,7 +124,7 @@ final class GameSounds {
     private var nextMoan:Float=0
     func updateMoan(_ game:Game){
         guard let player=moan else{return}
-        let gain=game.moanVolume
+        let gain=game.effects ? game.moanVolume:0
         if gain==0 {
             if player.isPlaying {player.stop();player.currentTime=0}
             if game.mode != .play {nextMoan=0}
@@ -131,7 +140,7 @@ final class GameSounds {
 
     let engine=AVAudioEngine()
     let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
-    let nodes=(0..<5).map{_ in AVAudioPlayerNode()}
+    let nodes=(0..<6).map{_ in AVAudioPlayerNode()}
     var clips=[AVAudioPCMBuffer]()
     var nextFire=1
     init(){
@@ -150,6 +159,7 @@ final class GameSounds {
         switch cue {
         case .pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc:
             index=nextFire;nextFire=3-nextFire
+        case .bark:index=5
         case .burst:index=4
         case .success,.incorrect:index=3
         default:index=0
@@ -210,5 +220,19 @@ func testSounds(){
         let peak=samples.map{abs($0)}.max()!
         precondition(peak>0.04 && peak<1 && abs(samples.last!)<0.001)
     }
+    game.start();cues.removeAll()
+    let dogStart=game.dog.pose(0).0
+    game.foes=[Zombie(dogStart)]
+    game.updateDog(0.05)
+    precondition(!game.dog.following && cues.isEmpty)
+    game.pos=dogStart+P(0,3)
+    game.updateDog(0.05);game.updateDog(0.05)
+    precondition(game.dog.following && cues == [.bark] && length(game.pos-game.dog.position)<3)
+    game.time+=Tuning.Dog.barkInterval
+    game.effects=false;game.updateDog(0.05)
+    precondition(cues == [.bark])
+    game.effects=true;game.updateDog(0.05)
+    precondition(cues == [.bark,.bark])
+    game.start();precondition(!game.dog.following)
     print("Passed sound generation and playback event checks")
 }

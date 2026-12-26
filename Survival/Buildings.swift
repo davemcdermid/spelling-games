@@ -2,6 +2,13 @@ import simd
 
 struct Building {
     let center:P, floors:Int, front:P
+    let furnitureStart:Int
+    func items(at height:Float)->Range<Int> {
+        let floor=Int(round(height/Self.rise))
+        guard floor>=0 && floor<floors && abs(height-Float(floor)*Self.rise)<0.1 else{return 0..<0}
+        let first=furnitureStart+floor*Furnishing.layout.count
+        return first..<(first+Furnishing.layout.count)
+    }
     // Cardinal axes keep the stair and doorway collision planes exact.
     var across:P {P(front.y,-front.x)}
     func vector(_ d:P)->P {across*d.x+front*d.y}
@@ -38,8 +45,13 @@ extension Island {
         buildings.first{$0.contains(p,margin:margin)}
     }
     mutating func building(_ p:P,_ n:Int,_ c:Int,front:P){
-        let house=Building(center:p,floors:n,front:front)
+        let house=Building(center:p,floors:n,front:front,furnitureStart:furniture.count)
         buildings.append(house)
+        for level in 0..<n {
+            for (kind,offset) in Furnishing.layout {
+                furniture.append(Furnishing(room:house,offset:offset,kind:kind,base:Float(level)*Building.rise,back:offset.y>0 ? 1:-1))
+            }
+        }
         let trimColor=c==0xffda96 ? 0x157a72:c==0x8ae3cb ? 0xb53e54:c==0xff9981 ? 0x3755a2:0x9b4429
         let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? trimColor:0x1579ae
         func block(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ material:Float=0)->Box {
@@ -153,9 +165,9 @@ extension Game {
     var feet:Float {ground+jumpHeight}
     func jump(){
         guard mode == .play, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
-        verticalSpeed=7.7
+        verticalSpeed=Tuning.Player.jumpSpeed
     }
-    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0)->(P,Float) {
+    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false)->(P,Float) {
         var p=origin, floorY=base
         let steps=max(1,Int(ceil(length(displacement)/0.22)))
         let delta=displacement/Float(steps)
@@ -169,6 +181,7 @@ extension Game {
                           length(next-home.center)<length(p-home.center) else {continue}
                 }
                 if let house=world.house(next) {
+                    if avoidingFurniture && world.furnitureBlocks(house,p,next,floorY) {continue}
                     // Above the parapet, a falling player is clear of every flight.
                     if floorY==0 && lift>=house.roof+0.72 {
                         p=next
@@ -195,7 +208,7 @@ extension Game {
         (pos,ground)=walk(pos,displacement,ground,jumpHeight)
         if previous-ground>0.4 && world.house(pos)==nil {jumpHeight+=previous-ground}
         if verticalSpeed != 0 || jumpHeight>0 {
-            verticalSpeed-=18*dt
+            verticalSpeed-=Tuning.Player.gravity*dt
             if ground==0 && jumpHeight>2 && verticalSpeed<0 {parachute=true}
             if parachute {
                 verticalSpeed=max(-3,verticalSpeed)
@@ -280,13 +293,13 @@ extension Game {
         }
         if level==destination {
             if !inside && abs(here.x)<0.65 && here.y>3.9 {return b.point(P(0,7.4))}
-            return b.point(b.acrossLanding(here,target))
+            return world.route(b,here,b.acrossLanding(here,target),zombie.height)
         }
         let side:Float=destination>level ? 1:-1
         if here.y*side>=3 && abs(here.x-4)<0.35 {
             return b.point(P(4,-4*side))
         }
-        return b.point(b.acrossLanding(here,P(4,4*side)))
+        return world.route(b,here,b.acrossLanding(here,P(4,4*side)),zombie.height)
     }
 }
 
@@ -309,5 +322,158 @@ extension Building {
             return P(1,to.y>0 ? 4:-4)
         }
         return to
+    }
+}
+
+struct Furnishing {
+    let room:Building
+    var offset:P
+    enum Kind {case table,chair,sofa,bookcase,bed}
+    static let layout:[(Kind,P)]=[
+        (.table,P(-3,0)),(.chair,P(-3,-1.65)),(.chair,P(-3,1.65)),
+        (.sofa,P(-3.75,4.55)),(.bookcase,P(-4.25,-4.95)),(.bed,P(-1.25,-4.1))
+    ]
+    let kind:Kind,base:Float,back:Float
+    var position:P {room.point(offset)}
+    var half:P {
+        switch kind {
+        case .table:return P(0.86,0.61)
+        case .chair:return P(0.42,0.42)
+        case .sofa:return P(1.38,0.61)
+        case .bookcase:return P(0.95,0.34)
+        case .bed:return P(0.9,1.24)
+        }
+    }
+    // Clip a movement segment against the footprint plus zombie clearance.
+    func blocks(_ a:P,_ b:P)->Bool {
+        var lo:Float=0,hi:Float=1
+        let extent=half+P(repeating:0.42),start=a-offset,v=b-a
+        for axis in 0...1 {
+            if abs(v[axis])<0.00001 {
+                if abs(start[axis])>extent[axis] {return false}
+            } else {
+                let mid = -start[axis]/v[axis],span=extent[axis]/abs(v[axis])
+                lo=max(lo,mid-span);hi=min(hi,mid+span)
+                if lo>hi {return false}
+            }
+        }
+        return true
+    }
+    func draw(into boxes:inout [Box]){
+        let table=kind == .table
+        let w=half.x*2,d=half.y*2
+        let h:Float=table ? 1.02:0.56
+        let wood=0x88452a, fabric=0x168a91
+        func part(_ x:Float,_ y:Float,_ z:Float,_ width:Float,_ height:Float,_ depth:Float,_ color:Int){
+            let p=room.point(offset+P(x,z))
+            let swap=room.front.x != 0
+            boxes.append(Box(p,base+y,swap ? depth:width,height,swap ? width:depth,color,radius:0.035))
+        }
+        switch kind {
+        case .sofa:
+            part(0,0.35,0,w,0.55,d,0x24385a)
+            part(0,0.96,0.46,w,1.06,0.3,0x365b89)
+            for sign:Float in [-1,1] {
+                part(sign*1.24,0.76,0,0.28,0.55,d,0x365b89)
+                part(sign*0.55,0.7,-0.14,1.07,0.22,0.89,0x6ea3bf)
+            }
+            return
+        case .bed:
+            part(0,0.29,0,w,0.5,d,wood)
+            part(0,0.62,0,w,0.22,d,0xfff1d8)
+            part(0,0.76,0.35,w,0.12,1.77,0xd76149)
+            part(0,0.83,-0.85,1.38,0.22,0.52,0xfffafa)
+            part(0,0.65,-1.17,w,1.3,0.14,wood)
+            return
+        case .bookcase:
+            part(0,1.22,-0.06,w,2.44,0.55,wood)
+            let colors=[0x257780,0xf4ac44,0xc74a3e,0x345488]
+            for row in 0..<4 {
+                let y=Float(row)*0.58+0.13
+                part(0,y,0,w,0.09,d,0xd98b50)
+                for i in 0..<5 {
+                    let size:Float=(row+i)%2==0 ? 0.45:0.36
+                    part(Float(i-2)*0.31,y+0.04+size/2,0.25,0.28,size,0.15,colors[(i+row)%4])
+                }
+            }
+            return
+        default:break
+        }
+        for x:Float in [-1,1] {
+            for z:Float in [-1,1] {
+                part(x*(w/2-0.11),h/2,z*(d/2-0.11),0.13,h,0.13,wood)
+            }
+        }
+        part(0,h,0,w,0.16,d,table ? 0xe69a51:fabric)
+        if !table {
+            part(0,0.96,back*0.36,w,0.85,0.12,wood)
+            part(0,1.08,back*0.29,0.69,0.45,0.1,fabric)
+        }
+    }
+}
+
+extension Island {
+    mutating func bumpFurniture(_ player:P,from previous:P,height:Float=0,foes:[Zombie]=[]){
+        guard let room=house(player) else{return}
+        let p=room.local(player),motion=p-room.local(previous)
+        let indices=room.items(at:height)
+        for i in indices {
+            let item=furniture[i],r=item.half
+            let delta=item.offset-p
+            let edge=delta-clamp(delta,min: -r,max:r)
+            let gap=length(edge)
+            guard gap<0.45 && gap>0 && dot(motion,edge)>0 else{continue}
+            let push=edge/gap*min(length(motion),0.45-gap)
+            for step in [P(push.x,0),P(0,push.y)] where step != .zero {
+                var moved=furniture[i]
+                moved.offset+=step
+                let c=moved.offset
+                guard abs(c.y)+r.y<5.6 && c.x-r.x > -5.6 && c.x+r.x<2.2 else{continue}
+                if c.y+r.y>4 && abs(c.x)<1.65+r.x {continue}
+                if indices.contains(where:{ j in
+                    let other=furniture[j],d=c-other.offset,bounds=r+other.half
+                    return j != i && abs(d.x)<bounds.x && abs(d.y)<bounds.y
+                }) {continue}
+                if foes.contains(where:{z in
+                    let q=room.local(z.pos)
+                    return abs(z.height-height)<1 && moved.blocks(q,q)
+                }) {continue}
+                furniture[i]=moved
+            }
+        }
+    }
+    func furnitureBlocks(_ room:Building,_ a:P,_ b:P,_ height:Float)->Bool {
+        let start=room.local(a),end=room.local(b)
+        return room.items(at:height).contains{furniture[$0].blocks(start,end)}
+    }
+
+    // Search visible corners only when a piece obstructs the direct chase.
+    func route(_ room:Building,_ start:P,_ goal:P,_ height:Float)->P {
+        let pieces=furniture[room.items(at:height)]
+        func clear(_ a:P,_ b:P)->Bool {!pieces.contains{$0.blocks(a,b)}}
+        if clear(start,goal) {return room.point(goal)}
+        var nodes=[start,goal]
+        for piece in pieces {
+            for sign in [P(1,1),P(-1,1),P(1,-1),P(-1,-1)] {
+                let q=piece.offset+sign*(piece.half+P(repeating:0.53))
+                if abs(q.x)<5.2 && abs(q.y)<5.2 && clear(q,q) {nodes.append(q)}
+            }
+        }
+        var costs=Array(repeating:Float.infinity,count:nodes.count)
+        var first=Array(repeating:0,count:nodes.count)
+        var visited=Set<Int>()
+        costs[0]=0
+        while let i=nodes.indices.filter({!visited.contains($0)}).min(by:{costs[$0]<costs[$1]}),costs[i].isFinite {
+            if i==1 {return room.point(nodes[first[i]])}
+            visited.insert(i)
+            for j in nodes.indices where !visited.contains(j) {
+                let cost=costs[i]+length(nodes[j]-nodes[i])
+                if cost<costs[j] && clear(nodes[i],nodes[j]) {
+                    costs[j]=cost
+                    first[j]=i==0 ? j:first[i]
+                }
+            }
+        }
+        return room.point(goal)
     }
 }

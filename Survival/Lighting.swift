@@ -3,7 +3,7 @@ import simd
 // One revolution per five minutes of active play. Keep celestial motion and
 // shadow projection in the same frame data for both platforms.
 struct Daylight {
-    static let period:Float=300
+    static let period=Tuning.dayLength
     let sun,shadow,moon:V
     init(_ seconds:Float){
         let phase=seconds.truncatingRemainder(dividingBy:Self.period)*(2*Float.pi/Self.period)

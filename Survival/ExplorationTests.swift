@@ -1,5 +1,13 @@
 import simd
 func testExploration(){
+    var traffic=CityCar(center:P(20,-28),paint:0,distance:15)
+    for (region,left) in [("GB",true),("AU",true),("JP",true),("US",false),("FR",false)] {
+        traffic.keepLeft=CityCar.drivesOnLeft(region)
+        let distance=left ? 4*CityCar.quarter-15:15
+        let (point,heading)=traffic.pose(distance)
+        precondition(point.y > -48 && heading.x == (left ? -1:1))
+        precondition(dot(traffic.pose(distance+0.1).0-point,heading)>0)
+    }
     let seasons:[Season]=[.winter,.winter,.spring,.spring,.spring,.summer,.summer,.summer,.autumn,.autumn,.autumn,.winter]
     for month in 1...12 {
         precondition(Season.calendarSeason(month:month,southern:false)==seasons[month-1])
@@ -47,12 +55,35 @@ func testExploration(){
     }
     let g=Game()
     g.testing=true;g.start()
+    do {
+        let mover=Game()
+        mover.testing=true;mover.start()
+        for scoped in [false,true] {
+            mover.scoped=scoped
+            for (key,arrow) in [("w","up"),("a","left"),("s","down"),("d","right")] {
+                func move(_ keys:Set<String>)->P {
+                    mover.pos=P(0,6);mover.pace.movingTime=0
+                    mover.keys=keys;mover.tick(0.05)
+                    return mover.pos
+                }
+                let expected=move([arrow])
+                precondition(expected != P(0,6) && move([key])==expected && move([key,arrow])==expected)
+                precondition(mover.cameraPitch==0 && mover.scopePitch==0)
+            }
+        }
+    }
     g.swipe(0,vertical:150)
-    precondition(g.scopePitch==0)
+    precondition(g.scopePitch==0 && g.cameraPitch>0)
+    g.aimVertical(100)
+    precondition(g.cameraPitch==Float.pi/6)
+    g.aimVertical(-100)
+    precondition(g.cameraPitch == -Float.pi/6)
+    g.levelView()
+    precondition(g.cameraPitch==0)
     g.scoped=true
-    g.keys=["w"];g.tick(0.1)
+    g.keys=["i"];g.tick(0.1)
     precondition(g.scopePitch>0 && g.target()==nil)
-    g.keys=["s"];g.tick(0.1)
+    g.keys=["k"];g.tick(0.1)
     precondition(abs(g.scopePitch)<0.001 && g.target()==0)
     g.keys=[]
     for gun in [0,5] {
@@ -99,9 +130,28 @@ func testExploration(){
         g.world=Island(seed:seed)
         precondition(g.world.crates.count==16 && !g.world.blocked(P(0,6),0.5))
         for p in g.world.crates {precondition(!g.world.blocked(p,0.5) && g.world.house(p)==nil)}
-        // The central avenue stays clear between the new parked cars and street trees.
+        print("Wildlife",seed,g.world.birdRoutes.count,g.world.bearTrail != nil);precondition(g.world.birdRoutes.count>=3)
+        for route in g.world.birdRoutes {precondition(length(route.end-route.start)>9)}
+        guard let (a,b)=g.world.bearTrail else {fatalError("Missing bear trail")}
+        for i in 0...16 {precondition(!g.world.blocked(a+(b-a)*(Float(i)/16),0.8))}
+        var wildlife=[Box](),later=[Box]()
+        let savedTime=g.time
+        g.time=0;g.drawWildlife(into:&wildlife)
+        g.time=1;g.drawWildlife(into:&later)
+        g.time=savedTime
+        precondition(wildlife.count==later.count && wildlife.count>60)
+        precondition(wildlife[0].center != later[0].center && wildlife[42].center != later[42].center)
+        // The central avenue stays clear between the traffic lanes.
         precondition(length(g.walk(P(0,6),P(0,-88),0).0-P(0,-82))<0.01)
-        precondition(g.world.blocked(P(2.05,-24.3),0.45))
+        precondition(!g.world.blocked(P(2.05,-24.3),0.45))
+        precondition(g.world.traffic.count==8)
+        var car=g.world.traffic[0]
+        let start=car.pose(car.distance).0
+        car.advance(0.1,player:.zero,feet:0)
+        precondition(length(car.pose(car.distance).0-start)>0.29)
+        let chair=g.world.furniture[1],axis=chair.room.front
+        g.world.bumpFurniture(chair.position-axis*0.8,from:chair.position-axis)
+        precondition(g.world.furniture[1].offset.y>chair.offset.y)
         precondition(Island.bridgeX==[0,72])
         for x in -90...90 {
             let p=P(Float(x),20)
@@ -230,6 +280,34 @@ func testExploration(){
         precondition(g.nearbyGuide?.tip==guide.tip)
     }
     let tower=g.world.buildings[0]
+    for room in g.world.buildings {
+        for floor in 0..<room.floors {
+            let indices=room.items(at:Float(floor)*Building.rise)
+            precondition(indices.count==6 && indices.allSatisfy{g.world.furniture[$0].room.center==room.center})
+        }
+        precondition(room.items(at:room.roof).isEmpty)
+    }
+    do {
+        let upper=Building.rise,lowerChair=g.world.furniture[1].offset
+        let i=tower.items(at:upper).lowerBound+1
+        let chair=g.world.furniture[i],axis=tower.front
+        g.world.bumpFurniture(chair.position-axis*0.8,from:chair.position-axis,height:upper)
+        precondition(g.world.furniture[i].offset != chair.offset && g.world.furniture[1].offset==lowerChair)
+        let moved=g.world.furniture[i].position
+        precondition(g.world.furnitureBlocks(tower,moved-axis,moved+axis,upper))
+        let start=tower.point(P(-5,0)),goal=tower.center
+        let stopped=g.walk(start,goal-start,upper,avoidingFurniture:true)
+        precondition(tower.local(stopped.0).x < -4.2)
+        var point=start
+        for _ in 0..<180 where length(point-goal)>0.15 {
+            let target=g.world.route(tower,tower.local(point),.zero,upper)
+            let delta=target-point
+            point=g.walk(point,delta/max(1,length(delta)/0.12),upper,avoidingFurniture:true).0
+            precondition(!g.world.furnitureBlocks(tower,point,point,upper))
+        }
+        precondition(length(point-goal)<0.2,"Furniture detour failed at "+String(describing:tower.local(point)))
+        print("Passed furnished floor, chair movement and zombie detour checks")
+    }
     // Drift over the stair opening, then walk back up to the roof.
     for x:Float in [4,5.95] {
         g.pos=tower.point(P(x,-3.1))

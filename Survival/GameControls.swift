@@ -11,6 +11,17 @@ protocol GameControls:AnyObject {
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
         if g.mode == .intro || g.mode == .pause {
+            if k=="settings" || k=="," {g.settingsOpen.toggle();return}
+            if g.settingsOpen {
+                switch k {
+                case "esc","return":g.settingsOpen=false;return
+                case "length":g.showLength.toggle();return
+                case "effects":g.effects.toggle();return
+                default:break
+                }
+                if let level=Game.Difficulty(rawValue:k) {g.difficulty=level;return}
+                if k != "s" && !k.hasPrefix("season-") {return}
+            }
             if let choice=Season.allCases.first(where:{$0.action==k}) {g.seasonChoice=choice;return}
             if k=="s",let i=Season.allCases.firstIndex(of:g.seasonChoice) {
                 let count=Season.allCases.count
@@ -78,7 +89,7 @@ extension GameControls {
                 #else
                 g.scoped.toggle()
                 #endif
-            case "r":g.scopePitch=0
+            case "r":g.levelView()
             default:
                 if let number=Int(k) {g.equip(number-2)}
                 else {g.keys.insert(k)}

@@ -147,8 +147,31 @@ extension Island {
         }
         for i in trees where !clearings.contains(i) {
             let p=walls[i].0
+            let firstPart=blocks.count
             let width=plantTree(p,&rng)
+            if birdRoutes.count<4 || birdRoutes.last?.end==birdRoutes.last?.start {
+                let top=blocks[firstPart...].max{$0.center.y+$0.size.y/2 < $1.center.y+$1.size.y/2}!
+                let perch=SIMD3<Float>(top.center.x,top.center.y+top.size.y/2,top.center.z)
+                if let last=birdRoutes.last,last.end==last.start {
+                    let distance=length(perch-last.start)
+                    if distance>9 && distance<20 {birdRoutes[birdRoutes.count-1].end=perch}
+                } else if birdRoutes.count<4 && birdRoutes.allSatisfy({length($0.start-perch)>24}) {
+                    birdRoutes.append(BirdRoute(start:perch,end:perch))
+                }
+            }
             walls[i].1=width/2
+        }
+        birdRoutes.removeAll{$0.start==$0.end}
+        for i in trees where bearTrail==nil && !clearings.contains(i) {
+            let tree=walls[i].0
+            guard !nearStreet(tree,9) else{continue}
+            for direction in [P(1,0),P(0,1),P(-1,0),P(0,-1)] {
+                let start=tree+P(-direction.y,direction.x)*2.4-direction*4
+                if (0...16).allSatisfy({!blocked(start+direction*(Float($0)*0.5),1.15)}) {
+                    bearTrail=(start,start+direction*8)
+                    break
+                }
+            }
         }
         for i in clearings.sorted(by:>) {walls.remove(at:i)}
         for (p,kind) in relics {forestRelic(kind,at:p)}

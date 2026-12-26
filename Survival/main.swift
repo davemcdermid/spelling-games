@@ -94,15 +94,17 @@ class HUD:NSView,GameControls {
     var restartButton:NSRect {
         NSRect(x:resumeButton.maxX+16,y:resumeButton.minY,width:172,height:46)
     }
-    func seasonButton(_ i:Int)->NSRect {
+    var menuPanel:Panel {
         let y=g.mode == .intro ? bounds.midY:max(300,bounds.midY)
-        return NSRect(x:bounds.midX-209+CGFloat(i)*102,y:y-54,width:97,height:36)
+        var panel=Panel(width:bounds.width,height:2*y)
+        if g.settingsOpen {panel.settings(g)}
+        else {panel.add("Settings",bounds.midX,y-36,434,36,"settings",.button,mint,17)}
+        return panel
     }
     func pauseClick(_ point:NSPoint){
         if g.mode == .intro || g.mode == .pause {
-            for (i,choice) in Season.allCases.enumerated() where seasonButton(i).contains(point) {
-                handle(choice.action);return
-            }
+            if let action=menuPanel.hit(point) {handle(action);return}
+            if g.settingsOpen {return}
         }
         guard g.mode == .pause else{return}
         if restartButton.contains(point) {handle("restart")}
@@ -130,6 +132,15 @@ class HUD:NSView,GameControls {
             a.draw(at:NSPoint(x:cx-a.size(withAttributes:attr).width/2,y:top),withAttributes:attr)
         }
         func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+        func drawAnswer(_ centerY:CGFloat){
+            let letters=g.answerDisplay
+            let spacing=min(38,454/CGFloat(max(1,letters.count)))
+            let size=min(30,spacing*0.84)
+            for (i,ch) in letters.enumerated(){
+                let offset=CGFloat(i)-CGFloat(letters.count-1)/2
+                label(String(ch),x+offset*spacing,centerY-size*0.61,size)
+            }
+        }
         let clock=duration(Int(g.time))
         if g.mode != .intro {
             rect(16,16,222,48,navy,0.93)
@@ -173,8 +184,10 @@ class HUD:NSView,GameControls {
                 mask.fill()
                 ink(navy).setStroke();rim.lineWidth=9;rim.stroke()
                 ink(mint).setStroke();rim.lineWidth=1;rim.stroke()
-                rect(16,106,222,32,navy,0.90)
-                label("W/S  Aim up/down   •   R  Level",127,113,14,mint)
+                if g.time<Tuning.instructionTime {
+                    rect(16,106,222,32,navy,0.90)
+                    label("I/K  Aim up/down   •   R  Level",127,113,14,mint)
+                }
                 let locked=targetIndex != nil
                 for side:CGFloat in [-1,1] {
                     let begin:CGFloat=side<0 ? -radius:9
@@ -196,12 +209,14 @@ class HUD:NSView,GameControls {
                 NSBezierPath(ovalIn:NSRect(x:cx-radius,y:cy-radius,width:radius*2,height:radius*2)).fill()
             }
             let radius:CGFloat=targetIndex == nil ? 3:5
-            dotSight(radius+2,0x320818)
-            dotSight(radius+1,white)
-            dotSight(radius,0xff1326)
+            if aimPoint != nil {
+                dotSight(radius+2,0x320818)
+                dotSight(radius+1,white)
+                dotSight(radius,0xff1326)
+            }
             if let index=targetIndex,g.foes.indices.contains(index) {
                 rect(x-93,h-96,186,32,navy,0.88)
-                label("Zombie    \(g.foes[index].hp)/10 HP",x,h-90,16,white)
+                label("Zombie    \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,h-90,16,white)
             }
             if g.hurt>1.66 {rect(0,0,w,h,0xee3030,0.2)}
             g.drawRadar(NSGraphicsContext.current!.cgContext,in:CGRect(x:w-142,y:80,width:126,height:126))
@@ -221,21 +236,25 @@ class HUD:NSView,GameControls {
                 rect(x-129,82,258,38,navy)
                 label(g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line",x,90,17,gold)
             }
-            rect(jumpButton.minX,jumpButton.minY-42,132,36,navy)
-            rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
-            label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
-            rect(16,69,222,32,navy,0.90)
-            label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
+            if g.time<Tuning.instructionTime {
+                rect(jumpButton.minX,jumpButton.minY-42,132,36,navy)
+                rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
+                label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
+                rect(16,69,222,32,navy,0.90)
+                label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
+            }
             if let building=g.world.house(g.pos) {
                 let floor=Int(g.ground/Building.rise)+1
                 let level=g.ground>=building.roof ? "ROOFTOP":"FLOOR "+String(floor)
                 rect(x-80,70,160,32,navy)
                 label(level,x,77,15,gold)
             }
-            let strip=min(w-242,720)
-            rect(16,h-66,strip,42,navy,0.93)
-            let help=strip<620 ? "Arrows Move   Q/E Turn   Hold F to scope   Space Fire   T Spell   B Shops   Esc Pause":"↑ ↓ ← → Move  Q/E Turn  Hold F to scope  SPACE Fire  T Spell  B Shops  ESC Pause"
-            label(help,16+strip/2,h-54,strip<620 ? 13:15)
+            if g.time<Tuning.instructionTime {
+                let strip=min(w-242,720)
+                rect(16,h-66,strip,42,navy,0.93)
+                let help=strip<620 ? "WASD/↑↓←→   Q/E Turn   Hold F to scope   Space Fire   T Spell   B Shops   Esc Pause":"WASD / ↑↓←→ Move  Q/E Turn  Hold F to scope  SPACE Fire  T Spell  B Shops  ESC Pause"
+                label(help,16+strip/2,h-54,strip<620 ? 13:15)
+            }
             if g.bag.ammo==0 {rect(x-183,105,366,30,navy);label("Empty!  T Earn coins   B Buy ammo",x,110,16,gold)}
             return
         }
@@ -249,16 +268,16 @@ class HUD:NSView,GameControls {
         }
         switch g.mode {
         case .intro,.pause:
+            for item in menuPanel.items {
+                let r=item.frame,active=item.style == .primary
+                if item.style != .text {rect(r.minX,r.minY,r.width,r.height,active ? mint:0x203c56)}
+                label(item.text,r.midX,r.midY-item.size*0.61,item.size,active ? navy:item.color)
+            }
+            if g.settingsOpen {return}
             label(g.mode == .intro ? "SPELL TO SURVIVE":"PAUSED",x,y-164,46,gold)
             rect(x-217,y-101,434,36,0x203c56)
             label("L   Change word list     •     "+g.progress.list.rawValue,x,y-94,17,mint)
-            label("Season",x-254,y-44,14,gold)
-            for (i,choice) in Season.allCases.enumerated() {
-                let frame=seasonButton(i),selected=g.seasonChoice==choice
-                rect(frame.minX,frame.minY,frame.width,frame.height,selected ? mint:0x203c56)
-                label(choice.title(g),frame.midX,frame.minY+9,13,selected ? navy:white)
-            }
-            label("Arrow keys move    Mouse or Q/E to turn",x,y-6,15,mint)
+            label("WASD or arrows move    Mouse looks    I/K tilt    R centre    Q/E turn",x,y-6,15,mint)
             label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+23,16)
             label("T   Spell for coins       B   Shops       P   Progress",x,y+52,16,mint)
             label("Gold ? on radar    X Open a mystery box for a weapon",x,y+81,15)
@@ -277,7 +296,7 @@ class HUD:NSView,GameControls {
             label(g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and type the word",x,y-62,18)
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+88,15,gold)}
             rect(x-236,y-26,472,58,0x071627)
-            label(g.answer.uppercased()+"_",x,y-16,30)
+            drawAnswer(y+3)
             label("SPACE Replay    RETURN Submit",x,y+62,18,white)
             action("ESC   Give up this box")
         case .result:
@@ -287,13 +306,13 @@ class HUD:NSView,GameControls {
             action("RETURN   Back to island")
         case .spell:
             label("SPELL & EARN   •   "+g.progress.list.rawValue,x,y-171,28,mint)
-            label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.retry ? "COIN":"COINS")    •    "+g.streakLabel,x,y-117,16,gold)
+            label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.reward==1 ? "COIN":"COINS")    •    "+g.streakLabel,x,y-117,16,gold)
             let clue=g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen, then type the word"
             let study=g.word.text.uppercased()+(g.spanish ? "  •  "+g.word.meaning:"")
             label(g.hint ? "Study it   "+study:clue,x,y-73,20)
             rect(x-236,y-31,472,58,0x071627)
-            label(g.answer.uppercased()+"_",x,y-21,30)
-            label(g.note.hasPrefix("Try") ? "Try again for 1 coin!":g.note,x,y+42,17,gold)
+            drawAnswer(y-2)
+            label(g.note.hasPrefix("Try") ? g.retryLabel:g.note,x,y+42,17,gold)
             label("SPACE Replay    1 Hint    → Skip    RETURN Check",x,y+(g.spanish ? 67:82),16)
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action("ESC   Back to island")
@@ -324,7 +343,7 @@ class HUD:NSView,GameControls {
                     label(equipped ? "Equipped":owned ? "Equip":"\(skin.price) coins",x+210,top+4,15,gold)
                 }
             } else {
-                label("10 HP for 5 coins • Maximum \(g.maxHP) HP",x,y-125,15)
+                label("\(Tuning.Player.healAmount) HP for \(Tuning.Player.healCost) coins • Maximum \(g.maxHP) HP",x,y-125,15)
                 for (i,row) in g.rows.enumerated(){
                     let top=y-87+CGFloat(i)*41
                     rect(x-238,top,476,36,0x203c56)
@@ -379,6 +398,18 @@ func test(){
         precondition(pacing.zombieLimit==min(25,2+stage*90/7))
     }
     pacing.time=600
+    pacing.difficulty = .easy
+    precondition(pacing.spawnInterval==3 && pacing.zombieLimit==12)
+    pacing.difficulty = .hard
+    precondition(pacing.spawnInterval==1.4 && pacing.zombieLimit==40)
+    pacing.difficulty = .medium
+    pacing.showLength=true
+    pacing.answer="a"
+    precondition(pacing.answerDisplay.count==pacing.word.text.count)
+    pacing.effects=false
+    pacing.playSound={_ in preconditionFailure()}
+    precondition(pacing.playSound == nil)
+    pacing.playSound=nil
     precondition(pacing.spawnInterval==2 && pacing.zombieLimit==25 && pacing.zombieSpeed==4)
     pacing.start()
     precondition(pacing.foes.count==1 && pacing.spawn==16 && pacing.zombieLimit==2)
@@ -508,7 +539,7 @@ func test(){
     miss.bag.gun=4;precondition(miss.target()==0)
     let movement=Game()
     movement.testing=true
-    for (key,delta) in ["up":P(0,-1),"down":P(0,1),"left":P(-1,0),"right":P(1,0),"w":P.zero,"a":P.zero,"s":P.zero,"d":P.zero] {
+    for (key,delta) in ["up":P(0,-1),"down":P(0,1),"left":P(-1,0),"right":P(1,0),"w":P(0,-1),"a":P(-1,0),"s":P(0,1),"d":P(1,0)] {
         movement.start()
         let start=movement.pos
         movement.keys=[key];movement.tick(0.1)
@@ -575,6 +606,11 @@ func test(){
     let board=Game()
     for score in [40,12,88,23,70,99] {board.recordTime(score,defaults:store)}
     precondition(store.array(forKey:Game.scoreKey) as? [Int] == [99,88,70,40,23])
+    board.loadSettings(store)
+    board.effects=false;board.showLength=true;board.seasonChoice = .winter;board.difficulty = .hard
+    let fresh=Game()
+    fresh.loadSettings(UserDefaults(suiteName:suite)!)
+    precondition(!fresh.effects && fresh.showLength && fresh.season == .winter && fresh.difficulty == .hard)
     testWordLists(store)
     store.removePersistentDomain(forName:suite)
     print("Passed spelling history, review and CSV tests")
@@ -586,6 +622,7 @@ app.setActivationPolicy(.regular)
 guard let gpu=MTLCreateSystemDefaultDevice() else {let alert=NSAlert();alert.messageText="This game requires a Metal GPU.";alert.runModal();exit(1)}
 let game=Game()
 let sounds=GameSounds()
+if !CommandLine.arguments.contains("--smoke") {game.loadSettings(.standard)}
 game.playSound=sounds.play
 game.selectList(WordList.selected(.standard),defaults:.standard)
 game.bestTimes=UserDefaults.standard.array(forKey:Game.scoreKey) as? [Int] ?? []
@@ -630,9 +667,11 @@ func drawFrame(){
     game.tick(smoke ? 1.0/30:Float(min(0.08,now-last)));last=now
     if smoke && (1...5).contains(frames) {
         let choice=Season.allCases[frames%5]
-        let button=hud.seasonButton(frames%5)
+        if frames==1 {hud.handle("settings")}
+        let button=hud.menuPanel.items.first{$0.action==choice.action}!.frame
         hud.pauseClick(NSPoint(x:button.midX,y:button.midY))
         precondition(game.seasonChoice==choice)
+        if frames==5 {hud.handle("settings")}
     }
     if smoke && frames==15 {
         precondition(game.seasonChoice == .auto && game.season==Season.current)

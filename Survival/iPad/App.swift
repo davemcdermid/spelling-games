@@ -38,6 +38,7 @@ final class IslandController:UIViewController,MTKViewDelegate {
     override var prefersHomeIndicatorAutoHidden:Bool {true}
     override func viewDidLoad(){
         super.viewDidLoad()
+        game.loadSettings(.standard)
         game.playSound=sounds.play
         game.selectList(WordList.selected(.standard),defaults:.standard)
         game.bestTimes=UserDefaults.standard.array(forKey:Game.scoreKey) as? [Int] ?? []

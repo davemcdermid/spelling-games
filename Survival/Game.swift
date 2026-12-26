@@ -39,6 +39,10 @@ struct Island {
     var walls=[(P,Float)]()
     var lines=[ZipLine]()
     var buildings=[Building]()
+    var traffic=[CityCar]()
+    var bearTrail:(P,P)?
+    var birdRoutes=[BirdRoute]()
+    var furniture=[Furnishing]()
     init(seed:UInt64=UInt64.random(in:1...UInt64.max)){
         self.seed=seed
         var rng=IslandRandom(state:seed)
@@ -64,7 +68,7 @@ struct Island {
 }
 enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
 struct Zombie {
-    static let maxHP=10
+    static let maxHP=Tuning.Enemies.hp
     var pos:P
     var climb:(building:Building,normal:P)?
     var hp=Zombie.maxHP
@@ -83,12 +87,12 @@ func smoothProgress(_ value:Float)->Float {
 struct Pace {
     var elapsed:Float=0, movingTime:Float=0
     var speed:Float {
-        let ramp=elapsed<30 ? smoothProgress(elapsed/4):1-smoothProgress((elapsed-30)/4)
-        return 5+3*min(ramp,smoothProgress(movingTime/4))
+        let ramp=elapsed<Tuning.Player.sprintDuration ? smoothProgress(elapsed/Tuning.Player.accelerationTime):1-smoothProgress((elapsed-Tuning.Player.sprintDuration)/Tuning.Player.accelerationTime)
+        return Tuning.Player.walkSpeed+Tuning.Player.sprintBoost*min(ramp,smoothProgress(movingTime/Tuning.Player.accelerationTime))
     }
     mutating func advance(_ dt:Float){
-        elapsed=(elapsed+dt).truncatingRemainder(dividingBy:60)
-        movingTime=min(4,movingTime+dt)
+        elapsed=(elapsed+dt).truncatingRemainder(dividingBy:Tuning.Player.paceCycle)
+        movingTime=min(Tuning.Player.accelerationTime,movingTime+dt)
     }
 }
 
@@ -103,16 +107,17 @@ class Game {
     }
     var weapon:Weapon {Weapon.catalog[bag.gun]}
     var sniper:Bool {bag.gun==5}
+    var dog=Companion()
     lazy var world=Island()
     var seasonChoice=Season.auto {
-        didSet {season=seasonChoice == .auto ? Season.current:seasonChoice}
+        didSet {season=seasonChoice == .auto ? Season.current:seasonChoice;saveSettings()}
     }
     private(set) var season=Season.current
     var streak=0
-    var streakLabel:String {"Streak \(streak)/5   •   +10 bonus coins"}
+    var streakLabel:String {"Streak \(streak)/\(Tuning.Spelling.streakLength)   •   +\(Tuning.Spelling.bonus) bonus coins"}
     var bag=Bag(), mode=Mode.intro, keys=Set<String>()
-    let maxHP=50
-    var pos=P(0,6), yaw:Float=0, hp=5, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
+    let maxHP=Tuning.Player.maxHP
+    var pos=P(0,6), yaw:Float=0, hp=Tuning.Player.startingHP, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
     var pace=Pace()
     var boardingScope:Float?
     var boardingOrigin=P.zero, boardingTurn:Float=0
@@ -127,16 +132,23 @@ class Game {
     var stick=P.zero
     var scoped=false {didSet {if !scoped {scopePitch=0}}}
     var scopePitch:Float=0
+    private(set) var cameraPitch:Float=0
+    func levelView(){if scoped {scopePitch=0} else {cameraPitch=0}}
     var scopeEye:Float {feet+1.2}
     func aimVertical(_ delta:Float){
-        guard scoped && mode == .play else{return}
+        guard mode == .play else{return}
+        if !scoped {
+            let limit=Float.pi*Tuning.Player.tiltDegrees/180
+            cameraPitch=max(-limit,min(limit,cameraPitch+delta*Tuning.Player.tiltSensitivity))
+            return
+        }
         let limit=Float.pi*0.44
         scopePitch=max(-limit,min(limit,scopePitch+delta*sensitivity))
     }
     var sensitivity:Float {scoped ? (sniper ? 0.18:0.36):1}
     func swipe(_ points:Float,vertical:Float=0){
-        aimVertical(vertical*0.006)
-        if mode == .play {yaw += points*0.006*sensitivity}
+        aimVertical(vertical*Tuning.Player.mouseSensitivity)
+        if mode == .play {yaw += points*Tuning.Player.mouseSensitivity*sensitivity}
     }
     var forward:P {P(sin(yaw),-cos(yaw))}
     var right:P {P(cos(yaw),sin(yaw))}
@@ -145,7 +157,11 @@ class Game {
     var nextDrop=Game.dropInterval
     var activeBox:Int?
     var progress=ProgressLog()
-    var playSound:((Cue)->Void)?
+    private var soundOutput:((Cue)->Void)?
+    var playSound:((Cue)->Void)? {
+        get {effects ? soundOutput:nil}
+        set {soundOutput=newValue}
+    }
     var strideDistance:Float=0
     var leftFoot=true
     var testing=false
@@ -157,9 +173,40 @@ class Game {
         defaults?.set(bestTimes,forKey:Game.scoreKey)
     }
     // Only active survival time advances the difficulty.
-    var spawnInterval:Float {max(2,16*pow(0.5,time/90))}
-    var zombieLimit:Int {min(25,2+Int(time/7))}
-    var zombieSpeed:Float {min(4,1+time/80)}
+    enum Difficulty:String,CaseIterable {
+        case easy="Easy",medium="Medium",hard="Hard"
+        var settings:(cap:Int,delay:Float) {self == .easy ? Tuning.Enemies.easy:self == .medium ? Tuning.Enemies.medium:Tuning.Enemies.hard}
+        var cap:Int {settings.cap}
+        var delay:Float {settings.delay}
+    }
+    private var preferences:UserDefaults?
+    func loadSettings(_ defaults:UserDefaults){
+        preferences=nil
+        let saved=defaults.dictionary(forKey:"survivalSettings") ?? [:]
+        showLength=saved["length"] as? Bool ?? false
+        effects=saved["effects"] as? Bool ?? true
+        difficulty=Difficulty(rawValue:saved["difficulty"] as? String ?? "") ?? .medium
+        seasonChoice=Season(rawValue:saved["season"] as? String ?? "") ?? .auto
+        preferences=defaults
+    }
+    private func saveSettings(){
+        preferences?.set(["length":showLength,"effects":effects,"difficulty":difficulty.rawValue,
+                          "season":seasonChoice.rawValue] as [String:Any],forKey:"survivalSettings")
+    }
+    var settingsOpen=false
+    var showLength=false {didSet {saveSettings()}}
+    var effects=true {didSet {saveSettings()}}
+    var difficulty=Difficulty.medium {
+        didSet {spawn *= difficulty.delay/oldValue.delay;saveSettings()}
+    }
+    var answerDisplay:String {
+        let typed=answer.uppercased()
+        guard showLength else{return typed+"_"}
+        return typed+String(repeating:"_",count:max(0,word.text.count-answer.count))
+    }
+    var spawnInterval:Float {max(Tuning.Enemies.minimumInterval,Tuning.Enemies.initialInterval*pow(0.5,time/Tuning.Enemies.intervalHalfLife))*difficulty.delay}
+    var zombieLimit:Int {min(difficulty.cap,Tuning.Enemies.startingLimit+Int(time/(Tuning.Enemies.limitGrowthTime*difficulty.delay)))}
+    var zombieSpeed:Float {min(Tuning.Enemies.maxSpeed,Tuning.Enemies.initialSpeed+time/Tuning.Enemies.secondsPerSpeedIncrease)}
     func equip(_ index:Int){
         guard Weapon.catalog.indices.contains(index),bag.guns & (1<<index) != 0,bag.gun != index else{return}
         bag.gun=index
@@ -173,17 +220,18 @@ class Game {
         }
     }
     func start(){
+        settingsOpen=false
         if seasonChoice == .auto {season=Season.current}
         streak=0
         bag=Bag();tab=0;stick = .zero
         answer="";hint=false;retry=false;note=""
-        world=Island()
+        world=Island();dog=Companion()
         explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
         ride=nil;rideTime=0;parachute=false
         landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
         activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
-        scoped=false; pos=P(0,6); yaw=0; hp=5; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
+        scoped=false; cameraPitch=0; pos=P(0,6); yaw=0; hp=Tuning.Player.startingHP; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
         foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
     }
     func target(excluding hits:[Int]=[])->Int? {
@@ -234,13 +282,18 @@ class Game {
         let cutoff=time-Explosion.lifetime
         explosions.removeAll{$0.start<=cutoff}
         func held(_ s:String)->Float {keys.contains(s) ? 1:0}
-        aimVertical((held("w")-held("s"))*dt*2.6)
-        yaw+=(held("e")-held("q"))*dt*2.6*sensitivity
-        let v=forward*(held("up")-held("down")+stick.y)+right*(held("right")-held("left")+stick.x)
+        aimVertical((held("i")-held("k"))*dt*Tuning.Player.turnSpeed)
+        yaw+=(held("e")-held("q"))*dt*Tuning.Player.turnSpeed*sensitivity
+        let longitudinal=max(held("up"),held("w"))-max(held("down"),held("s"))
+        let lateral=max(held("right"),held("d"))-max(held("left"),held("a"))
+        let v=forward*(longitudinal+stick.y)+right*(lateral+stick.x)
         let before=pos
         let riding=ride != nil
         let speed=parachute ? 5:pace.speed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
+        updateDog(dt)
+        for i in world.traffic.indices {world.traffic[i].advance(dt,player:pos,feet:feet)}
+        if !riding && jumpHeight<0.5 && pos != before {world.bumpFurniture(pos,from:before,height:ground,foes:foes)}
         if !riding && jumpHeight==0 && pos != before {
             pace.advance(dt)
             strideDistance+=length(pos-before)
@@ -270,8 +323,8 @@ class Game {
             if advanceClimb(&foes[i],zombieSpeed*dt) {continue}
             let d=pos-foes[i].pos, r=length(d)
             let closeInHeight=abs(foes[i].height-feet)<1.35
-            if r<1.35 && closeInHeight && hurt<=0 && world.clear(pos,foes[i].pos,ground){
-                hp=max(0,hp-3);hurt=2;foes[i].recoil=0.25
+            if r<Tuning.Enemies.attackRange && closeInHeight && hurt<=0 && world.clear(pos,foes[i].pos,ground){
+                hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown;foes[i].recoil=Tuning.Enemies.recoilTime
                 if hp==0 {
                     mode = .dead; keys.removeAll()
                     recordTime(Int(time),defaults:testing ? nil : .standard)
@@ -285,8 +338,8 @@ class Game {
                 let distance=length(path)
                 let travel=recoil ? 6*dt:min(distance,zombieSpeed*dt)
                 let step=path/max(0.01,distance)*travel
-                var next=walk(zombie.pos,step,zombie.height)
-                if next.0==zombie.pos {next=walk(zombie.pos,P(-step.y,step.x),zombie.height)}
+                var next=walk(zombie.pos,step,zombie.height,avoidingFurniture:true)
+                if next.0==zombie.pos {next=walk(zombie.pos,P(-step.y,step.x),zombie.height,avoidingFurniture:true)}
                 (zombie.pos,zombie.height)=next
                 foes[i]=zombie
             }
@@ -303,25 +356,26 @@ class Game {
         while w.text==word.text {w=progress.list.words.randomElement()!}
         word=w;retry=false;answer="";hint=false;note=""
     }
-    var reward:Int {retry ? 1:word.grade == .easy ? 3:word.grade == .medium ? 5:8}
+    var retryLabel:String {"Try again for "+String(Tuning.Spelling.retry)+(Tuning.Spelling.retry==1 ? " coin":" coins")}
+    var reward:Int {retry ? Tuning.Spelling.retry:word.grade == .easy ? Tuning.Spelling.easy:word.grade == .medium ? Tuning.Spelling.medium:Tuning.Spelling.hard}
     func check(){
         guard !answer.isEmpty else{return}
         recordAnswer()
         if answer==word.text {
             streak+=1
-            let bonus=streak==5
+            let bonus=streak==Tuning.Spelling.streakLength
             if bonus {streak=0}
             let n=reward
-            bag.coins+=n+(bonus ? 10:0)
+            bag.coins+=n+(bonus ? Tuning.Spelling.bonus:0)
             nextWord()
-            note=bonus ? "5 in a row!   +\(n) earned   +10 bonus coins!" : "+\(n) \(n==1 ? "coin":"coins")!  Next word"
+            note=bonus ? "\(Tuning.Spelling.streakLength) in a row!   +\(n) earned   +\(Tuning.Spelling.bonus) bonus coins!" : "+\(n) \(n==1 ? "coin":"coins")!  Next word"
         } else {
             streak=0;retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()
         }
     }
-    var healAmount:Int {min(10,maxHP-hp)}
+    var healAmount:Int {min(Tuning.Player.healAmount,maxHP-hp)}
     var rows:[String] {
-        if tab==0 {return [hp>=maxHP ? "Full health":"Restore \(healAmount) HP    •    5 coins"]}
+        if tab==0 {return [hp>=maxHP ? "Full health":"Restore \(healAmount) HP    •    \(Tuning.Player.healCost) coins"]}
         if tab==1 {return Weapon.catalog.map{$0.name}}
         return Skin.catalog.map{$0.name}
     }
@@ -333,7 +387,7 @@ class Game {
         }
         if tab==0 {
             if hp>=maxHP {note="Already healthy";return}
-            if pay(5){hp+=healAmount;note="Health now \(hp) / \(maxHP) HP"}
+            if pay(Tuning.Player.healCost){hp+=healAmount;note="Health now \(hp) / \(maxHP) HP"}
         } else if tab==1 {
             guard bag.owns(i) else{note="Unlock this weapon in a mystery box";return}
             let item=Weapon.catalog[i]

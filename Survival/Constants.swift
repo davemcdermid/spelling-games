@@ -1,0 +1,64 @@
+// Edit here and rebuild. Distances are world units, speeds are units per second,
+// durations are seconds. Keep intervals and multipliers positive.
+enum Tuning {
+    enum Dog {
+        static let approach:Float=4, followingGap:Float=1.8
+        static let roamSpeed:Float=2.45, catchUpSpeed:Float=9
+        static let warningRadius:Float=10, barkInterval:Float=4
+    }
+    enum Player {
+        static let startingHP=5, maxHP=50, healAmount=10, healCost=5
+        static let walkSpeed:Float=5, sprintBoost:Float=3, accelerationTime:Float=4
+        static let sprintDuration:Float=30, paceCycle:Float=60
+        static let jumpSpeed:Float=7.7, gravity:Float=18
+        static let turnSpeed:Float=2.6, mouseSensitivity:Float=0.006
+        static let tiltDegrees:Float=20, tiltSensitivity:Float=0.55
+    }
+    enum Enemies {
+        // Higher delays slow both spawn frequency and growth of the population cap.
+        static let easy=(cap:12,delay:Float(1.5))
+        static let medium=(cap:25,delay:Float(1))
+        static let hard=(cap:40,delay:Float(0.7))
+        static let startingLimit=2
+        static let initialInterval:Float=16, minimumInterval:Float=2
+        static let intervalHalfLife:Float=90, limitGrowthTime:Float=7
+        static let initialSpeed:Float=1, maxSpeed:Float=4, secondsPerSpeedIncrease:Float=80
+        static let hp=10, damage=3
+        static let attackRange:Float=1.35, damageCooldown:Float=2, recoilTime:Float=0.25
+    }
+    enum Spelling {
+        static let easy=3, medium=5, hard=8, retry=1
+        static let streakLength=5, bonus=10
+    }
+    static let instructionTime:Float=5, dayLength:Float=300
+    static let carSpeed:Float=3, birdSpeed:Float=6, birdRest:Float=2
+    static let bearPace:Float=0.32 // radians per second
+    static let dropInterval:Float=30, dropDuration:Float=8, grenadeRadius:Float=5
+}
+
+// Keep existing inventory indices stable. Append new entries at the end.
+extension Weapon {
+    static let catalog=[
+        Weapon("Pistol",.pistol,1,0.46,1,32,0xff8c21,"Starter",price:2,initial:10),
+        Weapon("Carbine",.carbine,3,0.21,1,32,0x42bdff,"Fast fire",price:4),
+        Weapon("Blaster",.blaster,5,0.32,3,32,0xff5436,"Up to 3 targets",price:6),
+        Weapon("SMG",.smg,2,0.09,1,21,0x77ee54,"Rapid fire",price:5),
+        Weapon("Shotgun",.shotgun,7,0.7,4,10,0xf59d43,"4 targets • close",price:7),
+        Weapon("Sniper rifle",.sniper,10,1.05,1,55,0x5fd7c9,"One hit • 4× scope",price:9),
+        Weapon("Arc cannon",.arc,4,0.27,5,25,0xc774ff,"Up to 5 targets",price:10),
+        Weapon("Grenades",.burst,10,0.65,0,0,0x89aa46,"Splash damage",price:6,pack:3,initial:3)
+    ]
+}
+
+// Keep existing inventory indices stable. Append new entries at the end.
+extension Skin {
+    static let catalog=[
+        Skin("Ocean",0,0x248ee5,"Blue cap"),
+        Skin("Ember",10,0xf25a29,"Orange cap"),
+        Skin("Orchid",10,0xaa56ed,"Violet cap"),
+        Skin("Moon Rabbit",25,0xff7cab,"Floppy ears & tail"),
+        Skin("Neon Pilot",40,0x127083,"Twin rocket pack"),
+        Skin("Sun King",60,0x972347,"Gold crown & cape"),
+        Skin("Star Dragon",90,0x5426bc,"Horns & glowing wings")
+    ]
+}

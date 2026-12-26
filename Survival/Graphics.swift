@@ -79,18 +79,23 @@ class Scene:MTKView {
         }
         let eye=g.pos+g.cameraDirection*distance
         let normalTilt:Float=0.09+0.19*min(1,distance/2)
-        let tilt=normalTilt*(1-scopeMix)-sin(pitch)*scopeMix
+        let tilt=sin(asin(normalTilt)-g.cameraPitch)*(1-scopeMix)-sin(pitch)*scopeMix
         let zoom:Float=1.7+(scopeZoom-1.7)*scopeMix
         let height=g.feet+1.75+distance*0.35-0.55*scopeMix
         var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
         camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,0))
         let daylight=Daylight(g.time)
         camera.append(contentsOf:[daylight.sun,daylight.shadow,daylight.moon])
-        let angle:Float=aiming ? pitch:-0.17
+        let angle:Float=aiming ? pitch:g.cameraPitch-0.17
         camera.append(V(g.pos.x,g.feet+2.13,g.pos.y,0))
         camera.append(V(f.x*cos(angle),sin(angle),f.y*cos(angle),0))
         let cameraBytes=camera.count*MemoryLayout<V>.stride
         boxes.removeAll(keepingCapacity:true)
+        for car in g.world.traffic {car.draw(into:&boxes)}
+        for item in g.world.furniture where abs(item.base-g.feet)<6 && length_squared(item.position-g.pos)<32*32 {
+            item.draw(into:&boxes)
+        }
+        g.drawWildlife(into:&boxes)
         g.drawCrates(&boxes)
         g.grenade?.draw(into:&boxes)
         func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false){

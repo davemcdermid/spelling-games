@@ -27,6 +27,20 @@ struct Panel {
         add(text,x,cy,740,44,"",.text,color,size)
     }
     func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+    mutating func settings(_ g:Game){
+        title("SETTINGS",y-156,32,Self.gold)
+        title("Difficulty  •  Up to "+String(g.difficulty.cap)+" zombies",y-112,16,Self.mint)
+        for (i,d) in Game.Difficulty.allCases.enumerated(){
+            add(d.rawValue,x+CGFloat(i-1)*180,y-73,172,44,d.rawValue,g.difficulty==d ? .primary:.button)
+        }
+        title("Season",y-28,16,Self.mint)
+        for (i,c) in Season.allCases.enumerated(){
+            add(c.title(g),x+CGFloat(i-2)*112,y+11,106,44,c.action,g.seasonChoice==c ? .primary:.button,0xffffff,14)
+        }
+        add("Word length   "+(g.showLength ? "On":"Off"),x-140,y+74,272,48,"length",g.showLength ? .primary:.button)
+        add("Sound effects   "+(g.effects ? "On":"Off"),x+140,y+74,272,48,"effects",g.effects ? .primary:.button)
+        add("Done",x,y+143,280,48,"settings",.primary)
+    }
     mutating func layout(_ g:Game,_ review:Review,aim:P?,target:Int?){
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
@@ -35,6 +49,7 @@ struct Panel {
             return
         }
         add("",x,y,790,626,"",.panel)
+        if g.settingsOpen {settings(g);return}
         switch g.mode {
         case .intro,.pause,.dead:
             let dead=g.mode == .dead,paused=g.mode == .pause
@@ -51,9 +66,7 @@ struct Panel {
                 title("Spell for coins and spend them in Shops.",y-93,21,mint)
                 title("Find gold boxes for weapons. Ride zip lines downhill.",y-51)
                 title("Best time   "+duration(g.bestTimes.first ?? 0),y-7,20,gold)
-                for (i,choice) in Season.allCases.enumerated() {
-                    add(choice.title(g),x+CGFloat(i-2)*136,y+66,128,56,choice.action,g.seasonChoice==choice ? .primary:.button,0xffffff,16)
-                }
+                add("Settings",x,y+66,588,56,"settings")
             }
             add("List   •   "+g.progress.list.rawValue,x-151,y+151,286,60,"l")
             add("Spelling progress",x+151,y+151,286,60,"p")
@@ -67,8 +80,13 @@ struct Panel {
             let box=g.mode == .mystery
             title(box ? "MYSTERY BOX   •   ONE TRY":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
             title(g.hint ? "Study   "+g.word.text.uppercased():g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and spell the word",y-205,22,mint)
-            title(g.answer.uppercased()+"_",y-151,32)
-            title(g.note.hasPrefix("Try") ? "Try again for 1 coin":g.note,y-109,17,gold)
+            let letters=g.answerDisplay
+            let spacing=min(42,730/CGFloat(max(1,letters.count)))
+            for (i,ch) in letters.enumerated(){
+                let offset=CGFloat(i)-CGFloat(letters.count-1)/2
+                add(String(ch),x+offset*spacing,y-151,spacing,44,"",.text,0xffffff,min(32,spacing*0.84))
+            }
+            title(g.note.hasPrefix("Try") ? g.retryLabel:g.note,y-109,17,gold)
             var rows=["qwertyuiop","asdfghjkl","zxcvbnm"]
             if g.spanish {rows.append("áéíóúüñ")}
             for (i,row) in rows.enumerated(){
@@ -144,13 +162,14 @@ struct Panel {
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
         else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
         else if let guide=g.nearbyGuide {add(guide.tip,x,122,330,44,"",.panel,mint,16)}
-        if g.scoped {add("Level aim",116,125,190,52,"r")}
+        if g.scoped || abs(g.cameraPitch)>0.01 {add(g.scoped ? "Level aim":"Centre view",116,125,190,52,"r")}
         if let index=target,g.foes.indices.contains(index){
-            add("Zombie   \(g.foes[index].hp)/10 HP",x,height-130,220,42,"",.panel)
+            add("Zombie   \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,height-130,220,42,"",.panel)
         }
         if g.bag.ammo==0 {add("Empty!   Spell for coins",x,height-70,251,50,"t",.primary)}
-        let dot=aim ?? .zero
-        add("",x+x*CGFloat(dot.x),y+y*CGFloat(dot.y),14,14,"",.marker,0xff233b)
+        if let dot=aim {
+            add("",x+x*CGFloat(dot.x),y+y*CGFloat(dot.y),14,14,"",.marker,0xff233b)
+        }
         add("",joystick.x,joystick.y,194,194,"move",.circle)
         add("",joystick.x+CGFloat(g.stick.x)*66,joystick.y-CGFloat(g.stick.y)*66,72,72,"",.circle,mint)
         add(g.bag.gun==Weapon.grenadeIndex ? "Throw":"Fire",width-106,height-190,126,126,"fire",.warning)

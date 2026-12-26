@@ -1,3 +1,4 @@
+import Foundation
 import simd
 extension Island {
     mutating func landmarks(){
@@ -300,20 +301,65 @@ extension Island {
                         blocks.append(Box(seat-n*0.33,h,2.58,0.22,0.12,0xe59949,angle))
                     }
                 }
-                // One bay on each block's northern and western street.
-                parkedCar(center+P(3.7,-17.95),along:P(1,0),paint:paints[(i*2+j)%6])
-                parkedCar(center+P(-17.95,3.7),along:P(0,-1),paint:paints[(i+3*j+2)%6])
-                if j==0 {parkedCar(center+P(-3.7,17.95),along:P(-1,0),paint:paints[(i+3)%6])}
+                if i==1 {
+                    let a=SIMD3<Float>(x-13.09,4.71,z-16.35)
+                    birdRoutes.append(BirdRoute(start:a,end:a+SIMD3<Float>(40,0,0)))
+                }
+                traffic.append(CityCar(center:center,paint:paints[(i*2+j)%6],distance:Float(i*31+j*53)))
             }
         }
     }
-    mutating func parkedCar(_ p:P,along axis:P,paint:Int){
+}
+
+struct CityCar {
+    let center:P,paint:Int
+    var distance:Float
+    var keepLeft=CityCar.drivesOnLeft(Locale.current.regionCode ?? "")
+    static func drivesOnLeft(_ region:String)->Bool {
+        leftTraffic.contains(region.uppercased())
+    }
+    private static let leftTraffic:Set<String> = [
+        "AG","AI","AU","BB","BD","BM","BN","BS","BT","BW","CC","CK","CX","CY",
+        "DM","FJ","FK","GB","GD","GG","GS","GY","HK","ID","IE","IM","IN","IO",
+        "JE","JM","JP","KE","KI","KN","KY","LC","LK","LS","MO","MS","MT","MU",
+        "MV","MW","MY","MZ","NA","NF","NP","NR","NU","NZ","PG","PK","PN","SB",
+        "SC","SG","SH","SR","SZ","TC","TH","TK","TL","TO","TT","TV","TZ","UG",
+        "VC","VG","VI","WS","ZA","ZM","ZW"
+    ]
+    static let quarter:Float=30+3.5*Float.pi/2
+    // Each block has its own lane. Join the straight sections with tangent arcs.
+    func pose(_ travel:Float)->(P,P){
+        // The lane hugs the block. Reverse both travel and heading for left traffic.
+        let lap=4*Self.quarter
+        let progress=travel.truncatingRemainder(dividingBy:lap)
+        let (point,tangent)=clockwise(keepLeft ? lap-progress:progress)
+        return (point,keepLeft ? -tangent:tangent)
+    }
+    private func clockwise(_ travel:Float)->(P,P){
+        let side=Int(travel/Self.quarter)%4
+        let along=[P(1,0),P(0,1),P(-1,0),P(0,-1)][side]
+        let inward=P(-along.y,along.x)
+        let t=travel.truncatingRemainder(dividingBy:Self.quarter)
+        if t<30 {return (center+along*(t-15)-inward*18.5,along)}
+        let angle=(t-30)/3.5
+        let heading=along*cos(angle)+inward*sin(angle)
+        let corner=center+(along-inward)*15
+        return (corner+P(heading.y,-heading.x)*3.5,heading)
+    }
+    mutating func advance(_ dt:Float,player:P,feet:Float){
+        let next=(distance+dt*Tuning.carSpeed).truncatingRemainder(dividingBy:4*Self.quarter)
+        let (p,axis)=pose(next)
+        let relative=player-p
+        if feet<1.8 && abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)) {return}
+        distance=next
+    }
+    func draw(into blocks:inout [Box]){
+        let (p,axis)=pose(distance)
         let side=P(-axis.y,axis.x),yaw=atan2(axis.y,axis.x)
         let dark=0x1a2940
         func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ r:Float=0,_ material:Float=0){
             blocks.append(Box(p+axis*x+side*z,y,w,h,d,color,yaw,radius:r,material:material))
         }
-        for x:Float in [-1.32,0,1.32] {walls.append((p+axis*x,0.68))}
         part(0,0.45,0,3.94,0.36,1.48,dark,0.13)
         part(0,0.76,0,4.08,0.62,1.54,paint,0.2)
         part(-0.14,1.27,0,2.54,0.73,1.38,0x174574,0.21,3)
@@ -328,6 +374,142 @@ extension Island {
                 part(x,0.39,s*0.73,0.78,0.78,0.27,0x152034,0.13)
                 part(x,0.39,s*0.88,0.42,0.42,0.07,0xcbd7e0,0.03)
             }
+        }
+    }
+}
+
+struct BirdRoute {
+    let start:SIMD3<Float>
+    var end:SIMD3<Float>
+    func draw(_ time:Float,_ index:Int,into boxes:inout [Box]){
+        let flight=length(end-start)/Tuning.birdSpeed
+        let phase=time.truncatingRemainder(dividingBy:2*(flight+Tuning.birdRest))
+        let returning=phase>=flight+Tuning.birdRest
+        let t=min(1,(returning ? phase-flight-2:phase)/flight)
+        let from=returning ? end:start,to=returning ? start:end
+        let axis=normalize(P(to.x-from.x,to.z-from.z)),side=P(-axis.y,axis.x)
+        let yaw=atan2(axis.y,axis.x)
+        let arc=sin(t*Float.pi)
+        let point=from+(to-from)*t
+        let pos=P(point.x,point.z)
+        let y=point.y+0.19+arc*3.4
+        let color=[0x236ccc,0xdd5239,0x269d85,0x7154b8][index%4]
+        boxes.append(Box(pos,y,0.57,0.34,0.32,color,yaw,radius:0.15))
+        boxes.append(Box(pos+axis*0.21,y+0.15,0.31,0.3,0.28,color,yaw,radius:0.13))
+        boxes.append(Box(pos+axis*0.42,y+0.13,0.18,0.085,0.12,0xffaf1e,yaw))
+        boxes.append(Box(pos-axis*0.34,y+0.05,0.3,0.07,0.22,0x213353,yaw))
+        let flap:Float=t==1 ? 1.32:arc>0.85 ? -0.18:sin(time*22)*0.82
+        for sign:Float in [-1,1] {
+            boxes.append(Box(pos+axis*0.26+side*(sign*0.133),y+0.19,0.06,0.06,0.04,0x121b2a,yaw))
+            let span:Float=t==1 ? 0.23:0.64
+            let wing=pos+side*(sign*(0.12+cos(flap)*span/2))
+            boxes.append(Box(wing,y+0.06-sin(flap)*span/2,0.31,0.075,span,0x243b60,yaw,radius:0.03,pitch:sign*flap))
+        }
+    }
+}
+
+extension Game {
+    func drawWildlife(into boxes:inout [Box]){
+        let (location,heading)=dog.pose(time)
+        drawAnimal(location,heading,false,time*10,dog.moving ? 1:0,base:dog.height,into:&boxes)
+        if let (a,b)=world.bearTrail {
+            let phase=time*Tuning.bearPace
+            let bear=a+(b-a)*(0.5-0.5*cos(phase))
+            let turn=atan2(b.y-a.y,b.x-a.x)+Float.pi*0.5*(1-tanh(6*sin(phase)))
+            drawAnimal(bear,P(cos(turn),sin(turn)),true,-cos(phase)*18,abs(sin(phase)),into:&boxes)
+        }
+        for (i,route) in world.birdRoutes.enumerated(){
+            route.draw(time+Float(i)*2.7,i,into:&boxes)
+        }
+    }
+
+    private func drawAnimal(_ p:P,_ f:P,_ bear:Bool,_ phase:Float,_ stride:Float,base:Float=0,into boxes:inout [Box]){
+        let side=P(-f.y,f.x),angle=atan2(f.y,f.x)
+        let scale:Float=bear ? 1.65:1
+        let fur=bear ? 0x673d29:0xd88732, dark=bear ? 0x40271e:0x76381d
+        let cream=bear ? 0xbc8755:0xffedcd
+        let bob=abs(sin(phase))*0.045*stride
+        func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ radius:Float){
+            let center=p+(f*x+side*z)*scale
+            boxes.append(Box(center,base+y*scale,w*scale,h*scale,d*scale,color,angle,radius:radius*scale))
+        }
+        part(0,0.61+bob,0,1.16,bear ? 0.81:0.49,bear ? 0.75:0.46,fur,0.22)
+        if bear {part(0.29,0.83+bob,0,0.77,0.56,0.74,fur,0.26)}
+        else {
+            part(0.46,0.75+bob,0,0.25,0.48,0.49,cream,0.11)
+            part(0.5,0.86+bob,0,0.34,0.11,0.52,0x18bac6,0.05)
+        }
+        part(0.57,1+bob,0,0.57,0.53,0.55,fur,0.18)
+        part(0.85,0.93+bob,0,0.31,0.25,0.34,cream,0.1)
+        part(1,0.98+bob,0,0.11,0.12,0.17,0x241e22,0.045)
+        for s:Float in [-1,1] {
+            part(0.83,1.09+bob,s*0.15,0.07,0.085,0.075,0x141821,0.032)
+            part(0.46,(bear ? 1.26:1.07)+bob,s*0.255,0.23,bear ? 0.22:0.39,0.16,dark,0.08)
+            for end:Float in [-1,1] {
+                let cycle=sin(phase)*s*end*stride
+                let lift=max(0,cos(phase)*s*end)*stride*0.12
+                let x=end*0.38+cycle*0.16,z=s*(bear ? 0.23:0.145)
+                let width:Float=bear ? 0.245:0.145
+                part(x,0.33+lift,z,width,0.49,width,fur,0.065)
+                part(x+0.04,0.09+lift,z,width+0.08,0.16,width,bear ? dark:cream,0.06)
+            }
+        }
+        if bear {part(-0.59,0.71+bob,0,0.2,0.19,0.19,dark,0.09)}
+        else {
+            for i in 0...3 {
+                let t=Float(i)/3
+                part(-0.54-t*0.32,0.7+t*0.34+bob,t*sin(phase*1.4)*0.23,0.19,0.19,0.16,i==3 ? cream:fur,0.075)
+            }
+        }
+    }
+}
+
+struct Companion {
+    var following=false,moving=true
+    var position=P.zero,heading=P(0,1)
+    var height:Float=0,nextBark:Float=0
+    var trail=[SIMD3<Float>]()
+    func pose(_ time:Float)->(P,P){
+        if following {return (position,heading)}
+        let route=CityCar(center:P(-20,-28),paint:0,distance:0,keepLeft:false)
+        let scale:Float=20/18.5
+        let (point,axis)=route.pose(time*Tuning.Dog.roamSpeed/scale+CityCar.quarter+23)
+        return (route.center+(point-route.center)*scale,axis)
+    }
+}
+
+extension Game {
+    func updateDog(_ dt:Float){
+        let (location,axis)=dog.pose(time)
+        if !dog.following {
+            guard feet<2 && length(pos-location)<=Tuning.Dog.approach && world.clear(location,pos) else{return}
+            dog.following=true;dog.position=location;dog.heading=axis
+        }
+        // Retrace the player's path around corners and up stairs.
+        let player=SIMD3<Float>(pos.x,ground,pos.y)
+        var here=SIMD3<Float>(location.x,dog.height,location.y)
+        if dog.trail.isEmpty || length(player-dog.trail.last!)>0.15 {dog.trail.append(player)}
+        var travel=min(dt*Tuning.Dog.catchUpSpeed,max(0,length(player-here)-Tuning.Dog.followingGap))
+        dog.moving=travel>0
+        if !dog.moving && world.clear(location,pos,ground) {dog.trail.removeAll(keepingCapacity:true)}
+        if dog.trail.count>256 {dog.trail.removeFirst(dog.trail.count-256)}
+        while travel>0,let target=dog.trail.first {
+            let delta=target-here,dist=length(delta)
+            let flat=P(delta.x,delta.z)
+            if length(flat)>0.001 {dog.heading=normalize(flat)}
+            if dist<=travel {
+                here=target;travel-=dist;dog.trail.removeFirst()
+            } else {
+                here+=delta*(travel/dist);travel=0
+            }
+        }
+        dog.position=P(here.x,here.z);dog.height=here.y
+        if time>=dog.nextBark && effects && foes.contains(where:{z in
+            let distance=length(z.pos-dog.position)
+            return distance*distance+pow(z.height-dog.height,2)<pow(Tuning.Dog.warningRadius,2)
+        }) {
+            playSound?(.bark)
+            dog.nextBark=time+Tuning.Dog.barkInterval
         }
     }
 }

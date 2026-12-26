@@ -5,19 +5,11 @@ struct Skin {
     init(_ name:String,_ price:Int,_ color:Int,_ detail:String){
         self.name=name;self.price=price;self.color=color;self.detail=detail
     }
-    static let catalog=[
-        Skin("Ocean",0,0x248ee5,"Blue cap"),
-        Skin("Ember",10,0xf25a29,"Orange cap"),
-        Skin("Orchid",10,0xaa56ed,"Violet cap"),
-        Skin("Moon Rabbit",25,0xff7cab,"Floppy ears & tail"),
-        Skin("Neon Pilot",40,0x127083,"Twin rocket pack"),
-        Skin("Sun King",60,0x972347,"Gold crown & cape"),
-        Skin("Star Dragon",90,0x5426bc,"Horns & glowing wings")
-    ]
+
 }
 extension Game {
     var lockedGuns:[Int] {Weapon.catalog.indices.filter{bag.guns & (1<<$0)==0}}
-    static let dropInterval:Float=30, descent:Float=8
+    static let dropInterval=Tuning.dropInterval, descent=Tuning.dropDuration
     var dropProgress:Float {min(1,max(0,(time-(nextDrop-Self.dropInterval))/Self.descent))}
     func updateDrops(){
         if fallingBox != nil && dropProgress>=1 {fallingBox=nil}

@@ -66,10 +66,11 @@ func testPanel(){
     for mode in [Mode.intro,.play,.spell,.mystery,.result,.shop,.pause,.dead,.review] {
         g.mode=mode
         for tab in 0...2 {
+            g.settingsOpen=(mode == .intro || mode == .pause) && tab==1
             g.tab=tab
             panel.layout(g,review,aim:nil,target:nil)
             let buttons=panel.items.filter{!$0.action.isEmpty}
-            if mode == .intro || mode == .pause {
+            if g.settingsOpen {
                 for choice in Season.allCases {precondition(buttons.contains{$0.action==choice.action})}
             }
             if mode == .shop && tab==1 {

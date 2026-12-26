@@ -56,7 +56,7 @@ struct Explosion {
 }
 
 struct Grenade {
-    static let radius:Float=5
+    static let radius=Tuning.grenadeRadius
     var pos:P, height:Float
     let velocity:P
     var rise:Float=6
