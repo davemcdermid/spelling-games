@@ -32,8 +32,8 @@ extension Island {
         guides=[
             Guide(pos:P(-1.6,3),color:0xff8042,tip:"Mia • Spell words to earn coins!"),
             Guide(pos:villages[0]+P(-3.5,1.05),color:0x14bfa2,tip:"Kai • Zombies can climb walls!"),
-            Guide(pos:P(16,northRoad+1),color:0xffcc27,tip:"Zoe • Zip lines only go downhill."),
-            Guide(pos:villages[1]+P(-3.5,1.05),color:0xf05a99,tip:"Ivy • Gold boxes hold weapons!"),
+            Guide(pos:P(16,northRoad+3.4),color:0xffcc27,tip:"Zoe • Zip lines only go downhill."),
+            Guide(pos:villages[1]+P(-3.5,1.05),color:0xf05a99,tip:"Ivy • Boxes give guns or coins!"),
             Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!")
         ]
         layStreets()
@@ -78,6 +78,8 @@ extension Island {
                 if coast < -3.6 || inRiver(p) {continue}
                 let road=streets.contains(p)
                 let sand=coast<4 && !road
+                landTiles.insert(p)
+                if sand {beaches.insert(p)}
                 let lane = !road && buildings.contains{$0.contains(p,margin:2.1)}
                 let color=sand ? 0xf4d487:lane ? (j<0 ? 0xa4afbf:0xe6c699):0x73cf46
                 terrainTile(p,color:color,grass: !sand && !lane,coverage:paving)
@@ -110,6 +112,7 @@ extension Island {
             }
         }
         landmarks()
+        Sewer.addCovers(to:&blocks)
         cityStreets()
         decorateCoastAndVillages()
         // Space the crates across districts and reserve room before growing trees.
@@ -377,6 +380,17 @@ extension Island {
         }
     }
     // Keep paved alleys inside blocks distinct from through streets.
+    // Surface streets and the passages below them share every city intersection.
+    static let cityRoads:Set<P> = {
+        var roads=Set<P>()
+        for y:Float in [-8,-48,-88] {
+            for x in -20...20 {roads.insert(P(Float(x)*4,y))}
+        }
+        for x:Float in [-80,-40,0,40,80] {
+            for y in -22 ... -2 {roads.insert(P(x,Float(y)*4))}
+        }
+        return roads
+    }()
     mutating func layStreets(){
         func road(_ a:P,_ b:P){
             let count=Int(length(b-a)/4)
@@ -388,8 +402,7 @@ extension Island {
         road(P(east,-8),P(east,32))
         road(P(-20,8),P(east,8))
         road(P(-32,32),P(east,32))
-        for y:Float in [-8,-48,-88] {road(P(-80,y),P(80,y))}
-        for x:Float in [-80,-40,40,80] {road(P(x,-88),P(x,-8))}
+        streets.formUnion(Self.cityRoads)
         for v in villages {
             let start=v.x<0 ? v.x+8:v.x-8
             road(P(start,32),P(start,v.y-20))
@@ -479,22 +492,71 @@ extension Island {
 
 extension Island {
     func bridgeTarget(from a:P,to b:P)->P? {
-        let fromDeck=inRiver(a),toDeck=inRiver(b)
-        if !fromDeck && !toDeck && (a.y-20)*(b.y-20)>=0 {return nil}
-        let x:Float
-        if fromDeck || toDeck {
-            let origin=fromDeck ? a:b
-            x=Self.bridgeX.min{abs(origin.x-$0)<abs(origin.x-$1)}!
-        } else {
-            let west=length(a-P(0,20))+length(b-P(0,20))
-            let bridge=P(Self.bridgeX[1],20)
-            let east=length(a-bridge)+length(b-bridge)
-            x=west<=east ? 0:bridge.x
+        // Only detour around bridge railings. Open water is a direct route.
+        for x in Self.bridgeX {
+            let onDeck=inRiver(a) && abs(a.x-x)<3.1
+            let goalDeck=inRiver(b) && abs(b.x-x)<3.1
+            let bank:Float=(a.y<20 ? 13:27)
+            if onDeck {
+                if goalDeck {return b}
+                return P(x,b.y<20 ? 13:27)
+            }
+            if goalDeck {
+                if abs(a.x-x)<2.5 {return b}
+                if abs(a.y-20)<6.6 {return P(a.x,bank)}
+                return P(x,bank)
+            }
+            if abs(a.y-20)<6.6 && (a.x-x)*(b.x-x)<0 {
+                return P(x+(a.x<x ? -4:4),b.y<20 ? 13:27)
+            }
         }
-        if !fromDeck && abs(a.x-x)>1.6 {
-            return P(x,a.y<20 ? 8:32)
+        return nil
+    }
+}
+
+extension Island {
+    static let tileSize:Float=4
+    static func swimBase(_ time:Float)->Float {-2.18+0.06*sin(time*4)}
+    static let swimLimit=2.5*tileSize
+    func onPier(_ p:P)->Bool {abs(p.x)<1.7 && p.y>111 && p.y<124.3}
+    func tileCenter(_ p:P)->P {P(round(p.x/4),round(p.y/4))*4}
+    func ocean(_ p:P)->Bool {
+        length_squared(p)>90*90 && !onPier(p) && !landTiles.contains(tileCenter(p)) && !inRiver(p)
+    }
+    // Measure from the edge of the actual rendered square, including its corners.
+    func tileDistance(_ p:P,_ center:P)->Float {
+        length(p-center-clamp(p-center,min:P(repeating:-2),max:P(repeating:2)))
+    }
+    func nearBeach(_ p:P)->Bool {
+        let center=tileCenter(p)
+        for x in -3...3 {
+            for y in -3...3 {
+                let tile=center+P(Float(x),Float(y))*4
+                if beaches.contains(tile) && tileDistance(p,tile)<=Self.swimLimit {return true}
+            }
         }
-        if toDeck && abs(b.x-x)<3.1 {return b}
-        return P(x,b.y<20 ? 10:30)
+        return false
+    }
+    func water(_ p:P)->Bool {
+        riverBarrier(p,pad:0) || ocean(p)
+    }
+    func canSwimStep(from:P,to:P)->Bool {
+        if abs(to.y-20)<6.45 && Self.bridgeX.contains(where:{abs(abs(to.x-$0)-3.26)<0.61}) {return false}
+        if inRiver(to) {
+            // The river mask extends past both mouths. Keep the offshore limit.
+            return length_squared(to)<90*90 || length(to)<=shore(to) || nearBeach(to)
+        }
+        if inRiver(from) {return !ocean(to) || nearBeach(to)}
+        let wet=ocean(to),wasWet=ocean(from)
+        if wet != wasWet {
+            let dry=wet ? from:to
+            if onPier(dry) || !beaches.contains(tileCenter(dry)) {return false}
+        }
+        return !wet || nearBeach(to)
+    }
+    func mooring(_ direction:P,radius:Float)->P {
+        var p=direction*(shore(direction)+5*Self.tileSize+radius)
+        while landTiles.contains(where:{tileDistance(p,$0)<5*Self.tileSize+radius}) {p+=direction}
+        return p
     }
 }

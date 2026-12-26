@@ -77,18 +77,19 @@ extension Game {
             let next=shot.pos+shot.velocity*step
             let y=shot.height+shot.rise*step-9*step*step
             shot.rise-=18*step
-            if world.solidObstacle(next,0.18,y) {
+            let below=shot.height<0
+            if below ? (!Sewer.fits(next,0.32) || y>Sewer.floor+3.5) : world.solidObstacle(next,0.18,y) {
                 detonate(shot.pos,shot.height);return
             }
-            let house=world.house(next)
-            let floor=house?.surface(next,below:shot.height) ?? 0
+            let house=below ? nil:world.house(next)
+            let floor=below ? Sewer.floor:(house?.surface(next,below:shot.height) ?? 0)
             if y<=floor+0.2 {
                 detonate(next,floor+0.2);return
             }
             if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
                 detonate(next,shot.height);return
             }
-            if foes.contains(where:{length($0.pos-next)<0.7 && y >= $0.height && y <= $0.height+2.4}) {
+            if foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.height+2.4}) {
                 detonate(next,y);return
             }
             shot.pos=next;shot.height=y
@@ -105,7 +106,8 @@ extension Game {
             // Measure to the zombie's body, excluding targets on other floors.
             let distance=hypot(length(foe.pos-p),max(0,max(-dy,dy-2.2)))
             guard abs(dy-1.1)<2.6,distance<Grenade.radius,
-                  world.clear(p,foe.pos,min(height,foe.height+1)) else{continue}
+                  foe.underground==(height<0),
+                  (height<0 ? Sewer.clear(p,foe.pos):world.clear(p,foe.pos,min(height,foe.height+1))) else{continue}
             foes[i].hp-=min(10,Int(ceil((Grenade.radius-distance)*3)))
             if foes[i].hp<=0 {
                 explosions.append(Explosion(foes.remove(at:i),at:time))

@@ -79,12 +79,12 @@ extension GameControls {
         } else if g.mode == .play {
             switch k {
             case " ":g.beginFire()
-            case "z":g.zip()
+            case "z":g.useTraversal()
             case "j":g.jump()
             case "g":g.equip(Weapon.grenadeIndex)
             case "tab":g.cycleWeapon(backwards ? -1:1)
             case "f":
-                guard g.bag.gun != Weapon.grenadeIndex else{return}
+                guard g.ladder==nil,g.bag.gun != Weapon.grenadeIndex else{return}
                 #if os(macOS)
                 g.scoped=true
                 #else

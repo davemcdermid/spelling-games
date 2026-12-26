@@ -31,6 +31,7 @@
 		A00000000000000000000036 /* Words.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000015 /* Words.swift */; };
 		A00000000000000000000038 /* iPad/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000016 /* iPad/Assets.xcassets */; };
 		B00000000000000000000038 /* ZombieMoan.wav in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000016 /* ZombieMoan.wav */; };
+		B00000000000000000000039 /* Woof.wav in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000040 /* Woof.wav */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -58,6 +59,7 @@
 		A00000000000000000000015 /* Words.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Words.swift; sourceTree = DERIVED_FILE_DIR; };
 		A00000000000000000000016 /* iPad/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = iPad/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000016 /* ZombieMoan.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ZombieMoan.wav; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000040 /* Woof.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = Woof.wav; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000017 /* Spellings.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Spellings.csv; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000018 /* SpanishY7.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = SpanishY7.csv; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000091 /* EnglishY4.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = EnglishY4.csv; sourceTree = SOURCE_ROOT; };
@@ -109,6 +111,7 @@
 				A00000000000000000000014 /* iPad/Panel.swift */,
 				A00000000000000000000016 /* iPad/Assets.xcassets */,
 				B00000000000000000000016 /* ZombieMoan.wav */,
+				B00000000000000000000040 /* Woof.wav */,
 				A00000000000000000000017 /* Spellings.csv */,
 				A00000000000000000000018 /* SpanishY7.csv */,
 				A00000000000000000000091 /* EnglishY4.csv */,
@@ -182,6 +185,7 @@
 			files = (
 				A00000000000000000000038 /* iPad/Assets.xcassets in Resources */,
 				B00000000000000000000038 /* ZombieMoan.wav in Resources */,
+				B00000000000000000000039 /* Woof.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -43,6 +43,23 @@ enum WordList:String,CaseIterable {
     }
 #endif
 }
+// One history per list for this run, independent of saved progress.
+struct WordSession {
+    private var recent=[String]()
+    var missed=Set<String>()
+
+    mutating func draw(from words:[Spelling],preferMissed:Bool=Bool.random())->Spelling {
+        // Short custom lists use the longest possible gap.
+        let gap=min(10,words.count-1)
+        let eligible=words.filter{!recent.contains($0.text)}
+        let review=preferMissed ? eligible.filter{missed.contains($0.text)}:[]
+        let chosen=review.randomElement() ?? eligible.randomElement()!
+        recent.append(chosen.text)
+        if recent.count>gap {recent.removeFirst()}
+        return chosen
+    }
+}
+
 extension Game {
     var spanish:Bool {progress.list == .spanish}
     var canChangeList:Bool {[.intro,.play,.pause,.dead,.shop].contains(mode)}
@@ -97,13 +114,32 @@ extension HUD:NSMenuItemValidation {
 
 func testWordLists(_ store:UserDefaults){
     let g=Game();g.testing=true
+    var short=WordSession()
+    let words=Array(builtInWords.prefix(5))
+    let cycle=(0..<5).map{_ in short.draw(from:words).text}
+    precondition(Set(cycle).count==5 && short.draw(from:words).text==cycle[0])
+    g.mode = .mystery;g.nextWord();g.answer="!";g.finishBox()
+    precondition(g.wordSessions[.english]?.missed.contains(g.word.text)==true)
+    g.start()
+    precondition(g.wordSessions.isEmpty)
     for list in WordList.allCases {
+        var session=WordSession()
+        let first=session.draw(from:list.words)
+        session.missed.insert(first.text)
+        var seen=[first.text]
+        for _ in 0..<min(10,list.words.count-1) {
+            let next=session.draw(from:list.words,preferMissed:true)
+            precondition(!seen.contains(next.text))
+            seen.append(next.text)
+        }
+        precondition(session.draw(from:list.words,preferMissed:true).text==first.text)
         let practice=Game()
         practice.testing=true
         practice.progress=ProgressLog(list:list)
         practice.mode = .spell;practice.nextWord()
         let previous=practice.word.text
         practice.answer="x";practice.check()
+        precondition(practice.word.text==previous && practice.wordSessions[list]?.missed.contains(previous)==true)
         practice.answer="abc"
         let before=practice.progress.csv
         precondition(practice.skipWord() && practice.word.text != previous)

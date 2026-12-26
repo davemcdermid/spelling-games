@@ -42,6 +42,7 @@ struct ProgressLog {
 }
 extension Game {
     func recordAnswer(){
+        if answer != word.text {wordSessions[progress.list,default:WordSession()].missed.insert(word.text)}
         playSound?(answer==word.text ? .success:.incorrect)
         progress.submit(word.text,correct:answer==word.text,hinted:hint,defaults:testing ? nil:.standard)
     }

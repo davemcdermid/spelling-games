@@ -258,7 +258,10 @@ class HUD:NSView,GameControls {
                 rect(x-166,135,332,39,navy)
                 label(guide.tip,x,144,17,mint)
             }
-            if g.nearbyLine != nil || g.ride != nil || g.parachute {
+            if g.nearbyCover != nil || g.ladder != nil {
+                rect(x-129,82,258,38,navy)
+                label(g.ladder == nil ? "Z   "+g.ladderAction:"Climbing ladder",x,90,17,gold)
+            } else if g.nearbyLine != nil || g.ride != nil || g.parachute {
                 rect(x-129,82,258,38,navy)
                 label(g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line",x,90,17,gold)
             }
@@ -306,7 +309,7 @@ class HUD:NSView,GameControls {
             label("WASD or arrows move    Mouse looks    I/K tilt    R centre    Q/E turn",x,y-6,15,mint)
             label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+23,16)
             label("T   Spell for coins       B   Shops       P   Progress",x,y+52,16,mint)
-            label("Gold ? on radar    X Open a mystery box for a weapon",x,y+81,15)
+            label("Gold ? on radar    X Open a box for a weapon or coins",x,y+81,15)
             if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
             if g.mode == .intro {
                 action("RETURN   Start survival")
@@ -318,7 +321,7 @@ class HUD:NSView,GameControls {
             }
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
-            label("Spell it in one try to unlock a new weapon.",x,y-105,19,mint)
+            label("Spell it in one try for a new weapon or 10 coins.",x,y-105,19,mint)
             label(g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and type the word",x,y-62,18)
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+88,15,gold)}
             rect(x-236,y-26,472,58,0x071627)
@@ -496,16 +499,24 @@ func test(){
     shop.pos=shop.world.crates[0];shop.openBox()
     precondition(shop.mode == .mystery && shop.nearbyBox==nil)
     shop.tick(10);precondition(shop.time==0)
-    shop.answer="x";shop.finishBox()
-    shop.answer=shop.word.text;shop.finishBox()
+    shop.answer="x";shop.finishBox(awardCoins:true)
+    shop.answer=shop.word.text;shop.finishBox(awardCoins:false)
     precondition(shop.mode == .result && shop.bag.guns==Bag().guns)
     shop.mode = .play;shop.openBox();precondition(shop.mode == .play)
     shop.pos=shop.world.crates[1];shop.openBox();shop.audioUnavailable()
     precondition(shop.nearbyBox==1)
+    precondition(shop.bag.coins==999)
+    shop.mode = .play;shop.pos=shop.world.crates[12];shop.openBox()
+    var expected=shop.bag
+    expected.coins+=10
+    shop.answer=shop.word.text;shop.finishBox(awardCoins:true)
+    precondition(shop.mode == .result && shop.bag==expected && shop.note.contains("10 coins"))
+    precondition(!shop.remainingBoxes.contains(12))
+    shop.bag.coins=999
     for i in 1...shop.lockedGuns.count {
         shop.mode = .play;shop.pos=shop.world.crates[i];shop.openBox()
         let previous=shop.bag.guns
-        shop.answer=shop.word.text;shop.finishBox()
+        shop.answer=shop.word.text;shop.finishBox(awardCoins:false)
         precondition(shop.mode == .result && shop.bag.guns==previous | (1<<shop.bag.gun))
         precondition(shop.bag.guns.nonzeroBitCount==i+2 && shop.bag.coins==999)
     }
@@ -791,9 +802,46 @@ func drawFrame(){
         precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.count==1)
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
+    if smoke && frames==88 {
+        game.pos=Sewer.covers[0];hud.handle("z")
+        precondition(game.ladder != nil)
+        game.climbLadder(0.9)
+    }
+    if smoke && frames==89 {
+        game.climbLadder(1)
+        precondition(game.ground==Sewer.floor && game.cameraDistance()>0)
+        var enemy=Zombie(game.pos+game.forward*5)
+        enemy.height=Sewer.floor
+        game.foes=[enemy]
+        game.shoot()
+        precondition(game.foes[0].hp<Zombie.maxHP)
+    }
+    if smoke && frames==90 {
+        game.foes=[];game.ground=Lighthouse.top;game.pos=Lighthouse.center+P(1,3.8)
+        game.yaw=0;game.jump()
+    }
+    if smoke && frames==98 {
+        game.ground=0;game.jumpHeight=0;game.verticalSpeed=0
+        game.pos=P(16,13.9);game.yaw = .pi
+        game.advancePlayer(P(0,0.2),0.02)
+    }
+    if smoke && frames==124 {
+        precondition(game.swimming && game.splash != nil)
+        game.advancePlayer(P(0,-0.35),0.02)
+    }
+    if smoke && frames==132 {precondition(game.climbingOut)}
+    if smoke && frames==144 {
+        game.time=224
+        game.pos=Lighthouse.center+P(0,32)
+        game.yaw=0;game.aimVertical(1)
+        game.foes=[Zombie(Lighthouse.center+P(3.95,0))]
+        game.foes[0].lighthouseWall=P(1,0)
+        game.foes[0].height=9
+    }
+    if smoke && frames>144 {game.time+=0.16}
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1
-    if smoke && frames==90 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames,"samples per pixel",scene.sampleCount);app.terminate(nil)}
+    if smoke && frames==188 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames,"samples per pixel",scene.sampleCount);app.terminate(nil)}
 }
 let driver=FrameDriver()
 scene.delegate=driver

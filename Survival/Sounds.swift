@@ -1,11 +1,12 @@
 import AVFoundation
 
 enum Cue:Int, CaseIterable {
-    case bark, leftStep, rightStep, success, burst, incorrect
+    case bark, splash, leftStep, rightStep, success, burst, incorrect
     case pistol, carbine, blaster, smg, shotgun, sniper, arc
     var duration:Double {
         switch self {
-        case .bark:return 0.52
+        case .bark:return 1
+        case .splash:return 0.72
         case .incorrect:return 0.33
         case .success:return 0.46
         case .burst:return 0.32
@@ -21,6 +22,12 @@ enum Cue:Int, CaseIterable {
     }
     // Generate the clips once. Short attack and release ramps prevent clicks.
     func makeBuffer(_ format:AVAudioFormat)->AVAudioPCMBuffer {
+        if self == .bark {
+            let url=Bundle.main.url(forResource:"Woof",withExtension:"wav") ?? URL(fileURLWithPath:"Woof.wav")
+            if let file=try? AVAudioFile(forReading:url),file.processingFormat==format,
+               let clip=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(file.length)),
+               (try? file.read(into:clip)) != nil {return clip}
+        }
         let count=Int(duration*format.sampleRate)
         let buffer=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(count))!
         buffer.frameLength=buffer.frameCapacity
@@ -36,13 +43,16 @@ enum Cue:Int, CaseIterable {
             softNoise += 0.18*(noise-softNoise)
             var sample=0.0
             switch self {
-            case .bark:
-                // Two short, rough voiced bursts with falling pitch.
-                for onset in [0.0,0.26] where t>=onset {
-                    let u=t-onset
-                    let phase=tau*((165+onset*80)*u+10*(1-exp(-22*u)))+0.24*softNoise
-                    let voice=sin(phase)+0.65*sin(phase*2)+0.42*sin(phase*3)
-                    sample+=min(1,u*120)*exp(-16*u)*(0.37*tanh(voice*2)+0.28*softNoise)
+            case .bark:break
+            case .splash:
+                let wash=0.48*softNoise+0.12*noise
+                sample=wash*min(1,t*40)*exp(-5*t)
+                sample+=0.24*sin(tau*(105*t-160*t*t))*exp(-22*t)
+                for j in 0..<8 {
+                    let u=t-0.069*Double(j)-0.04
+                    if u<0 {continue}
+                    let hz=Double(390+(j*317)%820)
+                    sample+=0.07*sin(tau*hz*u*(1+3*u))*exp(-64*u)
                 }
             case .leftStep,.rightStep:
                 let pitch:Double=self == .leftStep ? 142:122
@@ -160,7 +170,7 @@ final class GameSounds {
         case .pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc:
             index=nextFire;nextFire=3-nextFire
         case .bark:index=5
-        case .burst:index=4
+        case .burst,.splash:index=4
         case .success,.incorrect:index=3
         default:index=0
         }

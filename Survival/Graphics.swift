@@ -4,6 +4,7 @@ class Scene:MTKView {
     var pipeline:MTLRenderPipelineState!, depth:MTLDepthStencilState!, queue:MTLCommandQueue!
     var shadowPipeline:MTLRenderPipelineState!,sky:MTLRenderPipelineState!,shadowMap:MTLTexture!
     private var terrain:Scenery!,rounded:Scenery!
+    private let tunnels:Scenery
     private let indices:MTLBuffer
     private var actorBuffers=[MTLBuffer?](repeating:nil,count:3)
     private var frameSlot=0
@@ -13,6 +14,7 @@ class Scene:MTKView {
     required init(coder:NSCoder){fatalError()}
     init(_ game:Game,_ gpu:MTLDevice){
         g=game
+        tunnels=Scenery(Sewer.scenery,gpu)
         indices=Scenery.roundedIndices(gpu)
         super.init(frame:CGRect(x:0,y:0,width:1100,height:700),device:gpu)
         // MTKView resolves multisampled colour to the drawable. Keep the
@@ -82,26 +84,33 @@ class Scene:MTKView {
             distance*=1-scopeMix
         }
         let eye=g.pos+g.cameraDirection*distance
-        let normalTilt:Float=0.09+0.19*min(1,distance/2)
+        let close=g.underground ? smoothProgress(1-distance/3.25):0
+        let normalTilt:Float=g.underground ? 0.23+0.21*close:0.09+0.19*min(1,distance/2)
         let tilt=sin(asin(normalTilt)-g.cameraPitch)*(1-scopeMix)-sin(pitch)*scopeMix
-        let zoom:Float=1.7+(scopeZoom-1.7)*scopeMix
-        let height=g.feet+1.75+distance*0.35-0.55*scopeMix
+        let zoom:Float=(g.underground ? 1.42-0.42*close:1.7)*(1-scopeMix)+scopeZoom*scopeMix
+        let swimming=g.swimming,immersion=g.immersion
+        let offset=g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+distance*0.35
+        let height=g.feet+offset*(1-scopeMix)+1.2*(1-immersion)*scopeMix
         var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
-        camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,0))
+        camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,g.underground ? 1:0))
         let daylight=Daylight(g.time)
         camera.append(contentsOf:[daylight.sun,daylight.shadow,daylight.moon])
         let angle:Float=aiming ? pitch:g.cameraPitch-0.17
         camera.append(V(g.pos.x,g.feet+2.13,g.pos.y,0))
         camera.append(V(f.x*cos(angle),sin(angle),f.y*cos(angle),0))
+        camera.append(Lighthouse.lamp)
+        camera.append(Lighthouse.beam(g.time,night:daylight.moon.w))
         let cameraBytes=camera.count*MemoryLayout<V>.stride
         boxes.removeAll(keepingCapacity:true)
-        for car in g.world.traffic {car.draw(into:&boxes)}
-        for item in g.world.furniture where abs(item.base-g.feet)<6 && length_squared(item.position-g.pos)<32*32 {
-            item.draw(into:&boxes)
+        if !g.underground {
+            for car in g.world.traffic {car.draw(into:&boxes)}
+            for item in g.world.furniture where abs(item.base-g.feet)<6 && length_squared(item.position-g.pos)<32*32 {
+                item.draw(into:&boxes,time:g.time)
+            }
+            g.drawWildlife(into:&boxes)
+            g.drawCrates(&boxes)
         }
-        g.drawWildlife(into:&boxes)
-        g.drawCrates(&boxes)
-        g.grenade?.draw(into:&boxes)
+        if let grenade=g.grenade,(grenade.height<0)==g.underground {grenade.draw(into:&boxes)}
         func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false){
             let skin=enemy ? 0x8ed637:0xffbb80
             let shirt=guide?.color ?? (enemy ? 0x854acb:Skin.catalog[g.bag.suit].color)
@@ -110,6 +119,8 @@ class Scene:MTKView {
             let phase:Float=guide != nil ? 0:(enemy ? g.time*6+p.x*0.34:stride*Float.pi)
             let swing:Float=sin(phase)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
             let player = !enemy && guide==nil && g.ride==nil
+            let exiting=player && g.climbingOut
+            let pull:Float=exiting ? (g.waterMotion?.progress ?? 0):0
             let air:Float=player ? smoothProgress(g.jumpHeight/0.55):0
             let landing:Float=player ? sin(Float.pi*g.landingTime/0.18):0
             let reach:Float=climbing ? sin(elevation*4.2):0
@@ -125,7 +136,14 @@ class Scene:MTKView {
             }
             for side:Float in [-1,1] {
                 let step=side*swing, x=side*0.205
-                if climbing || air>0 || landing>0 {
+                if exiting {
+                    let lift=sin(Float.pi*smoothProgress((pull-(side>0 ? 0.06:0.27))/0.72))
+                    let knee=P(0.45+0.4*lift,-0.48*lift)
+                    let foot=P(0.15+0.48*lift,-0.2*lift)
+                    limb(x,P(0.8,0),knee,0.34,0x294878)
+                    limb(x,knee,foot,0.3,0x294878)
+                    part(x,foot.x,foot.y-0.06,0.4,0.23,0.52,dark,0.07)
+                } else if climbing || air>0 || landing>0 {
                     let high:Float=(1-side*reach)*0.5
                     let lead:Float=side*(0.13+0.08*tanh(g.verticalSpeed/4))
                     let tuck:Float=climbing ? 0.12+high*0.36:air*(0.34+lead)+landing*0.14
@@ -141,7 +159,20 @@ class Scene:MTKView {
                     part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)
                 }
                 let arm=side*0.55
-                if climbing {
+                if exiting {
+                    let release=smoothProgress((pull-0.56)/0.4)
+                    let hand=P(max(0.65,0.12-bob)+0.34*release,-0.69+0.44*release)
+                    let elbow=P(0.76+hand.x*0.43,-0.24+0.22*sin(pull*Float.pi))
+                    limb(arm,P(1.4,0),elbow,0.29,shirt)
+                    limb(arm,elbow,hand,0.24,skin)
+                    part(arm,hand.x,hand.y,0.29,0.24,0.27,skin,0.08)
+                } else if !g.underground && ((player && swimming) || (enemy && elevation<0)) {
+                    let stroke=g.time*4+side*Float.pi/2
+                    let elbow=P(1.36+0.22*sin(stroke),0.3*cos(stroke))
+                    let hand=P(1.28+0.34*sin(stroke),0.71*cos(stroke))
+                    limb(arm,P(1.39,0),elbow,0.29,shirt)
+                    limb(arm,elbow,hand,0.24,skin)
+                } else if climbing {
                     let grip:Float=(1+side*reach)*0.5
                     let elbow=P(1.16+0.6*grip,-0.24)
                     let hand=P(1.55+0.68*grip,-0.48)
@@ -248,11 +279,14 @@ class Scene:MTKView {
                     part(0,1.32,0.583,0.19,0.16,0.04,0xfff3cf)
                     part(0,1.32,0.61,0.09,0.09,0.025,shirt)
                 }
-                g.drawWeapon(at:p,elevation:bob,into:&boxes)
+                if !swimming && !exiting && g.ladder==nil {g.drawWeapon(at:p,elevation:bob,into:&boxes)}
             }
         }
-        if distance>1.7 {
-            person(g.pos,g.yaw,false,false,0,g.feet)
+        if distance>1.7 || (g.underground && !aiming) {
+            let bank=g.waterMotion?.exitDirection
+            let facing=bank.map{atan2($0.x,-$0.y)} ?? g.yaw
+            let position=g.pos-(bank ?? .zero)*(0.57*immersion)
+            person(position,facing,false,false,0,g.feet+immersion*Island.swimBase(g.time),climbing:g.ladder != nil)
             g.drawGear(into:&boxes)
         }
         let shot=g.shotTarget()
@@ -263,18 +297,23 @@ class Scene:MTKView {
         let sightPoint=shot?.point ?? (g.pos+f*sightRange)
         let sightHeight=shot?.height ?? (g.scopeEye+sightRange*tan(g.cameraPitch))
         aimPoint=aiming ? .zero:projectAim(sightPoint,camera:camera,height:sightHeight)
-        for guide in g.world.guides where length(guide.pos-g.pos)<36 {
-            let d=g.pos-guide.pos
-            person(guide.pos,atan2(d.x,-d.y),false,false,guide:guide)
+        if !g.underground {
+            for guide in g.world.guides where length(guide.pos-g.pos)<36 {
+                let d=g.pos-guide.pos
+                person(guide.pos,atan2(d.x,-d.y),false,false,guide:guide)
+            }
         }
-        for (i,zombie) in g.foes.enumerated(){
-            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.height,climbing:zombie.climb != nil)
+        for (i,zombie) in g.foes.enumerated() where zombie.underground==g.underground {
+            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil)
         }
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count
-        g.animatePlaza(into:&boxes)
-        g.drawSeason(into:&boxes)
-        for burst in g.explosions {burst.draw(at:g.time,into:&boxes)}
+        if !g.underground {
+            g.splash?.draw(into:&boxes)
+            g.animatePlaza(into:&boxes)
+            g.drawSeason(into:&boxes)
+        }
+        for burst in g.explosions where (burst.floor<0)==g.underground {burst.draw(at:g.time,into:&boxes)}
         // Reuse a buffer only after the corresponding GPU work has finished.
         slots.wait()
         var submitted=false
@@ -290,8 +329,12 @@ class Scene:MTKView {
         func geometry(_ enc:MTLRenderCommandEncoder,shadow:Bool){
             enc.setDepthStencilState(depth)
             enc.setVertexBytes(&camera,length:cameraBytes,index:0)
-            terrain.draw(enc,camera,shadow:shadow,indices:nil)
-            rounded.draw(enc,camera,shadow:shadow,indices:indices)
+            if g.underground {
+                tunnels.draw(enc,camera,shadow:shadow,indices:nil)
+            } else {
+                terrain.draw(enc,camera,shadow:shadow,indices:nil)
+                rounded.draw(enc,camera,shadow:shadow,indices:indices)
+            }
             if bytes>0,let people=actors {
                 enc.setVertexBuffer(people,offset:0,index:1)
                 if roundedCount>0 {

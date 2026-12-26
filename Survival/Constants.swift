@@ -31,6 +31,7 @@ enum Tuning {
         static let initialInterval:Float=16, minimumInterval:Float=2
         static let intervalHalfLife:Float=90, limitGrowthTime:Float=7
         static let initialSpeed:Float=1, maxSpeed:Float=4, secondsPerSpeedIncrease:Float=80
+        static let separation:Float=1.2, bodyHeight:Float=2.24
         static let hp=10, damage=3
         static let attackRange:Float=1.35, damageCooldown:Float=2, recoilTime:Float=0.25
     }

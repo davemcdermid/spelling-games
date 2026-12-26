@@ -3,28 +3,7 @@ import simd
 extension Island {
     mutating func landmarks(){
         let red=0xe53e45,cream=0xfff2d2,navy=0x223c59,wood=0xa45b30
-        // The beacon marks the north end of the main road.
-        let beacon=P(0,-106)
-        walls.append((beacon,2.5))
-        for i in 0..<6 {
-            let width:Float=5-Float(i)*0.38
-            blocks.append(Box(beacon,1.2+Float(i)*2.4,width,2.42,width,i%2==0 ? cream:red,radius:0.36))
-        }
-        blocks.append(Box(beacon+P(0,2.5),1.22,1.45,2.44,0.16,navy))
-        for y:Float in [4,8.7,13.3] {
-            blocks.append(Box(beacon+P(0,2.59-y*0.08),y,0.86,1.13,0.21,navy,radius:0.1))
-        }
-        blocks.append(Box(beacon,14.45,5,0.48,5,navy))
-        blocks.append(Box(beacon,15.87,2.85,2.58,2.85,0xffdb54,radius:0.52,material:4))
-        for x:Float in [-1.45,1.45] {
-            for z:Float in [-1.45,1.45] {
-                blocks.append(Box(beacon+P(x,z),15.87,0.22,2.55,0.22,navy))
-            }
-        }
-        for i in 0..<4 {
-            let w=4.5-Float(i)
-            blocks.append(Box(beacon,17.25+Float(i)*0.45,w,0.48,w,red))
-        }
+        lighthouse()
         // City plaza, fountains and benches.
         for side:Float in [-1,1] {
             let plaza=P(side*10,0)
@@ -84,8 +63,8 @@ extension Island {
                     }
                 }
             }
-            // Fishing boats moored alongside the wooden pier.
-            let boat=P(4.5*side,122)
+            // Fishing boats beyond the pier.
+            let boat=mooring(normalize(P(6*side,140)),radius:3.3)
             blocks.append(Box(boat,-0.62,2.8,1.3,5.9,side>0 ? red:0x2279d7,radius:0.61))
             blocks.append(Box(boat,0.04,2.72,0.22,5.54,cream))
             blocks.append(Box(boat,0.77,2.1,1.36,2,0x236386,material:3))
@@ -130,7 +109,7 @@ extension Island {
         // Small sailing boats in the bays, with stepped triangular sails and pennants.
         for (index,angle) in [Float(0.65),1.31,2.24,3.82,4.76,5.52].enumerated(){
             let dir=P(sin(angle),cos(angle))
-            let hull=dir*(shore(dir)+11)
+            let hull=mooring(dir,radius:3.7)
             let paint=flags[index%flags.count]
             blocks.append(Box(hull,-0.58,6.8,1.55,2.55,paint,angle,radius:0.72))
             blocks.append(Box(hull,0.18,6.4,0.25,2.36,0xffedd2,angle))
@@ -212,7 +191,7 @@ extension Game {
 extension Island {
     mutating func offshoreShip(_ angle:Float,cargo:Bool){
         let radial=P(sin(angle),cos(angle))
-        let center=radial*(shore(radial)+25)
+        let center=mooring(radial,radius:11.5)
         let heading:Float=cargo ? -angle:Float.pi-angle
         let axis=P(cos(heading),sin(heading))
         let beam=P(-axis.y,axis.x)
@@ -405,15 +384,27 @@ struct CityCar {
         let (center,axis)=pose(distance)
         return Self.overlaps(player,at:center,along:axis)
     }
-    mutating func advance(_ dt:Float,player:P,feet:Float){
-        let next=(distance+dt*Tuning.carSpeed).truncatingRemainder(dividingBy:4*Self.quarter)
-        let (p,axis)=pose(next)
-        let relative=player-p
-        if feet<=Self.roofHeight {
-            if Self.overlaps(player,at:p,along:axis) {return}
-            if abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)) {return}
+    mutating func advance(_ dt:Float,player:P,feet:Float,npcs:[P]=[],red:Bool=false){
+        let travel=dt*Tuning.carSpeed,start=distance
+        let steps=max(1,Int(ceil(travel/0.2)))
+        for i in 1...steps {
+            let next=(start+travel*Float(i)/Float(steps)).truncatingRemainder(dividingBy:4*Self.quarter)
+            let (p,axis)=pose(next)
+            // Stop before the plaza poles on both north-south approaches.
+            // Cars already beyond the line should finish their turn.
+            if red && abs(p.x)<3 && abs(axis.y)>0.99 {
+                let line:Float = -48-axis.y*(3.6+2.1+0.4)
+                if (pose(distance).0.y-line)*axis.y<=0 && (p.y-line)*axis.y>0 {return}
+            }
+            func blocked(_ point:P)->Bool {
+                let relative=point-p
+                return Self.overlaps(point,at:p,along:axis) ||
+                    (abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)))
+            }
+            if feet<=Self.roofHeight && blocked(player) {return}
+            if npcs.contains(where:blocked) {return}
+            distance=next
         }
-        distance=next
     }
     func draw(into blocks:inout [Box]){
         let (p,axis)=pose(distance)
@@ -529,6 +520,8 @@ extension Game {
 struct Companion {
     enum State {case roaming,following,waiting}
     var state=State.roaming
+    var pausedTime:Float=0
+    static func footprint(_ p:P,_ axis:P)->[P] {[p-axis*0.5,p,p+axis*0.65]}
     var following:Bool {state == .following}
     var moving=true
     mutating func waitOutside(){
@@ -543,16 +536,21 @@ struct Companion {
         if state != .roaming {return (position,heading)}
         let route=CityCar(center:P(-20,-28),paint:0,distance:0,keepLeft:false)
         let scale:Float=20/18.5
-        let (point,axis)=route.pose(time*Tuning.Dog.roamSpeed/scale+CityCar.quarter+23)
+        let (point,axis)=route.pose((time-pausedTime)*Tuning.Dog.roamSpeed/scale+CityCar.quarter+23)
         return (route.center+(point-route.center)*scale,axis)
     }
 }
 
 extension Game {
     func updateDog(_ dt:Float){
+        if dog.state == .roaming {
+            let (p,f)=dog.pose(time)
+            dog.moving = !world.carBlocksDog(p,f)
+            if !dog.moving {dog.pausedTime+=dt}
+        }
         let (location,axis)=dog.pose(time)
         let gap=length(pos-location)
-        guard world.house(pos)==nil && ride==nil && !parachute && ground<0.1 && gap<=Tuning.Dog.separation else {
+        guard !swimming && world.house(pos)==nil && ride==nil && !parachute && ground<0.1 && gap<=Tuning.Dog.separation else {
             if dog.following {dog.waitOutside()}
             return
         }
@@ -569,6 +567,7 @@ extension Game {
         dog.moving=travel>0
         if !dog.moving && world.clear(location,pos,ground) {dog.trail.removeAll(keepingCapacity:true)}
         if dog.trail.count>256 {dog.trail.removeFirst(dog.trail.count-256)}
+        let originalTrail=dog.trail
         while travel>0,let target=dog.trail.first {
             let delta=target-here,dist=length(delta)
             let flat=P(delta.x,delta.z)
@@ -585,6 +584,12 @@ extension Game {
             let steps=max(1,Int(ceil(length(next-location)/0.2)))
             for i in 1...steps {
                 let point=location+(next-location)*(Float(i)/Float(steps))
+                if min(dog.height,here.y)<CityCar.roofHeight && world.carBlocksDog(point,dog.heading) {
+                    dog.trail=originalTrail
+                    dog.heading=axis
+                    dog.moving=false
+                    return
+                }
                 if world.house(point,margin:0.6) != nil {
                     dog.waitOutside()
                     return
@@ -599,5 +604,202 @@ extension Game {
             playSound?(.bark)
             dog.nextBark=time+Tuning.Dog.barkInterval
         }
+    }
+}
+
+extension Island {
+    func carBlocksDog(_ p:P,_ axis:P)->Bool {
+        Companion.footprint(p,axis).contains { point in traffic.contains{$0.overlaps(point)} }
+    }
+}
+
+enum Lighthouse {
+    static let center=P(0,-106)
+    static let top:Float=14.4
+    static let turn:Float=top/3
+    static let lamp=V(center.x,top+3.4,center.y,110)
+    static func beam(_ time:Float,night:Float)->V {
+        let angle=time.truncatingRemainder(dividingBy:8)*Float.pi/4
+        return V(normalize(SIMD3<Float>(sin(angle),-0.16,cos(angle))),0.055+night*0.945)
+    }
+    static func windowFits(_ normal:P,_ y:Float)->Bool {
+        // The nearest turn must clear the sill, lintel and the rise across
+        // the full width of the opening, including the thickness of a tread.
+        let crossing=turn*atan2(normal.x,normal.y)/(2*Float.pi)
+        return abs((y-crossing).remainder(dividingBy:turn))>1.04
+    }
+    static let steps=32
+    static let railHeight:Float=1.15
+    static let deckLimit:Float=3.95
+    static func extent(_ p:P)->Float {max(abs(p.x),abs(p.y))}
+    static func near(_ p:P)->Bool {extent(p-center)<4.6}
+
+    // The same point lies on three turns. Select the surface nearest the
+    // previous foot height, including the seam at the south-facing landing.
+    static func surface(_ point:P,from height:Float,lift:Float=0)->Float? {
+        let p=point-center,r=length(p),edge=extent(p)
+        if height==top {
+            guard edge>1.32 && (edge<=deckLimit || lift>railHeight) else{return nil}
+            if p.x>=0 || edge>=3.15 {return top}
+        }
+        if height==0 && edge>=2.8 {
+            if edge>=3.85 || (p.y>0 && abs(p.x)<0.85) {return 0}
+            return nil
+        }
+        guard r>=1.38 && r<=2.8 else{return nil}
+        let fraction=atan2(p.x,p.y)/(2*Float.pi)
+        let level=fraction+round(height/turn-fraction)
+        let y=max(0,min(top,level*turn))
+        guard abs(y-height)<0.3 else{return nil}
+        return y
+    }
+}
+
+extension Island {
+    mutating func lighthouse(){
+        let c=Lighthouse.center,top=Lighthouse.top
+        let red=0xe53e45,cream=0xfff2d2,navy=0x223c59,gold=0xffc153
+        func part(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ paint:Int,_ angle:Float=0,_ glow:Float=0){
+            blocks.append(Box(c+p,y,w,h,d,paint,angle,material:glow))
+        }
+        // End the masonry inside the deck, never flush with its walking surface.
+        func wall(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ paint:Int,_ angle:Float=0){
+            let trim=max(0,y+h/2-(top-0.08))
+            part(p,y-trim/2,w,h-trim,d,paint,angle)
+        }
+        // Striped shell with narrow windows on the three outer faces.
+        for i in 0..<6 {
+            let y=1.2+Float(i)*2.4,paint=i%2==0 ? cream:red
+            for n in [P(1,0),P(-1,0),P(0,-1),P(0,1)] {
+                let face=n*3.25,side=P(n.y,-n.x),angle=atan2(side.y,side.x)
+                if n.y==1 {
+                    if i==0 {
+                        for s:Float in [-1,1] {wall(face+side*s*2.35,y,2.1,2.4,0.3,paint)}
+                    } else {wall(face,y,6.8,2.4,0.3,paint)}
+                    continue
+                }
+                guard Lighthouse.windowFits(n,y) else {
+                    wall(face,y,6.8,2.4,0.3,paint,angle)
+                    continue
+                }
+                for s:Float in [-1,1] {
+                    wall(face+side*s*1.95,y,2.9,2.4,0.3,paint,angle)
+                    wall(face,y+s*0.92,1,0.56,0.3,paint,angle)
+                }
+                wall(face,y-0.64,1.16,0.1,0.44,navy,angle)
+            }
+        }
+        for s:Float in [-1,1] {part(P(s*1.34,3.43),1.23,0.12,2.46,0.18,navy)}
+        part(P(0,3.43),2.49,2.8,0.18,0.18,navy)
+        part(P(0,3.5),2.82,0.58,0.24,0.2,gold,0,4)
+        part(.zero,top/2,1.65,top,1.65,navy)
+        let count=Lighthouse.steps*3,rise=top/Float(count)
+        for i in 0..<count {
+            let angle=(Float(i)+0.5)*2*Float.pi/Float(Lighthouse.steps)
+            let radial=P(sin(angle),cos(angle)),y=min(Float(i+1)*rise,top-0.035)
+            part(radial*1.9,y-0.09,2.3,0.18,0.61,i%2==0 ? 0xb96c37:0xd68945,Float.pi/2-angle)
+            part(radial*2.12,y+0.01,1.73,0.022,0.055,gold,Float.pi/2-angle)
+            if i%4==0 {part(radial*1.17,y+0.45,0.1,0.9,0.1,navy)}
+            part(radial*1.17,y+0.9,0.29,0.1,0.12,gold,-angle)
+        }
+        // Leave the last half-turn open, with headroom beneath the right deck.
+        part(P(2.25,0),top-0.13,4.5,0.26,9,navy)
+        part(P(-3.825,0),top-0.13,1.35,0.26,9,navy)
+        for s:Float in [-1,1] {
+            part(P(-1.575,s*3.825),top-0.13,3.15,0.26,1.35,navy)
+            for n in [P(s,0),P(0,s)] {
+                let side=P(n.y,-n.x),angle=atan2(side.y,side.x)
+                for i in -4...4 where n.x==0 || abs(i)<4 {part(n*4.4+side*Float(i)*1.1,top+0.55,0.1,1.1,0.1,cream)}
+                for y:Float in [0.48,1.1] {part(n*4.4,top+y,8.9,0.1,0.11,red,angle)}
+            }
+        }
+        part(.zero,top+0.44,1.85,0.88,1.85,navy)
+        // Leave full jumping clearance under the lantern roof.
+        part(.zero,top+1.69,1.8,1.62,1.8,navy)
+        part(.zero,Lighthouse.lamp.y,1.72,1.8,1.72,0xffdb54,0,8)
+        for x:Float in [-0.9,0.9] {
+            for z:Float in [-0.9,0.9] {part(P(x,z),top+3.4,0.12,1.8,0.12,navy)}
+        }
+        for i in 0..<4 {
+            let w=3.3-Float(i)*0.78
+            part(.zero,top+4.42+Float(i)*0.32,w,0.34,w,red)
+        }
+    }
+}
+
+extension Lighthouse {
+    static func scaleWall(_ zombie:inout Zombie,_ travel:Float) {
+        guard let normal=zombie.lighthouseWall else{return}
+        let edge=dot(zombie.pos-center,normal)
+        let clearance=top+railHeight+0.1
+        // Reach out under the overhang before hauling over the guard rail.
+        if edge<=3.65 && zombie.height>=top {
+            zombie.height=max(top,zombie.height-travel)
+            if zombie.height==top {zombie.lighthouseWall=nil}
+        } else if zombie.height>=clearance {
+            zombie.pos-=normal*min(travel,edge-3.55)
+        } else if zombie.height>=top-2.9 && edge<4.98 {
+            zombie.pos+=normal*min(travel,5-edge)
+        } else {
+            zombie.height=min(clearance,zombie.height+travel)
+        }
+    }
+
+    static func clear(_ a:P,_ b:P,_ height:Float)->Bool {
+        let count=max(1,Int(ceil(length(b-a)/0.15)))
+        for i in 0...count {
+            let p=a+(b-a)*(Float(i)/Float(count))-center
+            let edge=extent(p)
+            if edge<0.95 {return false}
+            if height<top && edge>=3.1 && edge<=3.4 && !(height<1 && p.y>0 && abs(p.x)<1.3) {return false}
+        }
+        return true
+    }
+
+    static func deckRoute(_ from:P,_ to:P)->P {
+        func open(_ a:P,_ b:P)->Bool {
+            let steps=max(1,Int(ceil(length(b-a)/0.15)))
+            for i in 1...steps {
+                let p=a+(b-a)*(Float(i)/Float(steps))
+                if extent(p)<=1.32 || (p.x<0 && extent(p)<3.15) {return false}
+            }
+            return true
+        }
+        if open(from,to) {return to}
+        let nodes=[from,to,P(-3.55,-3.55),P(-3.55,3.55),P(1.8,-3.55),P(1.8,3.55),P(1.8,-1.8),P(1.8,1.8)]
+        return visibleWaypoint(nodes,clear:open)
+    }
+
+    static func chase(_ zombie:Zombie,to goal:P,height:Float)->P? {
+        let p=zombie.pos-center,q=goal-center
+        let inside=extent(p)<3.85 || (near(zombie.pos) && zombie.height>0)
+        let targetInside=extent(q)<3.85 || (near(goal) && height>0)
+        guard inside || targetInside else{return nil}
+        let entry=P(0,2)
+        if !inside {
+            // Round the two back corners, then line up with the road-facing door.
+            let side:Float=p.x<0 ? -4.3:4.3
+            if p.y < -3.85 && abs(p.x)<4 {return center+P(side,-4.3)}
+            if p.y<3.95 && abs(p.x)>0.8 {return center+P(side,4.3)}
+            if abs(p.x)>0.6 {return center+P(0,4.3)}
+            return center+entry
+        }
+        let destination:Float=targetInside ? height:0
+        if zombie.height==top {
+            if destination==top {return center+deckRoute(p,q)}
+            if length(p-entry)>0.14 {return center+deckRoute(p,entry)}
+        }
+        if zombie.height==0 {
+            if !targetInside {
+                return center+(abs(p.x)>0.6 || p.y<1.8 ? entry:P(0,4.4))
+            }
+            if destination==0 {return goal}
+            if length(p-entry)>0.3 {return center+entry}
+        }
+        // Unwrap the spiral using height so coincident turns never shortcut.
+        if targetInside && destination<top && destination>0 && abs(destination-zombie.height)<0.24 {return goal}
+        let sign:Float=destination>zombie.height ? 1:-1
+        let angle=max(0,zombie.height*2*Float.pi/turn+sign*0.32)
+        return center+P(sin(angle),cos(angle))*2
     }
 }

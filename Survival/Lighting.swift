@@ -44,7 +44,23 @@ float3 horizon(float3 ray,constant float4 *cam){
     float3 dusk=mix(float3(0.78,0.36,0.59),float3(1,0.73,0.32),toward*toward);
     return mix(base,dusk,cam[5].z);
 }
+// Approximate light scattered through sea mist at the closest point between
+// the viewing ray and the finite beam. Stop at the first visible surface.
+float3 beaconMist(float3 ray,float depth,constant float4 *cam){
+    float3 axis=cam[10].xyz,delta=cam[9].xyz-cam[0].xyz;
+    float c=dot(ray,axis),along=dot(delta,ray);
+    float t=clamp((along-c*dot(delta,axis))/max(0.0001,1-c*c),0.0,depth);
+    float3 p=ray*t-delta;
+    float d=dot(p,axis);
+    float width=0.72+max(0.0,d)*0.085;
+    float radius=length(p-axis*d)/width;
+    float shaft=(1-smoothstep(0.12,1.0,radius))*smoothstep(0.5,2.5,d);
+    shaft*=(1-smoothstep(12.0,cam[9].w,d))*smoothstep(0.0,2.0,t);
+    float halo=length(ray*clamp(along,0.0,depth)-delta);
+    return float3(1,0.89,0.58)*cam[10].w*(0.52*shaft+0.72*exp(-halo*0.72));
+}
 fragment float4 skyColor(Sky in [[stage_in]],constant float4 *cam [[buffer(0)]]){
+    if(cam[3].w>0.5)return float4(0.025,0.09,0.11,1);
     float tilt=cam[1].w, level=sqrt(1-tilt*tilt);
     float2 screen=in.uv*float2(cam[0].w,1)/cam[2].w;
     float3 ray=normalize(cam[1].xyz*screen.x+cam[2].xyz*(level+tilt*screen.y)+float3(0,screen.y*level-tilt,0));
@@ -70,7 +86,7 @@ fragment float4 skyColor(Sky in [[stage_in]],constant float4 *cam [[buffer(0)]])
         sky+=float3(0.44,0.66,1)*exp(-moonDist*10)*cam[6].w;
         sky=mix(sky,float3(0.91,0.97,1),cam[6].w*(1-smoothstep(0.04,0.043,moonDist)));
     }
-    return float4(sky,1);
+    return float4(sky+beaconMist(ray,320.0,cam),1);
 }
 float2 rotateXZ(float2 p,float a){
     return float2(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);
@@ -186,6 +202,12 @@ fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],c
         strength*=smoothstep(0.3,1.0,range)*(1-smoothstep(5.0,24.0,range));
         color+=lamps*strength*(0.48+0.52*saturate(dot(n,-beam)))*(col+0.16)*float3(1.15,1.03,0.73);
     }
+    if(cam[3].w>0.5) {
+        float light=0.54+0.32*max(0.0,dot(n,v))+0.12*cos(o.world.x*1.57)*cos(o.world.z*1.57);
+        color=col*light;
+        if(o.material==4)color=col*1.4;
+        return float4(mix(color,float3(0.025,0.09,0.11),smoothstep(4.0,38.0,o.dist)),1);
+    }
     if(o.material==4)color=col;
     if(o.material==7)color=mix(color,float3(1,0.97,0.76),lamps);
     float3 haze=horizon(-v,cam);
@@ -201,6 +223,17 @@ fragment float4 paint(Out o [[stage_in]],depth2d<float> shadows [[texture(0)]],c
         color+=glitter*(float3(1,0.65,0.27)*exp(-sunPath*9)*day*2+float3(0.53,0.8,1)*exp(-moonPath*8)*lamps);
         fog*=0.48;
     }
-    return float4(mix(color,haze,fog),1);
+    float3 fromLamp=o.world-cam[9].xyz;
+    float reach=length(fromLamp);
+    float3 direction=fromLamp/max(0.001,reach);
+    float cone=smoothstep(0.991,0.999,dot(direction,cam[10].xyz));
+    float intensity=cam[10].w*cone*(1-smoothstep(45.0,cam[9].w,reach));
+    color+=float3(1,0.91,0.64)*intensity*(0.38+0.8*saturate(dot(n,-direction)));
+    if(o.material==8){
+        float flash=pow(saturate(dot(v,cam[10].xyz)),26.0);
+        color=mix(col,float3(1,0.99,0.81),lamps)+flash*cam[10].w;
+        fog*=1-0.9*lamps;
+    }
+    return float4(mix(color,haze,fog)+beaconMist(-v,length(o.view),cam),1);
 }
 """

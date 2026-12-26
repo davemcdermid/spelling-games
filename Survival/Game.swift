@@ -32,6 +32,7 @@ struct Island {
     var relics=[(P,ForestRelic)]()
     let seed:UInt64
     let phase:P
+    var landTiles=Set<P>(),beaches=Set<P>()
     var streets=Set<P>()
     var villages=[P]()
     var guides=[Guide]()
@@ -55,14 +56,18 @@ struct Island {
     func blocked(_ p:P,_ pad:Float,_ height:Float=0)->Bool {
         riverBarrier(p,pad:pad) || solidObstacle(p,pad,height)
     }
-    func solidObstacle(_ p:P,_ pad:Float,_ height:Float)->Bool {
-        if length_squared(p)>96*96 && length(p)>shore(p) && !(abs(p.x)<1.7 && p.y>111 && p.y<124.3) {return true}
+    func solidObstacle(_ p:P,_ pad:Float,_ height:Float,allowOcean:Bool=false)->Bool {
+        if Lighthouse.extent(p-Lighthouse.center)<3.4+pad && height<Lighthouse.top {return true}
+        if !allowOcean && length_squared(p)>96*96 && length(p)>shore(p) && !onPier(p) {return true}
         if let b=house(p,margin:pad),b.solid(p,pad,height) {return true}
         return walls.contains { abs(p.x-$0.0.x)<$0.1+pad && abs(p.y-$0.0.y)<$0.1+pad }
     }
     func clear(_ a:P,_ b:P,_ height:Float=0)->Bool {
+        if Lighthouse.near(a) && Lighthouse.near(b) {
+            return Lighthouse.clear(a,b,height)
+        }
         let steps=Int(length(b-a)*3)+1
-        for i in 1..<steps where solidObstacle(a+(b-a)*Float(i)/Float(steps),0.1,height){return false}
+        for i in 1..<steps where solidObstacle(a+(b-a)*Float(i)/Float(steps),0.1,height,allowOcean:true){return false}
         return true
     }
 }
@@ -70,11 +75,17 @@ enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
 struct Zombie {
     static let maxHP=Tuning.Enemies.hp
     var pos:P
+    var ladder:LadderTrip?
+    var underground:Bool {ladder != nil || height<0}
+    var lighthouseWall:P?
     var climb:(building:Building,normal:P)?
     var hp=Zombie.maxHP
-    var height:Float=0, recoil:Float=0
+    var height:Float=0, recoil:Float=0,detourUntil:Float=0
+    func bodyBase(in world:Island,time:Float)->Float {
+        height==0 && world.water(pos) ? Island.swimBase(time):height
+    }
     func facing(_ target:P)->Float {
-        let direction=climb.map { -$0.normal } ?? (target-pos)
+        let direction=lighthouseWall.map{-$0} ?? climb.map { -$0.normal } ?? (target-pos)
         return atan2(direction.x,-direction.y)
     }
     init(_ p:P){pos=p}
@@ -102,7 +113,7 @@ struct Guide {
 
 class Game {
     var nearbyGuide:Guide? {
-        guard feet<2, !scoped else{return nil}
+        guard !underground,feet<2, !scoped else{return nil}
         return world.guides.first{length(pos-$0.pos)<3.2}
     }
     var weapon:Weapon {Weapon.catalog[bag.gun]}
@@ -118,9 +129,15 @@ class Game {
     var bag=Bag(), mode=Mode.intro, keys=Set<String>()
     let maxHP=Tuning.Player.maxHP
     var pos=P(0,6), yaw:Float=0, hp=Tuning.Player.startingHP, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
+    var waterMotion:WaterMotion?
+    var splash:Splash?
+    var swimming:Bool {ground==0 && jumpHeight==0 && ride==nil && world.water(pos)}
     var pace=Pace()
     var boardingScope:Float?
     var boardingOrigin=P.zero, boardingTurn:Float=0
+    var sewerAccess=Sewer.covers[0]
+    var tunnelRoutes=Sewer.Routes(),accessRoutes=Sewer.Routes()
+    var ladder:LadderTrip?
     var ride:ZipLine?, rideTime:Float=0, parachute=false
     var landingTime:Float=0
     var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
@@ -139,7 +156,7 @@ class Game {
     var scopePitch:Float=0
     private(set) var cameraPitch:Float=0
     func levelView(){if scoped {scopePitch=0} else {cameraPitch=0}}
-    var scopeEye:Float {feet+1.2}
+    var scopeEye:Float {feet+1.2*(1-immersion)}
     func aimVertical(_ delta:Float){
         guard mode == .play else{return}
         if !scoped {
@@ -162,6 +179,7 @@ class Game {
     var nextDrop=Game.dropInterval
     var activeBox:Int?
     var progress=ProgressLog()
+    var wordSessions=[WordList:WordSession]()
     private var soundOutput:((Cue)->Void)?
     var playSound:((Cue)->Void)? {
         get {effects ? soundOutput:nil}
@@ -226,6 +244,7 @@ class Game {
     }
     func start(){
         settingsOpen=false
+        wordSessions.removeAll()
         if seasonChoice == .auto {season=Season.current}
         streak=0
         bag=Bag();tab=0;stick = .zero
@@ -233,7 +252,8 @@ class Game {
         world=Island();dog=Companion()
         explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
-        ride=nil;rideTime=0;parachute=false
+        ladder=nil;ride=nil;rideTime=0;parachute=false
+        waterMotion=nil;splash=nil
         landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
         activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
         scoped=false; cameraPitch=0; pos=P(0,6); yaw=0; hp=Tuning.Player.startingHP; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
@@ -247,7 +267,7 @@ class Game {
         shoot()
     }
     func shoot(overshoot:Float=0){
-        guard mode == .play,cooldown<=0 && bag.ammo>0 else{return}
+        guard ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
         if bag.gun==Weapon.grenadeIndex {
             guard grenade==nil else{return}
             grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
@@ -271,6 +291,53 @@ class Game {
         }
         if kills>previousKills {playSound?(.burst)}
     }
+    // Reserve both ends of an occupied ladder. Elsewhere only bodies sharing
+    // vertical space compete for a spot, so different storeys stay independent.
+    func zombieSpace(_ point:P,_ height:Float,excluding index:Int?=nil)->Bool {
+        let gap=Tuning.Enemies.separation
+        for j in foes.indices where j != index {
+            let other=foes[j]
+            let shaft=other.ladder != nil && height<Tuning.Enemies.bodyHeight
+            if !shaft && abs(other.height-height)>=Tuning.Enemies.bodyHeight {continue}
+            // Leave the ladder landing free for the first zombie in line.
+            if let i=index,foes[i].underground != underground,
+               length_squared(point-sewerAccess)<gap*gap,
+               length_squared(other.pos-sewerAccess)<gap*gap {return false}
+            let distance=length_squared(other.pos-point)
+            if distance>=gap*gap {continue}
+            // Let an already overlapping pair separate without pushing either through a wall.
+            if let i=index, height==foes[i].height,
+               distance>length_squared(other.pos-foes[i].pos) {continue}
+            return false
+        }
+        return true
+    }
+
+    func moveZombie(_ i:Int,by delta:P){
+        let count=max(1,Int(ceil(length(delta)/0.2)))
+        let step=delta/Float(count)
+        for _ in 0..<count {
+            let z=foes[i]
+            func attempt(_ motion:P)->Bool {
+                let next=z.underground ? (Sewer.walk(z.pos,motion),z.height) :
+                    walk(z.pos,motion,z.height,avoidingFurniture:true,pushing:true)
+                guard next.0 != z.pos,zombieSpace(next.0,next.1,excluding:i) else{return false}
+                if !z.underground && !world.bumpFurniture(next.0,from:z.pos,height:next.1,foes:foes,time:time,
+                                                         pusher:i,player:abs(feet-next.1)<1 ? pos:nil) {
+                    foes[i].detourUntil=time+2
+                    return false
+                }
+                foes[i].pos=next.0
+                foes[i].height=next.1
+                return true
+            }
+            if attempt(step) {continue}
+            if z.recoil>0 {break}
+            let side=P(-step.y,step.x)
+            if !attempt(side) && !attempt(-side) {break}
+        }
+    }
+
     func tick(_ dt:Float){
         guard mode == .play else{return}
         let wasCooling=cooldown>0
@@ -287,12 +354,20 @@ class Game {
         let v=forward*(longitudinal+stick.y)+right*(lateral+stick.x)
         let before=pos
         let riding=ride != nil
-        let speed=parachute ? 5:pace.speed
+        let speed=parachute ? 5:swimming ? 3:pace.speed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
-        updateDog(dt)
-        for i in world.traffic.indices {world.traffic[i].advance(dt,player:pos,feet:feet)}
-        if !riding && jumpHeight<0.5 && pos != before {world.bumpFurniture(pos,from:before,height:ground,foes:foes)}
-        if !riding && jumpHeight==0 && pos != before {
+        if !underground {updateDog(dt)}
+        var npcs=foes.compactMap{!$0.underground && $0.height<CityCar.roofHeight ? $0.pos:nil}
+        npcs+=world.guides.map{$0.pos}
+        if dog.height<CityCar.roofHeight {
+            let (p,f)=dog.pose(time)
+            npcs+=Companion.footprint(p,f)
+        }
+        let red=Self.signalLights(at:time).contains(0)
+        for i in world.traffic.indices {
+            world.traffic[i].advance(dt,player:pos,feet:underground ? 3:feet,npcs:npcs,red:red)
+        }
+        if !riding && !swimming && !climbingOut && jumpHeight==0 && pos != before {
             pace.advance(dt)
             strideDistance+=length(pos-before)
             if strideDistance>=1.45 {
@@ -302,26 +377,46 @@ class Game {
             }
         } else {
             strideDistance=0
-            if riding || parachute || v == .zero || before==pos {pace.movingTime=0}
+            if riding || swimming || parachute || v == .zero || before==pos {pace.movingTime=0}
         }
         if keys.contains(" "){shoot(overshoot:wasCooling ? max(0,-cooldown):0)}
         if spawn<=0 {
-            let player=pos
-            foes.removeAll { length($0.pos-player)>56 }
+            let player=underground ? sewerAccess:pos
+            foes.removeAll { !$0.underground && length($0.pos-player)>56 }
             spawn=spawnInterval
             if foes.count<zombieLimit {
                 for _ in 0..<30 {
-                    let a=Float.random(in:0...6.28), p=pos+P(sin(a),cos(a))*19
-                    if world.house(p)==nil && !world.blocked(p,0.6){foes.append(Zombie(p));break}
+                    let a=Float.random(in:0...6.28), p=player+P(sin(a),cos(a))*19
+                    if underground && !Sewer.contains(p) {continue}
+                    if zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p));break}
                 }
             }
         }
         for i in foes.indices {
             foes[i].recoil=max(0,foes[i].recoil-dt)
-            if advanceClimb(&foes[i],zombieSpeed*dt) {continue}
+            if var trip=foes[i].ladder {
+                foes[i].height=trip.advance(dt)
+                foes[i].ladder=trip.finished ? nil:trip
+                continue
+            }
+            let below=foes[i].underground
+            if !below {
+                var climber=foes[i]
+                if advanceClimb(&climber,zombieSpeed*dt) {
+                    if zombieSpace(climber.pos,climber.height,excluding:i) {foes[i]=climber}
+                    continue
+                }
+            }
+            if below != underground && (below || foes[i].height==0) && length(foes[i].pos-sewerAccess)<0.65 {
+                guard zombieSpace(sewerAccess,0,excluding:i),
+                      zombieSpace(sewerAccess,Sewer.floor,excluding:i) else{continue}
+                foes[i].pos=sewerAccess
+                foes[i].ladder=LadderTrip(descending:!below)
+                continue
+            }
             let d=pos-foes[i].pos, r=length(d)
-            let closeInHeight=abs(foes[i].height-feet)<1.35
-            if r<Tuning.Enemies.attackRange && closeInHeight && hurt<=0 && world.clear(pos,foes[i].pos,ground){
+            let closeInHeight=below==underground && ladder==nil && abs(foes[i].height-feet)<1.35
+            if r<Tuning.Enemies.attackRange && closeInHeight && hurt<=0 && (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground)){
                 hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown;foes[i].recoil=Tuning.Enemies.recoilTime
                 if hp==0 {
                     mode = .dead; keys.removeAll()
@@ -330,16 +425,22 @@ class Game {
                 }
             }
             if r>1 || !closeInHeight || foes[i].recoil>0 {
-                var zombie=foes[i]
+                let zombie=foes[i]
                 let recoil=zombie.recoil>0
-                let path=recoil ? -d:pursuit(zombie)-zombie.pos
+                let target:P
+                if below {
+                    target=underground ? tunnelRoutes.waypoint(from:zombie.pos,to:pos) : accessRoutes.waypoint(from:zombie.pos,to:sewerAccess)
+                } else if underground && Sewer.contains(zombie.pos) && zombie.height==0 {
+                    target=accessRoutes.waypoint(from:zombie.pos,to:sewerAccess)
+                } else {
+                    target=pursuit(zombie,pushing:time>=zombie.detourUntil)
+                }
+                let path=recoil ? -d:target-zombie.pos
                 let distance=length(path)
-                let travel=recoil ? 6*dt:min(distance,zombieSpeed*dt)
+                let speed=zombieSpeed*(world.water(zombie.pos) ? 0.65:1)
+                let travel=recoil ? 6*dt:min(distance,speed*dt)
                 let step=path/max(0.01,distance)*travel
-                var next=walk(zombie.pos,step,zombie.height,avoidingFurniture:true)
-                if next.0==zombie.pos {next=walk(zombie.pos,P(-step.y,step.x),zombie.height,avoidingFurniture:true)}
-                (zombie.pos,zombie.height)=next
-                foes[i]=zombie
+                moveZombie(i,by:step)
             }
         }
     }
@@ -350,9 +451,9 @@ class Game {
         return true
     }
     func nextWord(){
-        var w=word
-        while w.text==word.text {w=progress.list.words.randomElement()!}
-        word=w;retry=false;answer="";hint=false;note=""
+        let list=progress.list
+        word=wordSessions[list,default:WordSession()].draw(from:list.words)
+        retry=false;answer="";hint=false;note=""
     }
     var retryLabel:String {"Try again for "+String(Tuning.Spelling.retry)+(Tuning.Spelling.retry==1 ? " coin":" coins")}
     var reward:Int {retry ? Tuning.Spelling.retry:word.grade == .easy ? Tuning.Spelling.easy:word.grade == .medium ? Tuning.Spelling.medium:Tuning.Spelling.hard}

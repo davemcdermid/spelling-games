@@ -16,6 +16,7 @@ LC_ALL=C awk -f spellings.awk "$words" > "$work/Words.swift"
 LC_ALL=C awk -v spanish=1 -f spellings.awk SpanishY7.csv >> "$work/Words.swift"
 LC_ALL=C awk -v y4=1 -f spellings.awk EnglishY4.csv >> "$work/Words.swift"
 mkdir -p "$app/Resources"
+install -m 644 Woof.wav "$app/Resources/Woof.wav"
 install -m 644 ZombieMoan.wav "$app/Resources/ZombieMoan.wav"
 sh Tools/package-icon.sh
 cat > "$app/Info.plist" <<PLIST

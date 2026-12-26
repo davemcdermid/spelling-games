@@ -275,25 +275,34 @@ extension Island {
 extension Game {
     var feet:Float {ground+jumpHeight}
     func jump(){
-        guard mode == .play, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
+        guard mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
         verticalSpeed=Tuning.Player.jumpSpeed
     }
-    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false,player:Bool=false)->(P,Float) {
+    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false,player:Bool=false,pushing:Bool=false)->(P,Float) {
         var p=origin, floorY=base
         let steps=max(1,Int(ceil(length(displacement)/0.22)))
         let delta=displacement/Float(steps)
         for _ in 0..<steps {
             for v in [P(delta.x,0),P(0,delta.y)] where v != .zero {
                 let next=p+v
-                if player && floorY+lift<CityCar.roofHeight && world.traffic.contains(where:{$0.overlaps(next)}) {continue}
-                if world.blocked(next,0.45,floorY+lift) {
+                if (player || avoidingFurniture) && floorY+lift<CityCar.roofHeight && world.traffic.contains(where:{$0.overlaps(next)}) {continue}
+                if (player || avoidingFurniture) && Lighthouse.near(next) {
+                    if floorY==0 && lift>2 && !Lighthouse.near(p) {continue}
+                    guard let y=Lighthouse.surface(next,from:floorY,lift:lift) else{continue}
+                    floorY=y
+                    p=next
+                    continue
+                }
+                let swimmer=(player || avoidingFurniture) && (abs(next.y-20)<11 || length_squared(next)>90*90)
+                if swimmer && !world.canSwimStep(from:p,to:next) {continue}
+                if swimmer ? world.solidObstacle(next,0.45,floorY+lift,allowOcean:true) : world.blocked(next,0.45,floorY+lift) {
                     // An avatar landing on a parapet must be able to step back inside.
                     guard let home=world.house(p,margin:0.46), floorY==home.roof,
                           home.solid(p,0.45,home.roof),
                           length(next-home.center)<length(p-home.center) else {continue}
                 }
                 if let house=world.house(next) {
-                    if avoidingFurniture && world.furnitureBlocks(house,p,next,floorY) {continue}
+                    if avoidingFurniture && !pushing && world.furnitureBlocks(house,p,next,floorY) {continue}
                     // Above the parapet, a falling player is clear of every flight.
                     if floorY==0 && lift>=house.roof+0.72 {
                         p=next
@@ -304,6 +313,7 @@ extension Game {
                     // No entry underneath a flight from its high end.
                     let local=house.local(next)
                     if house.stair(local) && local.y<2.66 && y==0 {continue}
+                    if player && lift<0.5 && !world.bumpFurniture(next,from:p,height:y,foes:foes,time:time) {continue}
                     floorY=y
                 } else if floorY>0 && world.house(next,margin:0.46)==nil {
                     floorY=0
@@ -315,9 +325,20 @@ extension Game {
     }
     func advancePlayer(_ displacement:P,_ dt:Float) {
         landingTime=max(0,landingTime-dt)
+        updateWaterMotion(dt)
+        if climbingOut {return}
+        if ladder != nil {climbLadder(dt);return}
+        if underground {pos=Sewer.walk(pos,displacement);return}
         if let line=ride {advanceRide(line,dt);return}
-        let previous=ground
+        let previous=ground,origin=pos,wasSwimming=swimming
         (pos,ground)=walk(pos,displacement,ground,jumpHeight,player:true)
+        if wasSwimming && !swimming && pos != origin {
+            waterMotion=WaterMotion(exitDirection:normalize(pos-origin))
+            return
+        }
+        if !wasSwimming && swimming && verticalSpeed==0 && previous==0 {
+            verticalSpeed=4.5
+        }
         if previous-ground>0.4 && world.house(pos)==nil {jumpHeight+=previous-ground}
         if verticalSpeed != 0 || jumpHeight>0 {
             verticalSpeed-=Tuning.Player.gravity*dt
@@ -326,6 +347,11 @@ extension Game {
                 verticalSpeed=max(-3,verticalSpeed)
             }
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
+            // A short jump onto the railing lands back inside the lookout.
+            if ground==Lighthouse.top && Lighthouse.near(pos) && jumpHeight<=Lighthouse.railHeight && verticalSpeed<=0 {
+                let inset=P(repeating:Lighthouse.deckLimit)
+                pos=Lighthouse.center+clamp(pos-Lighthouse.center,min: -inset,max:inset)
+            }
             // A player dropping from a building can land on a stopped car.
             if ground==0 && jumpHeight<=CityCar.roofHeight && world.traffic.contains(where:{$0.overlaps(pos)}) {
                 jumpHeight=CityCar.roofHeight
@@ -343,11 +369,32 @@ extension Game {
                 let limit:Float=home.contains(pos,margin:-0.8) ? 1.38:0.88
                 if jumpHeight>limit {jumpHeight=limit;verticalSpeed=min(0,verticalSpeed)}
             }
-            if jumpHeight==0 {landingTime=0.18;verticalSpeed=0;parachute=false}
+            if jumpHeight==0 {
+                verticalSpeed=0;parachute=false
+                if swimming {
+                    landingTime=0
+                    waterMotion=WaterMotion(exitDirection:nil)
+                } else {landingTime=0.18}
+            }
         }
     }
     // Finish crossing the parapet even if the player leaves during the climb.
     func advanceClimb(_ zombie:inout Zombie,_ travel:Float)->Bool {
+        if zombie.lighthouseWall != nil {
+            Lighthouse.scaleWall(&zombie,travel)
+            return true
+        }
+        if ground==Lighthouse.top && Lighthouse.near(pos) && zombie.height==0 && zombie.recoil==0 {
+            let local=zombie.pos-Lighthouse.center,edge=Lighthouse.extent(local)
+            if edge>=3.85 && edge<10 && local.y<abs(local.x) {
+                let normal=abs(local.x)>abs(local.y) ? P(local.x>0 ? 1:-1,0):P(0,-1)
+                let target=Lighthouse.center+normal*3.95
+                let delta=target-zombie.pos
+                if length(delta)<0.05 {zombie.lighthouseWall=normal}
+                else {zombie.pos=walk(zombie.pos,normalize(delta)*min(length(delta),travel),0,avoidingFurniture:true).0}
+                return true
+            }
+        }
         if let (building,normal)=zombie.climb {
             let clearance=building.roof+0.8
             let remaining=dot(zombie.pos-building.center,normal)-5
@@ -377,13 +424,15 @@ extension Game {
             zombie.climb=(building,normal)
             return true
         }
-        let next=walk(zombie.pos,delta*(min(distance,travel)/distance),0).0
+        let next=walk(zombie.pos,delta*(min(distance,travel)/distance),0,avoidingFurniture:true).0
         guard next != zombie.pos else{return false}
         zombie.pos=next
         return true
     }
 
-    func pursuit(_ zombie:Zombie)->P {
+    func pursuit(_ zombie:Zombie,pushing:Bool=false)->P {
+        let pos=underground ? sewerAccess:self.pos
+        if let target=Lighthouse.chase(zombie,to:pos,height:ground) {return target}
         let goal=world.house(pos)
         guard let b=world.house(zombie.pos) else {
             if let crossing=world.bridgeTarget(from:zombie.pos,to:pos) {return crossing}
@@ -399,6 +448,10 @@ extension Game {
             return pos
         }
         let here=b.local(zombie.pos)
+        func approach(_ destination:P)->P {
+            let goal=b.acrossLanding(here,destination)
+            return pushing ? b.point(goal):world.route(b,here,goal,zombie.height)
+        }
         let inside=goal?.center==b.center
         let target=inside ? b.local(pos):P(0,4.3)
         let level=b.routeLevel(here,zombie.height)
@@ -410,13 +463,13 @@ extension Game {
         }
         if level==destination {
             if !inside && abs(here.x)<0.65 && here.y>3.9 {return b.point(P(0,7.4))}
-            return world.route(b,here,b.acrossLanding(here,target),zombie.height)
+            return approach(target)
         }
         let side:Float=destination>level ? 1:-1
         if here.y*side>=3 && abs(here.x-4)<0.35 {
             return b.point(P(4,-4*side))
         }
-        return world.route(b,here,b.acrossLanding(here,P(4,4*side)),zombie.height)
+        return approach(P(4,4*side))
     }
 }
 
@@ -457,7 +510,16 @@ struct Furnishing {
     ]
     let kind:Kind,base:Float,back:Float
     var position:P {room.point(offset)}
+    var fall=P.zero
+    var fellAt:Float=0
+    var canTip:Bool {fall == .zero && (kind == .chair || kind == .swivelChair)}
+    var halfHeight:Float {kind == .chair ? 0.6925:0.81}
     var half:P {
+        if fall.x != 0 {return P(halfHeight,uprightHalf.y)}
+        if fall.y != 0 {return P(uprightHalf.x,halfHeight)}
+        return uprightHalf
+    }
+    var uprightHalf:P {
         switch kind {
         case .desk:return P(1.21,0.62)
         case .swivelChair:return P(0.49,0.48)
@@ -485,12 +547,28 @@ struct Furnishing {
         }
         return true
     }
-    func draw(into boxes:inout [Box]){
+    func draw(into boxes:inout [Box],time:Float){
         let table=kind == .table
-        let w=half.x*2,d=half.y*2
+        let w=uprightHalf.x*2,d=uprightHalf.y*2
+        let progress=min(1,max(0,(time-fellAt)/0.35))
+        let tilt=progress*progress*Float.pi/2
+        let axis=room.vector(fall)
+        let yaw=atan2(-axis.x,axis.y)
         let h:Float=table ? 1.02:0.56
         let wood=0x88452a, fabric=0x168a91
         func part(_ x:Float,_ y:Float,_ z:Float,_ width:Float,_ height:Float,_ depth:Float,_ color:Int){
+            if fall != .zero {
+                // Rotate the complete chair in the vertical plane of the fall.
+                // Keep its lowest edge on this floor throughout the rotation.
+                let along=dot(P(x,z),fall)
+                let extent=abs(dot(uprightHalf,fall))
+                let shift=along*(cos(tilt)-1)+(y-extent)*sin(tilt)+extent-halfHeight
+                let p=room.point(offset+P(x,z)+fall*shift)
+                let elevation=base+y*cos(tilt)+(extent-along)*sin(tilt)
+                let sideways=fall.x != 0
+                boxes.append(Box(p,elevation,sideways ? depth:width,height,sideways ? width:depth,color,yaw,radius:0.035,pitch:tilt))
+                return
+            }
             let p=room.point(offset+P(x,z))
             let swap=room.front.x != 0
             boxes.append(Box(p,base+y,swap ? depth:width,height,swap ? width:depth,color,radius:0.035))
@@ -590,34 +668,74 @@ struct Furnishing {
 }
 
 extension Island {
-    mutating func bumpFurniture(_ player:P,from previous:P,height:Float=0,foes:[Zombie]=[]){
-        guard let room=house(player) else{return}
-        let p=room.local(player),motion=p-room.local(previous)
+    @discardableResult
+    mutating func bumpFurniture(_ actor:P,from previous:P,height:Float=0,foes:[Zombie]=[],time:Float=0,
+                                pusher:Int?=nil,player:P?=nil)->Bool {
+        guard let room=house(actor) else{return true}
+        let p=room.local(actor),motion=p-room.local(previous)
         let indices=room.items(at:height)
+        var changes=[(Int,Furnishing)]()
         for i in indices {
             let item=furniture[i],r=item.half
             let delta=item.offset-p
             let edge=delta-clamp(delta,min: -r,max:r)
             let gap=length(edge)
-            guard gap<0.45 && gap>0 && dot(motion,edge)>0 else{continue}
+            guard gap<0.45 else{continue}
+            // Allow escape after landing on a piece, and sliding along its edge.
+            let old=delta+motion
+            let previousGap=length(old-clamp(old,min: -r,max:r))
+            if gap>=previousGap {continue}
+            guard gap>0 else{return false}
+            var candidate=item
             let push=edge/gap*min(length(motion),0.45-gap)
-            for step in [P(push.x,0),P(0,push.y)] where step != .zero {
-                var moved=furniture[i]
-                moved.offset+=step
-                let c=moved.offset
-                guard abs(c.y)+r.y<5.6 && c.x-r.x > -5.6 && c.x+r.x<2.2 else{continue}
-                if c.y+r.y>4 && abs(c.x)<1.65+r.x {continue}
+            func fits(_ moved:Furnishing)->Bool {
+                let c=moved.offset,r=moved.half
+                guard abs(c.y)+r.y<5.6 && c.x-r.x > -5.6 && c.x+r.x<2.2 else{return false}
+                if c.y+r.y>4 && abs(c.x)<1.65+r.x {return false}
                 if indices.contains(where:{ j in
-                    let other=furniture[j],d=c-other.offset,bounds=r+other.half
+                    let other=changes.first(where:{$0.0==j})?.1 ?? furniture[j],d=c-other.offset,bounds=r+other.half
                     return j != i && abs(d.x)<bounds.x && abs(d.y)<bounds.y
-                }) {continue}
-                if foes.contains(where:{z in
-                    let q=room.local(z.pos)
-                    return abs(z.height-height)<1 && moved.blocks(q,q)
-                }) {continue}
-                furniture[i]=moved
+                }) {return false}
+                if let player=player {
+                    let delta=c-room.local(player)
+                    if length(delta-clamp(delta,min: -r,max:r))<0.45 {return false}
+                }
+                return !foes.indices.contains{j in
+                    let z=foes[j],q=room.local(z.pos)
+                    return j != pusher && abs(z.height-height)<1 && moved.blocks(q,q)
+                }
             }
+            if item.canTip {
+                // Prefer falling away from the impact. Beside a desk or wall
+                // try either side, leaving the chair standing if none fits.
+                let forward=abs(push.x)>abs(push.y) ? P(push.x>0 ? 1:-1,0):P(0,push.y>0 ? 1:-1)
+                let side=P(-forward.y,forward.x)
+                for direction in [forward,side,-side] {
+                    var moved=item
+                    moved.fall=direction
+                    moved.fellAt=time
+                    moved.offset+=push+direction*(moved.halfHeight-abs(dot(r,direction)))
+                    let d=moved.offset-p
+                    if length(d-clamp(d,min: -moved.half,max:moved.half))>=min(previousGap,0.45)-0.00001 && fits(moved) {
+                        candidate=moved
+                        break
+                    }
+                }
+                if candidate.canTip {return false}
+            } else {
+                for step in [P(push.x,0),P(0,push.y)] where step != .zero {
+                    var moved=candidate
+                    moved.offset+=step
+                    if fits(moved) {candidate=moved}
+                }
+            }
+            let remaining=candidate.offset-p
+            guard length(remaining-clamp(remaining,min: -candidate.half,max:candidate.half))>=min(previousGap,0.45)-0.00001 else{return false}
+            changes.append((i,candidate))
         }
+        // Commit only if every piece in contact can make room for this step.
+        for (i,item) in changes {furniture[i]=item}
+        return true
     }
     func furnitureBlocks(_ room:Building,_ a:P,_ b:P,_ height:Float)->Bool {
         let start=room.local(a),end=room.local(b)
@@ -636,21 +754,26 @@ extension Island {
                 if abs(q.x)<5.2 && abs(q.y)<5.2 && clear(q,q) {nodes.append(q)}
             }
         }
-        var costs=Array(repeating:Float.infinity,count:nodes.count)
-        var first=Array(repeating:0,count:nodes.count)
-        var visited=Set<Int>()
-        costs[0]=0
-        while let i=nodes.indices.filter({!visited.contains($0)}).min(by:{costs[$0]<costs[$1]}),costs[i].isFinite {
-            if i==1 {return room.point(nodes[first[i]])}
-            visited.insert(i)
-            for j in nodes.indices where !visited.contains(j) {
-                let cost=costs[i]+length(nodes[j]-nodes[i])
-                if cost<costs[j] && clear(nodes[i],nodes[j]) {
-                    costs[j]=cost
-                    first[j]=i==0 ? j:first[i]
-                }
+        return room.point(visibleWaypoint(nodes,clear:clear))
+    }
+}
+
+// Shortest route through visible corners, with the start and goal first.
+func visibleWaypoint(_ nodes:[P],clear:(P,P)->Bool)->P {
+    var costs=Array(repeating:Float.infinity,count:nodes.count)
+    var first=Array(repeating:0,count:nodes.count)
+    var visited=Set<Int>()
+    costs[0]=0
+    while let i=nodes.indices.filter({!visited.contains($0)}).min(by:{costs[$0]<costs[$1]}),costs[i].isFinite {
+        if i==1 {return nodes[first[i]]}
+        visited.insert(i)
+        for j in nodes.indices where !visited.contains(j) {
+            let cost=costs[i]+length(nodes[j]-nodes[i])
+            if cost<costs[j] && clear(nodes[i],nodes[j]) {
+                costs[j]=cost
+                first[j]=i==0 ? j:first[i]
             }
         }
-        return room.point(goal)
     }
+    return nodes[1]
 }

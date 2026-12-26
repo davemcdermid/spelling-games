@@ -14,10 +14,94 @@ func testExploration(){
         var car=CityCar(center:P(20,-28),paint:0,distance:15,keepLeft:false)
         let (center,axis)=car.pose(car.distance)
         driver.world.traffic=[car]
+        precondition(Set(Sewer.covers).count==4 && !Sewer.scenery.isEmpty)
+        for (i,c) in Sewer.covers.enumerated() {
+            precondition(!driver.world.blocked(c,0.45))
+            driver.pos=c
+            driver.useTraversal()
+            driver.advancePlayer(P(3,0),0.9)
+            precondition(driver.pos==c && abs(driver.ground+4)<0.01)
+            driver.useTraversal()
+            driver.advancePlayer(.zero,1)
+            precondition(driver.underground && driver.ground==Sewer.floor && driver.ladder==nil)
+            let next=Sewer.covers[(i+1)%4]
+            driver.advancePlayer(next-c,1)
+            precondition(length(driver.pos-next)<0.01)
+            driver.useTraversal()
+            driver.advancePlayer(.zero,2)
+            precondition(!driver.underground && driver.ground==0 && driver.pos==next)
+        }
+        precondition(Sewer.walk(P(0,-48),P(40,0)).x>39.99)
+        precondition(Sewer.walk(P(0,-48),P(0,-40)).y < -87.99)
+        precondition(Sewer.walk(P(16,-48),P(0,20)).y < -46)
+        print("Passed sewer loop, wall and ladder checks")
+        let beacon=Lighthouse.center
+        driver.pos=beacon+P(0,6)
+        func go(_ offset:P) {
+            let goal=beacon+offset
+            driver.advancePlayer(goal-driver.pos,0.02)
+            precondition(length(driver.pos-goal)<0.01,"Lighthouse blocked at "+String(describing:driver.pos-beacon)+" heading to "+String(describing:offset))
+        }
+        go(P(0,2))
+        for direction in [1,-1] {
+            for i in 0...288 {
+                let step=direction==1 ? i:288-i
+                let angle=Float(step)*Float.pi/48
+                go(P(sin(angle),cos(angle))*2)
+                precondition(abs(driver.ground-Float(step)*0.05)<0.01)
+            }
+            if direction==1 {
+                go(P(1,2))
+                go(P(1,3.8))
+                driver.yaw=0
+                precondition(driver.cameraDistance()>1.85)
+                driver.jump()
+                for _ in 0..<18 {driver.advancePlayer(.zero,0.02)}
+                precondition(driver.jumpHeight>Lighthouse.railHeight)
+                for _ in 0..<32 {driver.advancePlayer(.zero,0.02)}
+                precondition(driver.ground==Lighthouse.top && driver.jumpHeight==0)
+                driver.advancePlayer(P(0,2),0.02)
+                precondition(driver.ground==Lighthouse.top && driver.pos.y-beacon.y<4)
+                go(P(1,2))
+                go(P(0,2))
+            }
+        }
+        go(P(0,6))
+        precondition(driver.ground==0)
+        driver.pos=beacon+P(0,3.8);driver.ground=Lighthouse.top
+        driver.jump()
+        for _ in 0..<31 {driver.advancePlayer(P(0,0.1),0.02)}
+        precondition(driver.ground==0 && driver.parachute && driver.feet>Lighthouse.top)
+        for _ in 0..<300 {driver.advancePlayer(.zero,0.02)}
+        precondition(driver.feet==0 && !driver.parachute)
+        driver.pos=beacon+P(6,0)
+        driver.advancePlayer(P(-6,0),0.02)
+        precondition(driver.pos.x>3.8)
         for side in [axis,-axis,P(0,1),P(0,-1)] {
             driver.pos=center+side*3
             driver.advancePlayer(-side*6,0.05)
             precondition(dot(driver.pos-center,side)>1 && !car.overlaps(driver.pos))
+        }
+        car.advance(2,player:.zero,feet:0,npcs:[center+axis*2.8])
+        precondition(car.distance==15)
+        let crossing=driver.walk(center+P(0,3),P(0,-6),0,avoidingFurniture:true).0
+        precondition(crossing.y>center.y && !car.overlaps(crossing))
+        for left in [false,true] {
+            for sign:Float in [-1,1] {
+                let x:Float=(left ? 20:-20)*sign
+                let side:Float=sign>0 ? 1:3
+                var approach=CityCar(center:P(x,-48-sign*20),paint:0,distance:side*CityCar.quarter+(left ? -2:28),keepLeft:left)
+                approach.advance(1,player:.zero,feet:0,red:true)
+                let stop=approach.distance
+                let (point,forward)=approach.pose(stop)
+                precondition(abs(point.x)<2 && abs(abs(point.y+48)-6.1)<0.21)
+                approach.advance(1,player:.zero,feet:0,red:true)
+                precondition(approach.distance==stop)
+                approach.advance(1,player:.zero,feet:0,npcs:[point+forward*3])
+                precondition(approach.distance==stop)
+                approach.advance(1,player:.zero,feet:0)
+                precondition(approach.distance != stop)
+            }
         }
         car.advance(0.05,player:center+axis*2.8,feet:0)
         precondition(car.distance==15)
@@ -32,6 +116,202 @@ func testExploration(){
         let (turn,tangent)=car.pose(car.distance)
         precondition(car.overlaps(turn+tangent*2) && !car.overlaps(turn+P(-tangent.y,tangent.x)*2))
         print("Passed car collision, yielding, turning and landing checks")
+    }
+    do {
+        let g=Game()
+        g.testing=true;g.start();g.spawn=1000;g.hp=g.maxHP
+        let roads=g.world.streets.filter{(-88 ... -8).contains($0.y) && abs($0.x)<=80}
+        precondition(roads==Sewer.cells)
+        g.ground=Sewer.floor
+        g.pos=P(16,-48)
+        g.yaw = .pi/2
+        precondition(g.cameraDistance()==3.25)
+        g.yaw=0
+        precondition(g.cameraDistance()>1 && g.cameraDistance()<1.7)
+        for point in [P(16,-48),P(1.35,-46.65),P(-80,-8),P(40,-88)] {
+            g.pos=point
+            for i in 0..<72 {
+                g.yaw=Float(i)*Float.pi/36
+                let eye=point+g.cameraDirection*g.cameraDistance()
+                precondition(Sewer.clear(point,eye,pad:0.2),"Sewer camera passed through a wall")
+            }
+        }
+        g.ground=0
+        let access=Sewer.covers[0]
+        g.pos=access
+        g.foes=[Zombie(access+P(4,0))]
+        g.useTraversal()
+        for _ in 0..<140 {g.tick(0.05)}
+        precondition(g.cameraDistance()>0 && g.cameraDistance()<1.55 && g.foes[0].height==Sewer.floor && g.hp<g.maxHP)
+        g.useTraversal()
+        for _ in 0..<82 {g.tick(0.05)}
+        precondition(!g.underground && !g.foes[0].underground)
+        g.pos=P(-80,-48);g.ground=Sewer.floor;g.yaw=0
+        var z=Zombie(g.pos+P(0,-5))
+        z.height=Sewer.floor
+        g.foes=[Zombie(g.pos+P(0,-2)),z]
+        g.bag.gun=0
+        let ammo=g.bag.ammo
+        g.shoot()
+        precondition(g.bag.ammo==ammo-1 && g.foes[1].hp<Zombie.maxHP && g.foes[0].hp==Zombie.maxHP)
+        let corner=P(-80,-48)
+        g.pos=corner+P(6,0)
+        g.yaw = -.pi/4
+        z.pos=corner-P(0,6)
+        g.foes=[z]
+        precondition(g.target()==nil && !Sewer.clear(g.pos,z.pos))
+        for _ in 0..<140 {g.tick(0.05)}
+        precondition(g.foes[0].pos.y>corner.y-1.5)
+        g.foes=[z]
+        g.grenade=Grenade(pos:g.pos,height:g.feet+1.4,velocity:g.forward*10)
+        g.advanceGrenade(1)
+        precondition(g.grenade==nil && g.foes[0].hp==Zombie.maxHP)
+        g.pos=corner+P(0,1)
+        g.grenade=Grenade(pos:g.pos,height:g.feet+1.4,velocity:P(0,-10))
+        g.advanceGrenade(1)
+        precondition(g.grenade==nil && (g.foes.first?.hp ?? 0)<Zombie.maxHP)
+        print("Passed sewer roads, pursuit, camera and combat checks")
+    }
+    do {
+        let crowd=Game()
+        crowd.testing=true;crowd.start();crowd.spawn=999;crowd.hurt=999
+        let gap=Tuning.Enemies.separation
+        func separated(){
+            for i in crowd.foes.indices {
+                let a=crowd.foes[i]
+                for b in crowd.foes.prefix(i) where abs(a.height-b.height)<Tuning.Enemies.bodyHeight {
+                    precondition(length(a.pos-b.pos)>=gap-0.0001,"Zombie overlap at "+String(describing:a.pos))
+                }
+            }
+        }
+        // A blocked zombie stays in place while a follower tries to pass.
+        let room=crowd.world.buildings[0]
+        let door=room.point(P(0,5.85))
+        crowd.foes=[Zombie(door),Zombie(door+room.front*2)]
+        crowd.moveZombie(1,by: -room.front*3)
+        separated()
+        precondition(crowd.foes[0].pos==door && !crowd.zombieSpace(door,0))
+        precondition(crowd.zombieSpace(door,Building.rise))
+        crowd.pos=room.point(P(0,3))
+        for _ in 0..<140 {crowd.tick(0.05);separated()}
+        let c=Sewer.covers[0]
+        crowd.pos=c;crowd.foes=[Zombie(c),Zombie(c+P(1.5,0)),Zombie(c+P(3,0))]
+        crowd.useTraversal()
+        for _ in 0..<130 {
+            crowd.tick(0.05)
+            separated()
+            precondition(crowd.foes.filter{$0.ladder != nil}.count<=1)
+        }
+        crowd.pos=c-P(0,14)
+        for _ in 0..<240 {crowd.tick(0.05);separated()}
+        precondition(crowd.foes.allSatisfy{$0.height==Sewer.floor},String(describing:crowd.foes.map{($0.pos,$0.height)}))
+        crowd.foes=[Zombie(P(8,-48)),Zombie(P(10,-48))]
+        for i in crowd.foes.indices {crowd.foes[i].height=Sewer.floor}
+        crowd.foes[1].recoil=0.2
+        crowd.moveZombie(1,by:P(-5,0))
+        separated()
+        precondition(crowd.foes[1].pos.x>9)
+        print("Passed zombie separation, doorway, ladder and recoil checks")
+    }
+    do {
+        let chase=Game()
+        chase.testing=true;chase.start();chase.spawn=999
+        for kind in [Furnishing.Kind.chair,.swivelChair] {
+            let i=chase.world.furniture.firstIndex{$0.kind==kind && $0.base==0}!
+            let chair=chase.world.furniture[i],axis=chair.room.across
+            chase.pos=chair.position+axis*4
+            chase.foes=[Zombie(chair.position-axis*1.1)]
+            for _ in 0..<12 {chase.tick(0.05)}
+            let tipped=chase.world.furniture[i]
+            precondition(tipped.fall==P(1,0) && tipped.half.x>chair.half.x)
+            precondition(dot(tipped.position-chase.foes[0].pos,axis)>=tipped.half.x+0.449)
+            var parts=[Box]()
+            tipped.draw(into:&parts,time:chase.time+1)
+            for box in parts {
+                let bounds=CameraObstacle(box)
+                precondition(bounds.bottom>=tipped.base-0.001 && bounds.top<tipped.base+1)
+                let d=tipped.room.local(bounds.center)-tipped.offset
+                let size=tipped.room.front.x==0 ? bounds.halfSize:P(bounds.halfSize.y,bounds.halfSize.x)
+                precondition(abs(d.x)+size.x<=tipped.half.x+0.001 && abs(d.y)+size.y<=tipped.half.y+0.001)
+            }
+            chase.moveZombie(0,by:axis*0.15)
+            precondition(chase.world.furniture[i].fellAt==tipped.fellAt && chase.world.furniture[i].offset.x>tipped.offset.x)
+        }
+        let i=chase.world.furniture.firstIndex{$0.kind == .table && $0.base==0}!
+        let table=chase.world.furniture[i],axis=table.room.across
+        chase.pos=table.position+axis*(table.half.x+0.46)
+        chase.foes=[Zombie(table.position-axis*(table.half.x+0.46))]
+        chase.moveZombie(0,by:axis*0.15)
+        precondition(chase.world.furniture[i].offset==table.offset)
+        chase.pos+=axis*2
+        chase.moveZombie(0,by:axis*0.15)
+        precondition(chase.world.furniture[i].offset.x>table.offset.x && chase.world.furniture[i].fall == .zero)
+        print("Passed zombie furniture pushes and toppled chair geometry checks")
+    }
+    do {
+        let swimmer=Game()
+        swimmer.testing=true;swimmer.start()
+        var cues=[Cue]()
+        swimmer.playSound={cues.append($0)}
+        swimmer.pos=P(16,13.9)
+        swimmer.advancePlayer(P(0,0.2),0.02)
+        precondition(swimmer.jumpHeight>0 && swimmer.verticalSpeed>0)
+        for _ in 0..<45 {swimmer.advancePlayer(P(0,0.05),0.02)}
+        precondition(swimmer.swimming && swimmer.immersion==1 && cues == [.splash])
+        var spray=[Box]()
+        swimmer.splash?.draw(into:&spray)
+        precondition(spray.count>28 && spray.contains{$0.center.y>0})
+        for _ in 0..<60 {swimmer.advancePlayer(P(0,-0.05),0.02)}
+        precondition(swimmer.climbingOut && swimmer.immersion>0 && swimmer.immersion<1)
+        for _ in 0..<36 {swimmer.advancePlayer(.zero,0.02)}
+        precondition(swimmer.immersion==0 && !swimmer.climbingOut && swimmer.splash==nil)
+        swimmer.pos=P(0,12)
+        for _ in 0..<160 {swimmer.advancePlayer(P(0,0.1),0.02)}
+        precondition(swimmer.pos.y>27 && swimmer.feet==0 && cues == [.splash])
+        print("Passed water entry, splash, climb-out and dry bridge checks")
+    }
+    do {
+        let g=Game()
+        g.testing=true;g.start();g.spawn=10000;g.hurt=10000
+        let center=Lighthouse.center
+        func follow(_ goal:P,_ height:Float,_ wall:Bool) {
+            g.pos=center+goal;g.ground=height
+            var scaled=false
+            for _ in 0..<1100 {
+                g.tick(0.05)
+                let z=g.foes[0]
+                if z.lighthouseWall != nil {scaled=true}
+                if length(z.pos-g.pos)<1.1 && abs(z.height-height)<0.5 {
+                    precondition(scaled==wall)
+                    return
+                }
+            }
+            let z=g.foes[0]
+            fatalError("Lighthouse chase stuck at "+String(describing:(z.pos-center,z.height,goal,height)))
+        }
+        g.foes=[Zombie(center+P(0,8))]
+        follow(P(-3.55,-3.55),Lighthouse.top,false)
+        follow(P(0,7),0,false)
+        for side in [P(8,0),P(-8,0),P(0,-8)] {
+            g.foes=[Zombie(center+side)]
+            follow(P(2,2),Lighthouse.top,true)
+        }
+        for n in [P(1,0),P(-1,0),P(0,-1)] {
+            for i in 0..<6 {
+                let y=1.2+Float(i)*2.4
+                for j in 0..<(3*Lighthouse.steps) where Lighthouse.windowFits(n,y) {
+                    let angle=(Float(j)+0.5)*2*Float.pi/Float(Lighthouse.steps)
+                    if dot(P(sin(angle),cos(angle)),n)>0.96 {
+                        let tread=Float(j+1)*Lighthouse.turn/Float(Lighthouse.steps)
+                        precondition(tread<y-0.7 || tread>y+0.82)
+                    }
+                }
+            }
+        }
+        let beam=Lighthouse.beam(0,night:1),quarter=Lighthouse.beam(2,night:1)
+        precondition(beam==Lighthouse.beam(8,night:1) && beam.z>0.98 && quarter.x>0.98)
+        precondition(beam.w>10*Lighthouse.beam(0,night:0).w)
+        print("Passed lighthouse stair, exterior pursuit, window and beam checks")
     }
     let seasons:[Season]=[.winter,.winter,.spring,.spring,.spring,.summer,.summer,.summer,.autumn,.autumn,.autumn,.winter]
     for month in 1...12 {
@@ -104,6 +384,28 @@ func testExploration(){
         shooter.world.obstacles=ObstacleGrid([CameraObstacle(Box(shooter.pos+P(0,-15),2,4,4,1,0))])
         precondition(shooter.target()==nil)
         print("Passed long-range, tilted shot, cover and aim assistance checks")
+        shooter.world=Island(seed:1)
+        for kind in [Furnishing.Kind.table,.desk] {
+            let item=shooter.world.furniture.first{$0.kind==kind && $0.base==0}!
+            let axis=item.room.across
+            // Cross the tabletop from the wall side, clear of the monitor.
+            shooter.pos=item.position-axis*2+item.room.front*0.2
+            shooter.yaw=atan2(axis.x,-axis.y)
+            shooter.foes=[Zombie(shooter.pos+axis*4)]
+            for scoped in [false,true] {
+                shooter.scoped=scoped
+                shooter.cooldown=0
+                let hp=shooter.foes[0].hp
+                shooter.shoot()
+                precondition(shooter.foes[0].hp==hp-shooter.weapon.damage,"Level shot over furniture missed")
+            }
+            // A rising ray clips the front of the head before it passes above the centre.
+            shooter.scopePitch=atan(1.08/4)
+            precondition(shooter.target()==0,"Shot over furniture missed the exposed head")
+            shooter.scopePitch=atan(1.5/4)
+            precondition(shooter.target()==nil)
+            shooter.scoped=false
+        }
     }
     let menu=Game()
     precondition(menu.seasonChoice == .auto && menu.season == Season.current)
@@ -131,8 +433,17 @@ func testExploration(){
     precondition(drops.nearbyBox==firstBox)
     for drop in 2...20 {
         drops.time=Float(drop*30);drops.updateDrops()
-        precondition(drops.remainingBoxes.count==drop && drops.fallingBox != nil)
+        precondition(drops.remainingBoxes.count==min(drop,3))
+        precondition((drops.fallingBox != nil)==(drop<=3))
+        precondition(drops.remainingBoxes.contains(firstBox))
     }
+    drops.openBox()
+    precondition(drops.remainingBoxes.count==2)
+    drops.answer="!";drops.finishBox();drops.mode = .play
+    drops.time=629;drops.updateDrops()
+    precondition(drops.remainingBoxes.count==2 && drops.fallingBox==nil)
+    drops.time=630;drops.updateDrops()
+    precondition(drops.remainingBoxes.count==3 && drops.fallingBox != nil)
     drops.start()
     precondition(drops.remainingBoxes.isEmpty && drops.fallingBox==nil && drops.nextDrop==30)
     var pace=Pace()
@@ -220,6 +531,38 @@ func testExploration(){
     precondition(initial.count==animated.count && initial.count>100 && initial[1].center != animated[1].center)
     for seed:UInt64 in 1...8 {
         g.world=Island(seed:seed)
+        let sand=g.world.beaches.max{$0.x<$1.x}!
+        let shoreStart=sand+P(1,0)
+        let limit=g.walk(shoreStart,P(20,0),0,player:true).0
+        precondition(g.world.ocean(limit) && abs(limit.x-sand.x-12)<0.23,"Swimming limit at "+String(describing:limit-sand))
+        let back=g.walk(limit,shoreStart-limit,0,player:true).0
+        precondition(length(back-shoreStart)<0.01 && !g.world.ocean(back))
+        precondition(!g.world.canSwimStep(from:P(0,124.2),to:P(0,124.4)))
+        let swimmer=g.walk(shoreStart,P(20,0),0,avoidingFurniture:true).0
+        precondition(length(swimmer-limit)<0.01)
+        precondition(g.world.canSwimStep(from:P(12,13),to:P(12,14)))
+        for x:Float in [16,48,-48] {
+            let bank=P(x,8),mid=P(x,20)
+            g.pos=g.walk(bank,mid-bank,0,player:true).0
+            precondition(length(g.pos-mid)<0.001)
+            precondition(g.swimming && Zombie(mid).bodyBase(in:g.world,time:0)<0)
+            g.pos=g.walk(g.pos,P(0,12),0,player:true).0
+            precondition(!g.swimming && abs(g.pos.y-32)<0.01)
+            let chase=g.walk(bank,g.pos-bank,0,avoidingFurniture:true).0
+            precondition(length(chase-g.pos)<0.01)
+        }
+        precondition(!g.world.canSwimStep(from:P(159.9,20),to:P(160,20)))
+        g.pos=P(16,20)
+        let hunter=Zombie(P(16,12))
+        precondition(g.pursuit(hunter)==g.pos)
+        precondition(g.world.bridgeTarget(from:P(6,20),to:P(0,20))==P(6,27))
+        let hulls=g.world.blocks.filter{$0.center.y == -0.62 || $0.center.y == -0.58 || $0.center.y == -0.63}
+        precondition(hulls.count==12)
+        for block in hulls {
+            let point=P(block.center.x,block.center.z)
+            let radius:Float=block.center.y == -0.63 ? 11.5:block.center.y == -0.62 ? 3.3:3.7
+            precondition(g.world.landTiles.allSatisfy{g.world.tileDistance(point,$0)>=20+radius})
+        }
         precondition(g.world.crates.count==16 && !g.world.blocked(P(0,6),0.5))
         for p in g.world.crates {precondition(!g.world.blocked(p,0.5) && g.world.house(p)==nil)}
         print("Wildlife",seed,g.world.birdRoutes.count,g.world.bearTrail != nil);precondition(g.world.birdRoutes.count>=3)
@@ -243,7 +586,16 @@ func testExploration(){
         precondition(length(car.pose(car.distance).0-start)>0.29)
         let chair=g.world.furniture[1],axis=chair.room.front
         g.world.bumpFurniture(chair.position-axis*0.8,from:chair.position-axis)
-        precondition(g.world.furniture[1].offset.y>chair.offset.y)
+        precondition(g.world.furniture[1].offset.y>chair.offset.y && g.world.furniture[1].fall != .zero)
+        // Push the table sideways until pinned, then keep walking into its edge.
+        let saved=g.world.furniture
+        let table=saved[0],side=table.room.across
+        let stoppedAt=g.walk(table.position+side*(table.half.x+0.6),-side*4,0,player:true).0
+        let pushed=g.world.furniture[0]
+        precondition(pushed.offset.x<table.offset.x)
+        precondition(dot(stoppedAt-pushed.position,side)>=table.half.x+0.449)
+        precondition(g.walk(stoppedAt,side*0.2,0,player:true).0 != stoppedAt)
+        g.world.furniture=saved
         precondition(Island.bridgeX==[0,72])
         for x in -90...90 {
             let p=P(Float(x),20)
@@ -253,12 +605,13 @@ func testExploration(){
         for x in Island.bridgeX {
             for side:Float in [-1,1] {
                 let start=P(x,20+side*12),finish=P(x,20-side*12)
-                precondition(length(g.walk(start,finish-start,0).0-finish)<0.01)
+                precondition(length(g.walk(start,finish-start,0,player:true).0-finish)<0.01)
+                precondition(!g.world.water(P(x,20)))
                 var z=Zombie(start+P(6,0))
                 g.pos=finish+P(6,0)
                 for _ in 0..<260 {
                     let d=g.pursuit(z)-z.pos
-                    z.pos=g.walk(z.pos,d/max(1,length(d)/0.2),0).0
+                    z.pos=g.walk(z.pos,d/max(1,length(d)/0.2),0,avoidingFurniture:true).0
                 }
                 precondition(length(z.pos-g.pos)<0.3,"Bridge pursuit failed at \(z.pos)")
             }
@@ -300,9 +653,11 @@ func testExploration(){
             precondition(g.world.crates.allSatisfy{length(p-$0)>3})
             precondition(g.world.guides.prefix(i).allSatisfy{length(p-$0.pos)>25})
             // Follow the main road and turn onto each guide's street.
-            for target in [P(0,p.y),p] {
-                let origin=target.x==0 ? P(0,6):P(0,p.y)
+            let roadY=i==2 ? p.y-2.4:p.y
+            var origin=P(0,6)
+            for target in [P(0,roadY),P(p.x,roadY),p] {
                 let end=g.walk(origin,target-origin,0).0
+                origin=end
                 precondition(length(end-target)<0.02,"Guide route blocked at \(end) heading for \(p)")
             }
         }
@@ -321,7 +676,7 @@ func testExploration(){
             let startYaw=g.yaw
             let origin=trip.start+P(0,0.75)
             g.pos=origin
-            g.zip()
+            g.useTraversal()
             precondition(g.ride != nil && g.pos==origin && g.yaw==startYaw)
             g.advancePlayer(.zero,ZipLine.boarding/2)
             precondition(abs(g.yaw-startYaw-g.boardingTurn/2)<0.001)
@@ -333,7 +688,7 @@ func testExploration(){
             precondition(dot(g.forward,normalize(trip.end-trip.start))>0.999)
             precondition(g.ride==nil && g.pos==trip.end && g.feet==trip.to)
             precondition(g.nearbyLine==nil)
-            g.zip()
+            g.useTraversal()
             precondition(g.ride==nil)
         }
         let launch=g.world.buildings[0]

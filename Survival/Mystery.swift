@@ -15,7 +15,8 @@ extension Game {
         if fallingBox != nil && dropProgress>=1 {fallingBox=nil}
         guard time>=nextDrop else{return}
         nextDrop=(floor(time/Self.dropInterval)+1)*Self.dropInterval
-        guard !lockedGuns.isEmpty else{return}
+        // A falling box is already counted. Skip full drops without queuing them.
+        guard remainingBoxes.count<3,!lockedGuns.isEmpty else{return}
         // Aim for a visible landing on open ground near the player. Widen the
         // search behind them at the coast or when rooftops block the way.
         let heading=yaw+Float.random(in:-0.23...0.23)
@@ -44,15 +45,18 @@ extension Game {
         activeBox=i
         keys.removeAll();nextWord();mode = .mystery
     }
-    func finishBox(){
+    func finishBox(awardCoins:Bool=Int.random(in:1...5)==1){
         guard mode == .mystery,!answer.isEmpty else{return}
         recordAnswer()
-        if answer==word.text,let i=lockedGuns.randomElement(){
+        if answer != word.text {
+            note="The word was "+word.text.uppercased()+". Try another box!"
+        } else if awardCoins {
+            bag.coins+=10
+            note="You found 10 coins!"
+        } else if let i=lockedGuns.randomElement(){
             bag.guns |= 1<<i;bag.gun=i
             note="Unlocked and equipped "+weapon.name+"!"
             if lockedGuns.isEmpty {remainingBoxes.removeAll();fallingBox=nil}
-        } else {
-            note="The word was "+word.text.uppercased()+". Try another box!"
         }
         activeBox=nil;mode = .result
     }

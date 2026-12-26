@@ -98,3 +98,218 @@ extension Game {
         }
     }
 }
+
+enum Sewer {
+    static let floor:Float = -8
+    static let covers=[P(-40,-8),P(40,-8),P(40,-88),P(-40,-88)]
+    static let cells=Island.cityRoads
+    static func cell(_ p:P)->P {P(round(p.x/4),round(p.y/4))*4}
+    static func contains(_ p:P)->Bool {cells.contains(cell(p))}
+    static func clear(_ a:P,_ b:P,pad:Float=0.16)->Bool {
+        let count=max(1,Int(ceil(length(b-a)/0.25)))
+        for i in 0...count {
+            let p=a+(b-a)*(Float(i)/Float(count))
+            if !fits(p,pad) {return false}
+        }
+        return true
+    }
+    static func fits(_ p:P,_ pad:Float)->Bool {
+        contains(p+P(pad,pad)) && contains(p+P(-pad,pad)) &&
+        contains(p+P(pad,-pad)) && contains(p-P(pad,pad))
+    }
+    // One reverse search serves every pursuer until the destination cell changes.
+    struct Routes {
+        var goal=P.zero
+        var next=[P:P]()
+        mutating func waypoint(from p:P,to target:P)->P {
+            let start=Sewer.cell(p),end=Sewer.cell(target)
+            guard cells.contains(start) else{return target}
+            if start==end {return target}
+            if goal != end {
+                goal=end
+                next=[end:end]
+                var queue=[end],i=0
+                while i<queue.count {
+                    let at=queue[i]
+                    i+=1
+                    for d in [P(4,0),P(-4,0),P(0,4),P(0,-4)] {
+                        let neighbor=at+d
+                        if cells.contains(neighbor) && next[neighbor]==nil {
+                            next[neighbor]=at
+                            queue.append(neighbor)
+                        }
+                    }
+                }
+            }
+            guard let step=next[start] else{return target}
+            // Reach the centre of a junction before turning into a side passage.
+            return Sewer.clear(p,step,pad:0.55) ? step:start
+        }
+    }
+    static func walk(_ start:P,_ delta:P)->P {
+        var p=start
+        let count=max(1,Int(ceil(length(delta)/0.2)))
+        let step=delta/Float(count)
+        for _ in 0..<count {
+            for d in [P(step.x,0),P(0,step.y)] where d != .zero {
+                let next=p+d
+                if fits(next,0.55) {p=next}
+            }
+        }
+        return p
+    }
+    static func addCovers(to boxes:inout [Box]){
+        for c in covers {
+            // Overlapping strips form a flush, round iron cover with a brass rim.
+            for i in 0..<12 {
+                let a=Float(i)*Float.pi/12
+                boxes.append(Box(c,0.04,2.24,0.06,0.32,0xe4ac4a,a))
+                boxes.append(Box(c,0.08,1.96,0.04,0.3,0x253b46,a))
+            }
+            for i in -3...3 {
+                let z=Float(i)*0.21
+                boxes.append(Box(c+P(0,z),0.11,1.64-abs(z),0.03,0.095,0x607784))
+            }
+            for s:Float in [-1,1] {boxes.append(Box(c+P(s*0.37,0),0.13,0.09,0.03,1.4,0xffcf58))}
+        }
+    }
+    static let scenery:[Box] = {
+        var boxes=[Box]()
+        for c in cells {
+            let shaft=covers.contains(c)
+            let horizontal=cells.contains(c+P(4,0)) || cells.contains(c-P(4,0))
+            let vertical=cells.contains(c+P(0,4)) || cells.contains(c-P(0,4))
+            let junction=horizontal && vertical
+            func part(_ offset:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ a:Float=0,_ material:Float=0){
+                boxes.append(Box(c+offset,floor+y,w,h,d,color,a,material:material))
+            }
+            part(.zero,-0.15,4,0.3,4,0x596665)
+            if horizontal {part(.zero,0.01,4,0.02,1.2,0x20655e,0,2)}
+            if vertical {part(.zero,0.012,1.2,0.02,4,0x20655e,0,2)}
+            if !shaft {
+                part(.zero,3.86,4,0.28,4,0x263945)
+                part(.zero,3.64,0.94,0.12,0.22,junction ? 0xffb744:0xbaf6ed,0,4)
+            } else {
+                part(.zero,11,4,0.2,4,0x243240)
+            }
+            for n in [P(1,0),P(-1,0),P(0,1),P(0,-1)] {
+                let a:Float=n.x==0 ? 0:.pi/2
+                if shaft {part(n*2,7.5,4,7.1,0.18,0x384e59,a)}
+                guard !cells.contains(c+n*4) else{continue}
+                part(n*2,2,4,4,0.2,0x536470,a)
+                part(n*1.87,0.51,4,0.85,0.12,0x273f48,a)
+                part(n*1.86,1.16,4,0.085,0.11,shaft ? 0xffbb34:0x63b5ac,a)
+                if !shaft {
+                    part(n*1.69,2.94,4,0.29,0.3,0xa45b34,a)
+                    part(n*1.69,2.94,0.14,0.39,0.4,0x20333c,a)
+                    part(n*1.81,1.86,0.22,3.72,0.2,0x374751,a)
+                }
+            }
+            if shaft {
+                let side:Float=c.y == -8 ? 1:-1
+                for x:Float in [-0.51,0.51] {part(P(x,side*1.55),4.5,0.12,9,0.14,0xffae32)}
+                for i in 1...21 {part(P(0,side*1.55),Float(i)*0.42,1.02,0.09,0.12,0xffd474)}
+                part(P(0,side*1.81),2.68,1.6,0.18,0.1,0x79ffbc,0,4)
+            }
+        }
+        return boxes
+    }()
+}
+
+struct LadderTrip {
+    let descending:Bool
+    var elapsed:Float=0
+    mutating func advance(_ dt:Float)->Float {
+        elapsed+=dt
+        let progress=smoothProgress(elapsed/1.8)
+        return Sewer.floor*(descending ? progress:1-progress)
+    }
+    var finished:Bool {elapsed>=1.8}
+}
+
+extension Game {
+    var underground:Bool {ladder != nil || ground<0}
+    var nearbyCover:P? {
+        guard ladder==nil,ride==nil,jumpHeight==0,verticalSpeed==0,ground==0 || ground==Sewer.floor else{return nil}
+        return Sewer.covers.first{length(pos-$0)<=(underground ? 1.8:1.12)}
+    }
+    var ladderAction:String {underground ? "Climb out":"Enter sewer"}
+    func useTraversal(){
+        guard mode == .play,ladder==nil else{return}
+        guard let c=nearbyCover else{zip();return}
+        ladder=LadderTrip(descending:ground==0)
+        scoped=false
+        sewerAccess=c
+        pos=c
+        yaw=c.y == -8 ? .pi:0
+        levelView()
+        if dog.following {dog.waitOutside()}
+    }
+    func climbLadder(_ dt:Float){
+        guard var trip=ladder else{return}
+        ground=trip.advance(dt)
+        if trip.finished {
+            ground=trip.descending ? Sewer.floor:0
+            if trip.descending {yaw+=Float.pi}
+            ladder=nil
+        } else {ladder=trip}
+    }
+}
+
+// The bank is at zero, one unit above the water. Continue the landing
+// below bank height until the swimmer's shoulders meet the surface.
+struct WaterMotion {
+    let exitDirection:P?
+    var elapsed:Float=0
+    var duration:Float {exitDirection==nil ? 0.27:0.62}
+    var progress:Float {min(1,elapsed/duration)}
+    var immersion:Float {
+        if exitDirection != nil {return 1-smoothProgress((progress-0.12)/0.79)}
+        return progress*(1.35-0.35*progress)
+    }
+}
+
+struct Splash {
+    let center:P
+    var age:Float=0
+    static let duration:Float=0.78
+    func draw(into boxes:inout [Box]){
+        let t=age
+        for i in 0..<32 {
+            let angle=Float(i)*2.39996
+            let direction=P(cos(angle),sin(angle))
+            let launch=3.1+Float((i*7)%13)*0.27
+            let rise=t*(launch-9*t)
+            if rise<=0 {continue}
+            let p=center+direction*(0.32+t*(0.86+Float(i%5)*0.38))
+            let w:Float=0.055+0.038*Float(i%3)
+            let h=w+0.18*abs(launch-18*t)/launch
+            boxes.append(Box(p,-1+rise,w,h,w,i%3==0 ? 0x65dcee:0xe4fcff,angle))
+        }
+        for i in 0..<28 {
+            let a=Float(i)*Float.pi/14
+            let f=P(cos(a),sin(a)),r=0.36+2.1*t
+            let w=0.12*(1-t/Self.duration)
+            boxes.append(Box(center+f*r,-0.97,w,0.035,r*0.19,0xcaf8ff,a))
+        }
+    }
+}
+
+extension Game {
+    var climbingOut:Bool {waterMotion?.exitDirection != nil}
+    var immersion:Float {waterMotion?.immersion ?? (swimming ? 1:0)}
+    func updateWaterMotion(_ dt:Float){
+        if var spray=splash {
+            spray.age+=dt
+            splash=spray.age<Splash.duration ? spray:nil
+        }
+        guard var motion=waterMotion else{return}
+        let before=motion.immersion
+        motion.elapsed+=dt
+        if motion.exitDirection==nil && before<0.46 && motion.immersion>=0.46 {
+            splash=Splash(center:pos)
+            playSound?(.splash)
+        }
+        waterMotion=motion.progress<1 ? motion:nil
+    }
+}

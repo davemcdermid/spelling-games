@@ -73,7 +73,7 @@ struct Panel {
                 title("Move with the left stick. Drag the view to aim.",y-177,22)
                 title("Hold Fire to shoot. Tap your weapon to switch.",y-135)
                 title("Spell for coins and spend them in Shops.",y-93,21,mint)
-                title("Find gold boxes for weapons. Ride zip lines downhill.",y-51)
+                title("Gold boxes give weapons or coins. Ride zip lines downhill.",y-51)
                 title("Best time   "+duration(g.bestTimes.first ?? 0),y-7,20,gold)
                 add("Settings",x,y+66,588,56,"settings")
             }
@@ -87,7 +87,7 @@ struct Panel {
             }
         case .spell,.mystery:
             let box=g.mode == .mystery
-            title(box ? "MYSTERY BOX   •   ONE TRY":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
+            title(box ? "ONE TRY   •   WEAPON OR 10 COINS":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
             title(g.hint ? "Study   "+g.word.text.uppercased():g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and spell the word",y-205,22,mint)
             let letters=g.answerDisplay
             let spacing=min(42,730/CGFloat(max(1,letters.count)))
@@ -168,11 +168,12 @@ struct Panel {
         add("Shops",width-173,46,104,56,"b")
         add("Pause",width-64,46,94,56,"esc")
         if g.fallingBox != nil {add("Box incoming!",width-86,250,144,34,"",.panel,gold,15)}
-        if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
+        if g.nearbyCover != nil {add(g.ladderAction,x,122,272,54,"z",.primary)}
+        else if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
         else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
         else if let guide=g.nearbyGuide {add(guide.tip,x,122,330,44,"",.panel,mint,16)}
-        if g.scoped || abs(g.cameraPitch)>0.01 {add(g.scoped ? "Level aim":"Centre view",116,125,190,52,"r")}
+        if g.scoped {add("Level aim",116,125,190,52,"r")}
         if let index=target,g.foes.indices.contains(index){
             add("Zombie   \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,height-130,220,42,"",.panel)
         }
@@ -255,6 +256,11 @@ extension Game {
             ctx.setFillColor(door)
             ctx.fill(square(b.point(P(0,6)),b.front.x==0 ? 3.6:1.2,b.front.x==0 ? 1.2:3.6))
         }
+        if underground {
+            ctx.setFillColor(deep);ctx.fill(square(pos,84,84))
+            ctx.setFillColor(ink(0x477d81))
+            for cell in Sewer.cells {ctx.fill(square(cell,4.1,4.1))}
+        }
         ctx.restoreGState()
         func disc(_ p:CGPoint,_ size:CGFloat,_ c:CGColor){
             ctx.setFillColor(c)
@@ -286,23 +292,29 @@ extension Game {
                 ctx.rotate(by:.pi/4);bar(-1.55,-1.55,3.1,3.1,ink(0xd9a3ff))
             }
         }
-        icon(P(0,-106),"beacon");icon(P(0,119),"pier")
-        for side:Float in [-1,1] {icon(P(side*10,0),"fountain")}
-        for v in world.villages {icon(v,"market")}
-        for (p,_) in world.relics {icon(p,"relic")}
-        for i in remainingBoxes {
-            let p=screen(world.crates[i])
-            disc(p,2.85,deep)
-            ctx.setStrokeColor(ink(0xffcf42));ctx.setLineWidth(0.86);ctx.setLineCap(.round)
-            ctx.move(to:CGPoint(x:p.x-1,y:p.y-1))
-            ctx.addCurve(to:CGPoint(x:p.x,y:p.y+0.45),control1:CGPoint(x:p.x-0.6,y:p.y-3.3),control2:CGPoint(x:p.x+2.8,y:p.y-1.4))
-            ctx.strokePath()
-            disc(CGPoint(x:p.x,y:p.y+1.6),0.46,ink(0xffcf42))
+        if !underground {
+            icon(P(0,-106),"beacon");icon(P(0,119),"pier")
+            for side:Float in [-1,1] {icon(P(side*10,0),"fountain")}
+            for v in world.villages {icon(v,"market")}
+            for (p,_) in world.relics {icon(p,"relic")}
+            for i in remainingBoxes {
+                let p=screen(world.crates[i])
+                disc(p,2.85,deep)
+                ctx.setStrokeColor(ink(0xffcf42));ctx.setLineWidth(0.86);ctx.setLineCap(.round)
+                ctx.move(to:CGPoint(x:p.x-1,y:p.y-1))
+                ctx.addCurve(to:CGPoint(x:p.x,y:p.y+0.45),control1:CGPoint(x:p.x-0.6,y:p.y-3.3),control2:CGPoint(x:p.x+2.8,y:p.y-1.4))
+                ctx.strokePath()
+                disc(CGPoint(x:p.x,y:p.y+1.6),0.46,ink(0xffcf42))
+            }
         }
         let red=ink(0xff4858)
-        for z in foes {
+        for z in foes where z.underground==underground {
             let p=screen(z.pos)
             disc(p,1.99,deep);disc(p,1.49,red)
+        }
+        for c in Sewer.covers {
+            let p=screen(c)
+            disc(p,2.15,ink(0xffba42));disc(p,1.35,deep)
         }
         ctx.move(to:CGPoint(x:0,y:-3.25));ctx.addLine(to:CGPoint(x:2.72,y:2.45))
         ctx.addLine(to:CGPoint(x:0,y:1.54));ctx.addLine(to:CGPoint(x:-2.72,y:2.45));ctx.closePath()
