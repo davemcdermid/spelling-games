@@ -78,6 +78,7 @@ extension GameControls {
             else if let i=Int(k){g.buy(i-(g.tab==1 ? 2:1))}
         } else if g.mode == .play {
             switch k {
+            case " ":g.beginFire()
             case "z":g.zip()
             case "j":g.jump()
             case "g":g.equip(Weapon.grenadeIndex)

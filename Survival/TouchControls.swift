@@ -13,7 +13,7 @@ final class TouchControls {
             moveID=id;move(id,point:point,origin:origin,game:game)
         case "look" where lookID==nil:lookID=id;previous=point
         case "fire" where fireID==nil:
-            fireID=id;game.keys.insert(" ");game.shoot()
+            fireID=id;game.beginFire()
         default:break
         }
     }
@@ -69,6 +69,17 @@ func testPanel(){
             g.settingsOpen=(mode == .intro || mode == .pause) && tab==1
             g.tab=tab
             panel.layout(g,review,aim:nil,target:nil)
+            precondition(panel.acceptsTouches(for:g))
+            if mode == .shop {
+                g.tab=(tab+1)%3
+                precondition(!panel.acceptsTouches(for:g))
+                g.tab=tab
+            }
+            if mode == .pause || mode == .intro {
+                g.settingsOpen.toggle()
+                precondition(!panel.acceptsTouches(for:g))
+                g.settingsOpen.toggle()
+            }
             let buttons=panel.items.filter{!$0.action.isEmpty}
             if g.settingsOpen {
                 for choice in Season.allCases {precondition(buttons.contains{$0.action==choice.action})}

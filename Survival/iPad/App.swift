@@ -90,7 +90,6 @@ final class TouchHUD:UIView,GameControls {
     private var promptID=0
     private var scale:CGFloat=1
     private var panel=Panel(width:1024,height:768)
-    private var shown:Mode?
     var aim:P?,target:Int?
     required init?(coder:NSCoder){fatalError()}
     init(_ game:Game){
@@ -156,7 +155,7 @@ final class TouchHUD:UIView,GameControls {
     }
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?){
         for touch in touches {
-            guard shown==g.mode else{return}
+            guard panel.acceptsTouches(for:g) else{break}
             let p=point(touch)
             let action=panel.hit(p) ?? "look"
             switch action {
@@ -200,7 +199,6 @@ final class TouchHUD:UIView,GameControls {
         }
         if g.mode == .play && g.hurt>1.66 {UIColor.red.withAlphaComponent(0.2).setFill();ctx.fill(area)}
         panel.layout(g,review,aim:aim,target:target)
-        shown=g.mode
         if g.mode == .play {g.drawRadar(ctx,in:panel.radarFrame)}
         for item in panel.items {paint(item)}
     }

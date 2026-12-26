@@ -40,6 +40,30 @@ func testExploration(){
     }
     // Each ground cell must have exactly one owner, including road shoulders.
     let roads=Island(seed:17)
+    // Compare indexed queries against the original exhaustive bounds test.
+    let all=roads.blocks.map(CameraObstacle.init).filter{$0.top>0.92}
+    var checked=0,queries=0
+    for x in stride(from:-84,through:84,by:12) {
+        for z in stride(from:-96,through:84,by:12) {
+            let a=P(Float(x),Float(z)),b=a+P(-4.8,2.35)
+            let low=simd_min(a,b)-P(repeating:0.23),high=simd_max(a,b)+P(repeating:0.23)
+            func overlaps(_ box:CameraObstacle)->Bool {
+                let minPoint=box.center-box.halfSize,maxPoint=box.center+box.halfSize
+                return minPoint.x<=high.x && minPoint.y<=high.y && maxPoint.x>=low.x && maxPoint.y>=low.y
+            }
+            let expected=all.filter(overlaps)
+            var found=Set<SIMD4<Float>>()
+            let _=roads.obstacles.contains(from:a,to:b,padding:0.23){ box in
+                checked+=1
+                if overlaps(box) {found.insert(V(box.center.x,box.center.y,box.bottom,box.top))}
+                return false
+            }
+            precondition(found==Set(expected.map{V($0.center.x,$0.center.y,$0.bottom,$0.top)}))
+            queries+=1
+        }
+    }
+    precondition(checked<queries*all.count)
+    print("Obstacle checks per query:",checked/queries,"vs",all.count,"across",queries,"locations")
     var groundCells=[P:Int]()
     for block in roads.blocks where block.center.y == -1 && block.size.y==2 {
         let origin=P(block.center.x,block.center.z)-P(block.size.x,block.size.z)/2
@@ -77,7 +101,7 @@ func testExploration(){
         shooter.foes[0].pos=shooter.pos+P(0,-33)
         precondition(shooter.target()==nil)
         shooter.foes[0].pos=shooter.pos+P(0,-30)
-        shooter.world.obstacles=[CameraObstacle(Box(shooter.pos+P(0,-15),2,4,4,1,0))]
+        shooter.world.obstacles=ObstacleGrid([CameraObstacle(Box(shooter.pos+P(0,-15),2,4,4,1,0))])
         precondition(shooter.target()==nil)
         print("Passed long-range, tilted shot, cover and aim assistance checks")
     }

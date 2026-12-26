@@ -409,7 +409,7 @@ func test(){
     precondition(!capture.accepts(P(-524,0),at:71))
     print("Passed trackpad capture and recapture checks")
     let g=Game();g.testing=true;g.start()
-    precondition(g.hp==5 && g.bag.ammo==10 && g.bag.gun==0)
+    precondition(g.hp==Tuning.Player.startingHP && g.bag.ammo==10 && g.bag.gun==0)
     for word in WordList.allCases.flatMap({$0.words}) where !word.phrase.isEmpty {
         precondition(word.prompt==word.text+". "+word.phrase+" [[slnc 1000]] "+word.text+".")
     }
@@ -420,25 +420,32 @@ func test(){
     testGrenades()
     let pacing=Game()
     pacing.testing=true;pacing.start()
-    precondition(pacing.foes.count==1 && pacing.spawn==16 && pacing.zombieSpeed==1)
+    let initialDelay=Tuning.Enemies.initialInterval*Tuning.Enemies.medium.delay
+    precondition(pacing.foes.count==1 && pacing.spawn==initialDelay && pacing.zombieSpeed==Tuning.Enemies.initialSpeed)
     pacing.mode = .spell;pacing.tick(60)
-    precondition(pacing.time==0 && pacing.spawn==16)
+    precondition(pacing.time==0 && pacing.spawn==initialDelay)
     pacing.mode = .play
-    for _ in 0..<255 {pacing.tick(0.0625)}
-    precondition(pacing.foes.count==1 && pacing.hp==5)
+    pacing.spawn=0.125
     pacing.tick(0.0625)
-    precondition(pacing.spawn>14 && pacing.spawn<16)
-    for (stage,interval) in ([16,8,4,2,2] as [Float]).enumerated(){
-        pacing.time=Float(stage)*90
-        precondition(pacing.spawnInterval==interval)
-        precondition(pacing.zombieLimit==min(25,2+stage*90/7))
+    precondition(pacing.spawn==0.0625 && pacing.foes.count==1)
+    pacing.tick(0.0625)
+    precondition(pacing.spawn==pacing.spawnInterval)
+    for difficulty in Game.Difficulty.allCases {
+        pacing.difficulty=difficulty
+        pacing.time=0
+        var expected=Tuning.Enemies.initialInterval
+        for _ in 0..<5 {
+            let interval=max(expected,Tuning.Enemies.minimumInterval)*difficulty.delay
+            precondition(abs(pacing.spawnInterval-interval)<0.0001)
+            pacing.time+=Tuning.Enemies.intervalHalfLife
+            expected*=0.5
+        }
+        pacing.time=Float(difficulty.cap)*Tuning.Enemies.limitGrowthTime*difficulty.delay
+        precondition(pacing.zombieLimit==difficulty.cap)
     }
-    pacing.time=600
-    pacing.difficulty = .easy
-    precondition(pacing.spawnInterval==3 && pacing.zombieLimit==12)
-    pacing.difficulty = .hard
-    precondition(pacing.spawnInterval==1.4 && pacing.zombieLimit==40)
     pacing.difficulty = .medium
+    pacing.time=Tuning.Enemies.maxSpeed*Tuning.Enemies.secondsPerSpeedIncrease
+    precondition(pacing.zombieSpeed==Tuning.Enemies.maxSpeed)
     pacing.showLength=true
     pacing.answer="a"
     precondition(pacing.answerDisplay.count==pacing.word.text.count)
@@ -446,20 +453,37 @@ func test(){
     pacing.playSound={_ in preconditionFailure()}
     precondition(pacing.playSound == nil)
     pacing.playSound=nil
-    precondition(pacing.spawnInterval==2 && pacing.zombieLimit==25 && pacing.zombieSpeed==4)
     pacing.start()
-    precondition(pacing.foes.count==1 && pacing.spawn==16 && pacing.zombieLimit==2)
+    precondition(pacing.foes.count==1 && pacing.spawn==initialDelay && pacing.zombieLimit==Tuning.Enemies.startingLimit)
     for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         let trial=Game()
         trial.testing=true;trial.start();trial.bag.gun=gun;trial.bag.ammo=20
         trial.foes=[Zombie(P(0,-4))]
-        let shots=[10,4,2,5,2,1,3][gun]
+        let damage=trial.weapon.damage
+        let shots=(Zombie.maxHP+damage-1)/damage
         for shot in 1...shots {
             trial.cooldown=0;trial.shoot()
-            if shot<shots {precondition(trial.foes[0].hp==10-shot*[1,3,5,2,7,10,4][gun])}
+            if shot<shots {precondition(trial.foes[0].hp==Zombie.maxHP-shot*damage)}
         }
         precondition(trial.kills==1 && trial.foes.isEmpty && trial.bag.ammo==20-shots)
     }
+    let firing=Game()
+    firing.testing=true;firing.start()
+    firing.foes=[];firing.bag.gun=3
+    let initialRounds=100
+    let expectedRounds=1+Int(2/firing.weapon.delay)
+    for fps in [30,60,120] {
+        firing.bag.ammo=initialRounds
+        firing.cooldown = -10
+        firing.beginFire()
+        precondition(firing.bag.ammo==initialRounds-1 && firing.cooldown==firing.weapon.delay)
+        for _ in 0..<(fps*2) {firing.tick(1/Float(fps))}
+        firing.keys.remove(" ")
+        precondition(initialRounds-firing.bag.ammo==expectedRounds)
+        firing.tick(0.1)
+        precondition(initialRounds-firing.bag.ammo==expectedRounds)
+    }
+    print("Held fire at 30, 60 and 120 FPS:",expectedRounds,"shots in two seconds")
     let shop=Game()
     shop.testing=true;shop.start();shop.tab=1
     precondition(shop.rows.count==8)
@@ -586,15 +610,14 @@ func test(){
     g.mode = .spell;g.tick(5);precondition(g.time==0)
     g.swipe(100);precondition(g.yaw==0)
     for _ in 0..<2 {
-        g.answer="x";g.check();precondition(g.bag.coins==0 && g.reward==1)
+        g.answer="x";g.check();precondition(g.bag.coins==0 && g.reward==Tuning.Spelling.retry)
     }
-    g.answer=g.word.text;g.check();precondition(g.bag.coins==1 && g.reward>=3)
-    let n=g.reward;g.answer=g.word.text;g.check();precondition(g.bag.coins==n+1)
-    g.mode = .play;g.foes=[Zombie(g.pos)];g.tick(0.02);precondition(g.hp==2)
-    g.bag.coins=4;g.buy(0);precondition(g.hp==2 && g.bag.coins==4)
+    g.answer=g.word.text;g.check();precondition(g.bag.coins==Tuning.Spelling.retry && !g.retry)
+    let n=g.reward;g.answer=g.word.text;g.check();precondition(g.bag.coins==n+Tuning.Spelling.retry)
+    g.mode = .play;g.foes=[Zombie(g.pos)]
     let patient=Game()
     let packs=Tuning.Player.healthPacks
-    precondition(packs.count==3 && patient.rows.count==3)
+    precondition(!packs.isEmpty && patient.rows.count==packs.count)
     for (i,pack) in packs.enumerated(){
         if i>0 {
             let previous=packs[i-1]
@@ -608,24 +631,27 @@ func test(){
         precondition(patient.hp==patient.maxHP && patient.bag.coins==pack.cost)
     }
     print("Passed health pack pricing, affordability and cap checks")
-    g.bag.coins=70
-    for purchase in 1...4 {
+    // Repeated purchases must credit only the HP still missing.
+    g.hp=1
+    let purchases=(g.maxHP-1+packs[0].hp-1)/packs[0].hp
+    g.bag.coins=purchases*packs[0].cost
+    for _ in 0..<purchases {
+        let before=g.hp,gain=g.healAmount(0)
         g.buy(0)
-        precondition(g.hp==2+10*purchase && g.bag.coins==70-5*purchase)
+        precondition(g.hp==before+gain)
     }
-    precondition(g.healAmount(0)==8)
-    g.buy(0);precondition(g.hp==50 && g.bag.coins==45)
-    g.buy(0);precondition(g.hp==50 && g.bag.coins==45)
-    g.tab=1;g.buy(0);g.buy(2);g.tab=2;g.buy(1)
-    for hit in 1...17 {
+    precondition(g.hp==g.maxHP && g.bag.coins==0)
+    let damage=Tuning.Enemies.damage
+    let lethalHit=(g.maxHP+damage-1)/damage
+    for hit in 1...lethalHit {
         g.hurt=0;g.tick(0.01)
-        precondition(g.hp==max(0,50-hit*3))
-        precondition(g.mode == (hit==17 ? .dead:.play))
+        precondition(g.hp==max(0,g.maxHP-hit*damage))
+        precondition(g.mode == (hit==lethalHit ? .dead:.play))
     }
     let score=Int(g.time)
     precondition(g.bestTimes==[score])
     g.start()
-    precondition(g.bag==Bag() && g.hp==5 && g.time==0 && g.bestTimes==[score])
+    precondition(g.bag==Bag() && g.hp==Tuning.Player.startingHP && g.time==0 && g.bestTimes==[score])
     let learner=Game()
     learner.testing=true;learner.start()
     let sample=builtInWords[0]
@@ -762,7 +788,7 @@ func drawFrame(){
     if smoke && frames==87 {
         let list=game.progress.list, scores=game.bestTimes
         hud.pauseClick(NSPoint(x:hud.restartButton.midX,y:hud.restartButton.midY))
-        precondition(game.mode == .play && game.time==0 && game.hp==5 && game.foes.count==1)
+        precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.count==1)
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true

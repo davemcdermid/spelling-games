@@ -209,6 +209,10 @@ func testSounds(){
     game.answer="x";game.finishBox();precondition(cues.count==7 && cues.last == .incorrect)
     game.foes=[]
     cues.removeAll()
+    game.bag.ammo=1;game.cooldown=0
+    game.shoot()
+    precondition(game.mode == .result && game.bag.ammo==1 && cues.isEmpty)
+    game.mode = .play
     for i in Weapon.catalog.indices where i != Weapon.grenadeIndex {
         game.bag.gun=i; game.bag.ammo=1; game.cooldown=0; game.shoot()
     }

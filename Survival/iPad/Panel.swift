@@ -9,6 +9,14 @@ struct Panel {
         let frame:CGRect, text:String, action:String, style:Style, color:Int, size:CGFloat
     }
     var items=[Item]()
+    private(set) var shownMode:Mode?
+    private(set) var shownTab:Int?
+    private(set) var shownSettings:Bool?
+    // A second touch can arrive after a state change but before redraw.
+    func acceptsTouches(for game:Game)->Bool {
+        shownMode==game.mode && shownSettings==game.settingsOpen &&
+            (game.mode != .shop || shownTab==game.tab)
+    }
     let width:CGFloat,height:CGFloat
     var x:CGFloat {width/2}
     var y:CGFloat {height/2}
@@ -42,6 +50,7 @@ struct Panel {
         add("Done",x,y+143,280,48,"settings",.primary)
     }
     mutating func layout(_ g:Game,_ review:Review,aim:P?,target:Int?){
+        shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
         if g.mode == .play {

@@ -35,7 +35,7 @@ struct Island {
     var streets=Set<P>()
     var villages=[P]()
     var guides=[Guide]()
-    var obstacles=[CameraObstacle]()
+    var obstacles=ObstacleGrid()
     var walls=[(P,Float)]()
     var lines=[ZipLine]()
     var buildings=[Building]()
@@ -48,7 +48,7 @@ struct Island {
         var rng=IslandRandom(state:seed)
         phase=P(rng.between(0,6.28),rng.between(0,6.28))
         generate(&rng)
-        obstacles=blocks.map(CameraObstacle.init).filter{$0.top>0.92}
+        obstacles=ObstacleGrid(blocks.map(CameraObstacle.init).filter{$0.top>0.92})
         // Thin cables should not push the camera into first person on a ride.
         connectRoofs()
     }
@@ -242,15 +242,22 @@ class Game {
     func target(excluding hits:[Int]=[])->Int? {
         shotTarget(excluding:hits)?.index
     }
-    func shoot(){
-        guard cooldown<=0 && bag.ammo>0 else{return}
+    func beginFire(){
+        guard mode == .play,keys.insert(" ").inserted else{return}
+        shoot()
+    }
+    func shoot(overshoot:Float=0){
+        guard mode == .play,cooldown<=0 && bag.ammo>0 else{return}
         if bag.gun==Weapon.grenadeIndex {
-            guard mode == .play,grenade==nil else{return}
+            guard grenade==nil else{return}
             grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
             cooldown=weapon.delay;bag.ammo-=1
             return
         }
-        cooldown=weapon.delay; bag.ammo-=1;playSound?(weapon.sound)
+        // Only carry time from a cooldown that expired during this frame.
+        // Idle time must never accumulate into a burst on the next press.
+        cooldown=max(0,weapon.delay-overshoot)
+        bag.ammo-=1;playSound?(weapon.sound)
         var hits=[Int]()
         for _ in 0..<weapon.targets{
             guard let i=target(excluding:hits) else {break}
@@ -266,6 +273,7 @@ class Game {
     }
     func tick(_ dt:Float){
         guard mode == .play else{return}
+        let wasCooling=cooldown>0
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
         updateDrops()
         advanceGrenade(dt)
@@ -296,7 +304,7 @@ class Game {
             strideDistance=0
             if riding || parachute || v == .zero || before==pos {pace.movingTime=0}
         }
-        if keys.contains(" "){shoot()}
+        if keys.contains(" "){shoot(overshoot:wasCooling ? max(0,-cooldown):0)}
         if spawn<=0 {
             let player=pos
             foes.removeAll { length($0.pos-player)>56 }

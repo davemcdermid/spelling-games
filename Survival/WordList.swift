@@ -119,16 +119,16 @@ func testWordLists(_ store:UserDefaults){
             earned+=practice.reward
             practice.answer=practice.word.text;practice.check()
         }
-        for _ in 0..<4 {correct()}
-        precondition(practice.streak==4 && practice.skipWord() && practice.streak==0)
+        for _ in 1..<Tuning.Spelling.streakLength {correct()}
+        precondition(practice.streak==Tuning.Spelling.streakLength-1 && practice.skipWord() && practice.streak==0)
         correct()
         practice.answer="!";practice.check()
         precondition(practice.streak==0 && practice.bag.coins==earned)
         for _ in 0..<2 {
-            for _ in 0..<4 {correct()}
-            precondition(practice.streak==4 && practice.bag.coins==earned)
-            correct();earned+=10
-            precondition(practice.streak==0 && practice.bag.coins==earned && practice.note.contains("+10"))
+            for _ in 1..<Tuning.Spelling.streakLength {correct()}
+            precondition(practice.streak==Tuning.Spelling.streakLength-1 && practice.bag.coins==earned)
+            correct();earned+=Tuning.Spelling.bonus
+            precondition(practice.streak==0 && practice.bag.coins==earned && practice.note.contains("+"+String(Tuning.Spelling.bonus)))
         }
     }
     let old=ProgressLog(defaults:store).csv

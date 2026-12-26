@@ -33,16 +33,47 @@ struct CameraObstacle {
         return near<=far ? min(maximum,max(0,near-0.08)):maximum
     }
 }
+// Static scenery is built once per island. Index the full footprint so a
+// query beside a cell boundary still sees walls centred in the next cell.
+struct ObstacleGrid {
+    private var cells=[SIMD2<Int>:[CameraObstacle]]()
+    private static func cell(_ point:P)->SIMD2<Int> {
+        SIMD2(Int(floor(point.x/12)),Int(floor(point.y/12)))
+    }
+    init(_ obstacles:[CameraObstacle]=[]){
+        for box in obstacles {
+            let lo=Self.cell(box.center-box.halfSize),hi=Self.cell(box.center+box.halfSize)
+            for x in lo.x...hi.x {
+                for y in lo.y...hi.y {cells[SIMD2(x,y),default:[]].append(box)}
+            }
+        }
+    }
+    // A box may appear in multiple cells. Both queries are idempotent and
+    // can exit early without allocating a list of nearby geometry each frame.
+    func contains(from a:P,to b:P,padding:Float=0,where matches:(CameraObstacle)->Bool)->Bool {
+        let margin=P(repeating:padding)
+        let lo=Self.cell(simd_min(a,b)-margin),hi=Self.cell(simd_max(a,b)+margin)
+        for x in lo.x...hi.x {
+            for y in lo.y...hi.y {
+                if let boxes=cells[SIMD2(x,y)],boxes.contains(where:matches) {return true}
+            }
+        }
+        return false
+    }
+}
+
 extension Game {
     var cameraDirection:P {-forward+right*0.19}
     func cameraDistance()->Float {
         if scoped && mode == .play {return 0}
         let direction=cameraDirection
         var distance:Float=4.8
-        for obstacle in world.obstacles where obstacle.top>feet+0.92 && obstacle.bottom<feet+4.1 {
+        let blocked=world.obstacles.contains(from:pos,to:pos+direction*distance,padding:0.23) { obstacle in
+            guard obstacle.top>feet+0.92 && obstacle.bottom<feet+4.1 else{return false}
             distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:feet)
-            if distance<1.85 {return 0}
+            return distance<1.85
         }
+        if blocked {return 0}
         // Keep pursuing zombies from filling the lens when they approach from behind.
         for foe in foes where abs(foe.height-feet)<2.4 {
             let d=foe.pos-pos, behind=dot(d,direction)
@@ -106,9 +137,10 @@ extension Game {
         let ray=end-start
         let low=simd_min(start,end),high=simd_max(start,end)
         // Test the line of fire against the scenery at its actual elevation.
-        for obstacle in world.obstacles where obstacle.top>=low.y && obstacle.bottom<=high.y {
+        return !world.obstacles.contains(from:pos,to:point) { obstacle in
+            guard obstacle.top>=low.y && obstacle.bottom<=high.y else{return false}
             let a=obstacle.center-obstacle.halfSize,b=obstacle.center+obstacle.halfSize
-            if a.x>high.x || a.y>high.z || b.x<low.x || b.y<low.z {continue}
+            if a.x>high.x || a.y>high.z || b.x<low.x || b.y<low.z {return false}
             let minimum=SIMD3(a.x,obstacle.bottom,a.y)
             let maximum=SIMD3(b.x,obstacle.top,b.y)
             var near:Float=0.0001,far:Float=1
@@ -117,9 +149,8 @@ extension Game {
                 let t1=(maximum[axis]-start[axis])/ray[axis]
                 near=max(near,min(t0,t1));far=min(far,max(t0,t1))
             }
-            if near<=far {return false}
+            return near<=far
         }
-        return true
     }
 }
 
