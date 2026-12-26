@@ -124,6 +124,7 @@ struct Panel {
                     let skin=Skin.catalog[i]
                     detail+="   •   "+skin.detail+"   •   "+(g.bag.suit==i ? "Equipped":g.bag.suits & (1<<i) != 0 ? "Equip":"\(skin.price) coins")
                 }
+                if g.tab==0 {detail="\(i+1)    "+detail}
                 add(detail,x,y-155+CGFloat(i)*50,700,46,String(i+1))
             }
             add(g.note,x-127,y+260,470,50,"",.text,gold,17)

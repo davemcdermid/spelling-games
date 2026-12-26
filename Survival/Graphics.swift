@@ -15,11 +15,15 @@ class Scene:MTKView {
         g=game
         indices=Scenery.roundedIndices(gpu)
         super.init(frame:CGRect(x:0,y:0,width:1100,height:700),device:gpu)
+        // MTKView resolves multisampled colour to the drawable. Keep the
+        // separate shadow texture single-sampled for depth comparisons.
+        sampleCount=[4,2].first{$0<=Tuning.antialiasingSamples && gpu.supportsTextureSampleCount($0)} ?? 1
         depthStencilPixelFormat = .depth32Float
         clearColor=MTLClearColorMake(0.54,0.83,1,1)
         isPaused=true
         queue=gpu.makeCommandQueue()
         let desc=MTLRenderPipelineDescriptor()
+        desc.rasterSampleCount=sampleCount
         do {
             let lib=try gpu.makeLibrary(source:shader,options:nil)
             desc.vertexFunction=lib.makeFunction(name:"drawBox")
@@ -251,11 +255,14 @@ class Scene:MTKView {
             person(g.pos,g.yaw,false,false,0,g.feet)
             g.drawGear(into:&boxes)
         }
-        let aim=g.target()
+        let shot=g.shotTarget()
+        let aim=shot?.index
         targetIndex=aim
-        // Adjust for range and the shoulder camera without snapping sideways to a foe.
-        let sightRange=aim.map {dot(g.foes[$0].pos-g.pos,f)} ?? 12
-        aimPoint=aiming ? .zero : projectAim(g.pos+f*sightRange,camera:camera,elevation:aim.map{g.foes[$0].height} ?? g.feet)
+        // Project the same shot used for damage, accounting for shoulder offset.
+        let sightRange:Float=g.bag.gun==Weapon.grenadeIndex ? 12:g.weapon.range
+        let sightPoint=shot?.point ?? (g.pos+f*sightRange)
+        let sightHeight=shot?.height ?? (g.scopeEye+sightRange*tan(g.cameraPitch))
+        aimPoint=aiming ? .zero:projectAim(sightPoint,camera:camera,height:sightHeight)
         for guide in g.world.guides where length(guide.pos-g.pos)<36 {
             let d=g.pos-guide.pos
             person(guide.pos,atan2(d.x,-d.y),false,false,guide:guide)

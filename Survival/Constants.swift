@@ -1,13 +1,21 @@
 // Edit here and rebuild. Distances are world units, speeds are units per second,
 // durations are seconds. Keep intervals and multipliers positive.
 enum Tuning {
+    // Maximum samples per pixel for scene edges. Use 1 to disable MSAA.
+    static let antialiasingSamples=4
+    // Extra unscoped aiming tolerance per unit of distance, horizontally and
+    // vertically. 0.04 adds one unit at 25 units. Set to 0 for manual aim.
+    static let autoAimFactor:Float=0.04
     enum Dog {
-        static let approach:Float=4, followingGap:Float=1.8
+        static let approach:Float=4, followingGap:Float=3.5, separation:Float=12
         static let roamSpeed:Float=2.45, catchUpSpeed:Float=9
         static let warningRadius:Float=10, barkInterval:Float=4
     }
     enum Player {
-        static let startingHP=5, maxHP=50, healAmount=10, healCost=5
+        static let startingHP=5, maxHP=50
+        static let healthPacks:[(name:String,hp:Int,cost:Int)]=[
+            ("Bandages",10,5),("First aid kit",25,10),("Trauma kit",45,15)
+        ]
         static let walkSpeed:Float=5, sprintBoost:Float=3, accelerationTime:Float=4
         static let sprintDuration:Float=30, paceCycle:Float=60
         static let jumpSpeed:Float=7.7, gravity:Float=18

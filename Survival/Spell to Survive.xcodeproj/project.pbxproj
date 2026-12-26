@@ -195,7 +195,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/spellings.awk",
-				"$(SRCROOT)/Spellings.csv",
+				"$(SURVIVAL_WORDS)",
 				"$(SRCROOT)/SpanishY7.csv",
 				"$(SRCROOT)/EnglishY4.csv",
 				"$(SRCROOT)/iPad/Words.sh",
@@ -249,6 +249,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = iphoneos;
+				SURVIVAL_WORDS = "$(SRCROOT)/Spellings.csv";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 			};
@@ -260,6 +261,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = iphoneos;
+				SURVIVAL_WORDS = "$(SRCROOT)/Spellings.csv";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 			};

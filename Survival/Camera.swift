@@ -55,57 +55,71 @@ extension Game {
 }
 
 // Match drawBox's projection. The HUD uses a downward-positive Y axis.
-func projectAim(_ target:P, camera:[V],elevation:Float=0)->P? {
-    let eye=camera[0], right=camera[1], forward=camera[2]
+func projectAim(_ target:P,camera:[V],height:Float=1.22)->P? {
+    let eye=camera[0],right=camera[1],forward=camera[2]
     let delta=target-P(eye.x,eye.z)
-    let x=dot(delta,P(right.x,right.z)), z=dot(delta,P(forward.x,forward.z))
-    let tilt=right.w, level=sqrt(1-tilt*tilt)
-    for height:Float in [1.22,1.82] {
-        let y=height+elevation-eye.y
-        let depth=z*level-y*tilt
-        guard depth>0.06 else {continue}
-        let point=P(x/eye.w,-(y*level+z*tilt))*(forward.w/depth)
-        if abs(point.x)<1 && abs(point.y)<1 {return point}
-    }
-    return nil
+    let x=dot(delta,P(right.x,right.z)),z=dot(delta,P(forward.x,forward.z))
+    let tilt=right.w,level=sqrt(1-tilt*tilt),y=height-eye.y
+    let depth=z*level-y*tilt
+    guard depth>0.06 else{return nil}
+    let point=P(x/eye.w,-(y*level+z*tilt))*(forward.w/depth)
+    return abs(point.x)<1 && abs(point.y)<1 ? point:nil
+}
+
+struct ShotTarget {
+    let index:Int,point:P,height:Float,error:Float,distance:Float
 }
 
 extension Game {
-    // The reticle stays fixed at the centre. Use the same pitch and eye height
-    // as Metal for the shot, including when the player is jumping or upstairs.
-    func scopeTarget(excluding hits:[Int])->Int? {
-        let level=cos(scopePitch), slope=tan(scopePitch)
-        let f=forward, side=right, eye=scopeEye
-        var best=weapon.range*level
-        var target:Int?
+    var shotPitch:Float {scoped ? scopePitch:cameraPitch}
+    func shotTarget(excluding hits:[Int]=[],assist:Float=Tuning.autoAimFactor)->ShotTarget? {
+        guard bag.gun != Weapon.grenadeIndex else{return nil}
+        let f=forward,side=right,slope=tan(shotPitch),eye=scopeEye
+        let spread:Float=scoped ? 0 : bag.gun==4 ? 0.18 : hits.isEmpty ? 0:0.12
+        let radius:Float=scoped ? 0.35:0.42
+        var candidates=[ShotTarget]()
         for (i,foe) in foes.enumerated() where !hits.contains(i) {
-            let offset=foe.pos-pos
-            let ahead=dot(offset,f)
-            guard ahead>0.05 && ahead<=best && abs(dot(offset,side))<=0.35 else {continue}
-            let height=eye+ahead*slope-foe.height
-            guard height>=0 && height<=2.24 else {continue}
-            best=ahead;target=i
+            let offset=foe.pos-pos,ahead=dot(offset,f)
+            guard ahead>0.05 && ahead<=weapon.range else{continue}
+            let lateral=dot(offset,side)
+            let aimY=eye+ahead*slope
+            // Measure the miss against the body, not just a point at its centre.
+            let dx=max(0,abs(lateral)-radius)
+            let dy=max(0,foe.height-aimY,aimY-foe.height-2.24)
+            let error=length(P(dx,dy))/ahead
+            let tolerance=scoped ? 0:max(0,assist)
+            guard dx<=ahead*(spread+tolerance),dy<=ahead*tolerance else{continue}
+            let correction=lateral<0 ? -dx:dx
+            let point=pos+f*ahead+side*correction
+            let height=min(foe.height+2.24,max(foe.height,aimY))
+            let distance=length(SIMD3<Float>(point.x-pos.x,height-eye,point.y-pos.y))
+            guard distance<=weapon.range else{continue}
+            candidates.append(ShotTarget(index:i,point:point,height:height,error:error,distance:distance))
         }
-        guard let hit=target else {return nil}
-        let start=SIMD3<Float>(pos.x,eye,pos.y)
-        let ray=SIMD3<Float>(f.x,slope,f.y)
-        let end=start+ray*best
-        let low=simd_min(start,end), high=simd_max(start,end)
+        // Prefer a direct hit over an assisted one, then the nearer zombie.
+        candidates.sort{$0.error==$1.error ? $0.distance<$1.distance:$0.error<$1.error}
+        return candidates.first{clearShot(to:$0.point,height:$0.height)}
+    }
+    func clearShot(to point:P,height:Float)->Bool {
+        let start=SIMD3<Float>(pos.x,scopeEye,pos.y)
+        let end=SIMD3<Float>(point.x,height,point.y)
+        let ray=end-start
+        let low=simd_min(start,end),high=simd_max(start,end)
         // Test the line of fire against the scenery at its actual elevation.
         for obstacle in world.obstacles where obstacle.top>=low.y && obstacle.bottom<=high.y {
             let a=obstacle.center-obstacle.halfSize,b=obstacle.center+obstacle.halfSize
             if a.x>high.x || a.y>high.z || b.x<low.x || b.y<low.z {continue}
             let minimum=SIMD3(a.x,obstacle.bottom,a.y)
             let maximum=SIMD3(b.x,obstacle.top,b.y)
-            var near:Float=0.05,far=best
+            var near:Float=0.0001,far:Float=1
             for axis in 0..<3 where abs(ray[axis])>0.000001 {
                 let t0=(minimum[axis]-start[axis])/ray[axis]
                 let t1=(maximum[axis]-start[axis])/ray[axis]
                 near=max(near,min(t0,t1));far=min(far,max(t0,t1))
             }
-            if near<=far {return nil}
+            if near<=far {return false}
         }
-        return hit
+        return true
     }
 }
 

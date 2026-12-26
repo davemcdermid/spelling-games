@@ -10,9 +10,9 @@ Each run starts at sunrise. A full day and night lasts 5 minutes of active play,
 
 Look for mint exclamation marks and walk up to a guide for a tip. Mia waits near the start, Zoe in the northern city and Finn by the fishing pier. Find Kai at the western market and Ivy at the eastern market.
 
-Look for a dog with a turquoise collar trotting along the city roads, a brown bear wandering in the woods and birds flying between treetops. Walk within four units of the dog to have it follow you for the rest of the run. It barks when a zombie comes within ten units of it, with a four-second break between warnings. Turning off sound effects mutes the bark. The animals are peaceful.
+Look for a dog with a turquoise collar trotting along the city roads, a brown bear wandering in the woods and birds flying between treetops. Walk within four units of the dog outdoors to have it follow about 3.5 units behind. It waits outside when you enter a building and stops if you get more than 12 units ahead. Come back within four units outdoors to reunite. It barks when a zombie comes within ten units of it, with a four-second break between warnings. Turning off sound effects mutes the bark. The animals are peaceful.
 
-Each run generates a new island, roughly three times the previous area. The main road, lighthouse and pier stay aligned to help you navigate. Villages, tower heights, entrances, forests, beaches and mystery box locations vary. Each city block has four towers with entrances facing four different streets. Paved alleys cut through the middle. City streets are six units wide, with three-unit pavements on either side. Trees and road-facing benches line the pavements. Cars circle each block slowly and yield to you. Each run uses the driving side for your device’s region. Every indoor floor has a table, chairs, a sofa, a bookcase and a bed. Bump furniture to slide it around. Zombies must walk around it. Village cottages form rows of three, with end entrances facing the side streets and central entrances facing the market. Look for flower boxes, painted shutters and lanterns around the cottages. Fruit signs hang above the market counters. A striped awning and matching doorstep mark each entrance. Follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
+Each run generates a new island, roughly three times the previous area. The main road, lighthouse and pier stay aligned to help you navigate. Villages, tower heights, entrances, forests, beaches and mystery box locations vary. Each city block has four towers with entrances facing four different streets. Paved alleys cut through the middle. City streets are six units wide, with three-unit pavements on either side. Trees, bins and road-facing benches line the pavements. Look for travel posters between the windows and arrow signs pointing towards the main avenue. Cars circle each block slowly and yield to you. Each run uses the driving side for your device’s region. One tower per block has a brass briefcase sign over the entrance. Each office floor has two computer desks, swivel chairs, a filing cabinet and a printer. Homes and cottages have tables, chairs, sofas, bookcases and beds. Bump furniture to slide it around. Zombies must walk around it. Village cottages form rows of three, with end entrances facing the side streets and central entrances facing the market. Look for flower boxes, painted shutters and lanterns around the cottages. Fruit signs hang above the market counters. A striped awning with a scalloped edge and a matching doorstep mark each entrance. Towers have coloured window hoods, iron balcony rails and warm entrance lights. Follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
 
 Look for carved stone owls, crystal clusters, swords in boulders and walk-through arches among the birches, pines and tall broadleaf trees. These landmarks are decorative. The plaza fountains and traffic lights pause while you spell or shop.
 
@@ -35,9 +35,9 @@ Each run starts with one zombie. The next one can appear after 16 seconds. The i
 - Equip grenades with 9 or G and press Space to throw. On iPad, tap your weapon to cycle to grenades and tap Throw. It explodes on impact, damaging zombies within 5 units. Walls shield zombies from the blast. You can throw another after it explodes.
 - Tab cycles through unlocked weapons. Shift-Tab cycles backwards. Keys 2–9 equip the pistol, carbine, blaster, SMG, shotgun, sniper rifle, arc cannon or grenades once unlocked. Each weapon keeps its own ammunition. Switching keeps the remaining firing cooldown.
 - Hold F to use the scope (4× on the sniper rifle, 2× on other guns). In the scope, move the mouse or slide one finger in any direction or use I/K to aim up/down and Q/E to turn. R levels the scope. Release F to leave the scope and reset its tilt. The red sight dot grows when a zombie is on target. The scope slows turning for precision and only hits targets under the crosshair.
-- Hold Space to shoot. A red health bar marks your target and amber bars show other injured zombies. Each zombie starts with 10 HP. The pistol deals 1 damage per shot, the carbine deals 3 and the blaster deals 5 to each of up to three distinct targets. A narrow aiming margin helps with unscoped shots. The shotgun has a wider spread. Turn to face nearby zombies before firing. Shots use one round, even if they miss.
+- Hold Space to shoot. A red health bar marks your target and amber bars show other injured zombies. Each zombie starts with 10 HP. The pistol deals 1 damage per shot, the carbine deals 3 and the blaster deals 5 to each of up to three distinct targets. Unscoped shots start level. Tilt the camera to aim uphill or downhill and press R to level your aim. The red dot follows your shot. In Constants.swift, Tuning.autoAimFactor adds unscoped aim assistance in both axes. The default 0.04 allows one extra unit of error at 25 units. Set it to 0 for manual aim. The shotgun has a wider spread. Turn to face nearby zombies before firing. Shots use one round, even if they miss.
 - Press T to freeze time and practise spelling. Listen, type and press Return. Space replays the prompt and 1 shows the spelling. Press → to skip to a different word. Skipping earns no coins and adds no attempt. Earlier submissions still count. Mystery boxes cannot be skipped. A correct first attempt earns 3, 5 or 8 coins by difficulty. After a wrong answer, solving that word earns 1 coin, however many retries you need. Every five consecutive correct answers in Spell & Earn award 10 extra coins. A wrong answer, skip or leaving practice resets the streak. Replays and hints are allowed. Esc resumes survival.
-- Press B for shops. Switch with the arrow keys and press the number beside an item to buy or equip it. Each health purchase costs 5 coins and restores 10 HP, capped at 50. At full health you pay nothing. Only the equipped gun receives purchased rounds. The carbine fires faster and the blaster hits up to three targets.
+- Press B for shops. Switch with the arrow keys and press the number beside an item to buy or equip it. Bandages restore 10 HP for 5 coins, a first aid kit restores 25 HP for 10 coins and a trauma kit restores 45 HP for 15 coins. Healing stops at 50 HP. The shop shows the actual gain, and full health costs nothing. The carbine fires faster and the blaster hits up to three targets.
 - Esc pauses or resumes. Command-Q quits.
 
 Each round starts with a pistol, 10 rounds of ammunition, 3 grenades, 5/50 HP, the default skin and no coins. Spelling history and the five longest survival times are saved locally. Only active play counts towards your time. The bottom-right heart and bar show your remaining health. Each hit costs 3 HP. If you run out of ammo, earn coins with T and buy more in the Ammo Shop.
@@ -68,9 +68,9 @@ Look for purple and gold boxes across the island. Nearby boxes show up as gold q
 
 A correct answer unlocks and equips a random weapon you do not own, with five rounds. Weapons reset at the start of each round. Coins can only buy ammo, health or skins.
 
-Press B and use the arrows to select the Ammo Shop. Press the weapon number to refill any unlocked weapon without changing your current selection. On iPad, open Shops, choose Ammo and tap a row. Gun packs contain 20 rounds each. Grenade packs contain three grenades.
+Press B and use the arrows to select the Ammo Shop. Press the weapon number (2–9) to refill any unlocked weapon without changing your current selection. On iPad, open Shops, choose Ammo and tap a row. Gun packs contain 20 rounds each. Grenade packs contain three grenades.
 
-| Key | Gun | Damage per target | Max targets | Range | Pack cost (coins) |
+| Equip key | Gun | Damage per target | Max targets | Range | Pack cost (coins) |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 2 | Pistol | 1 | 1 | 32 | 2 |
 | 3 | Carbine | 3 | 1 | 32 | 4 |
@@ -85,9 +85,20 @@ Press B and use the arrows to select the Ammo Shop. Press the weapon number to r
 
 Ocean is free. Ember and Orchid cost 10 coins each. Moon Rabbit costs 25, Neon Pilot costs 40, Sun King costs 60 and Star Dragon costs 90. Skins are cosmetic, stay unlocked for the current round and can be equipped again for free.
 
-## Build
+## Build and deploy
 
-Run `sh Survival/build.sh` from the project root with Swift command line tools installed. To replace the English list at build time run `sh Survival/build.sh "/path/to/words.csv"`. The existing spellings.awk validates and embeds the list. Use the header `word,grade,phrase`. Each example should contain its target word and fit on one line without commas, double quotes or backslashes. Older two-column lists still work with word-only speech. Use unique words of 2–14 English letters, and grades easy, medium or hard. Include at least two easy, two medium and one hard word. Spanish Y7 is built from UTF-8 `Survival/SpanishY7.csv`, which adds a fourth column named `meaning` for the English clue. Rebuild after changes.
+From the project root, run these steps separately or chain them with `&&`.
+
+```sh
+./Survival/build.sh
+./Survival/deploy.sh
+```
+
+Build requires full Xcode with iOS support and a signing account. It runs the Mac tests and builds both apps without installing them. The Mac bundle is at the project root. The signed iPad release is under `Survival/build/iPad/Build/Products/Release-iphoneos`. If Xcode is installed elsewhere, set `DEVELOPER_DIR` to its Contents/Developer directory.
+
+Deploy installs the last successful pair without compiling. It copies the Mac app into /Applications and installs the iPad app on the paired physical iPad. Connect and unlock the device first. If multiple iPads are paired, use `./Survival/deploy.sh <UDID>` or set the IPAD environment variable. After changes, run build again before deploying. If the device installation fails, reconnect and rerun deploy.
+
+To replace the English list at build time run `sh Survival/build.sh "/path/to/words.csv"`. The existing spellings.awk validates and embeds the list. Use the header `word,grade,phrase`. Each example should contain its target word and fit on one line without commas, double quotes or backslashes. Older two-column lists still work with word-only speech. Use unique words of 2–14 English letters, and grades easy, medium or hard. Include at least two easy, two medium and one hard word. Spanish Y7 is built from UTF-8 `Survival/SpanishY7.csv`, which adds a fourth column named `meaning` for the English clue. Rebuild after changes.
 
 After the gameplay tests pass, the build copies the app to `/Applications/Spell to Survive.app` and keeps the project copy. Run `"./Spell to Survive.app/Contents/MacOS/Survival" --smoke` in a graphical session to check Metal rendering. The Metal shader compiles at launch.
 
@@ -95,3 +106,5 @@ After the gameplay tests pass, the build copies the app to `/Applications/Spell 
 ## Tuning gameplay
 
 Edit `Constants.swift` and rebuild the game. Changes take effect in the new build. The Mac and iPad targets share the file. For example, increase `Tuning.Dog.approach` to let the dog join from farther away or reduce `Tuning.Enemies.easy.cap` to limit Easy mode. Keep the weapon and skin lists in their existing order because inventories use their indices. Some balance tests check the original values, so review those expectations when deliberately changing the defaults.
+
+For smoother edges, the renderer uses up to 4× multisample anti-aliasing (MSAA). Set `Tuning.antialiasingSamples` to 2 for lower GPU load or 1 to disable it. The renderer falls back to a supported sample count automatically.

@@ -8,10 +8,78 @@ func testExploration(){
         precondition(point.y > -48 && heading.x == (left ? -1:1))
         precondition(dot(traffic.pose(distance+0.1).0-point,heading)>0)
     }
+    do {
+        let driver=Game()
+        driver.testing=true;driver.start()
+        var car=CityCar(center:P(20,-28),paint:0,distance:15,keepLeft:false)
+        let (center,axis)=car.pose(car.distance)
+        driver.world.traffic=[car]
+        for side in [axis,-axis,P(0,1),P(0,-1)] {
+            driver.pos=center+side*3
+            driver.advancePlayer(-side*6,0.05)
+            precondition(dot(driver.pos-center,side)>1 && !car.overlaps(driver.pos))
+        }
+        car.advance(0.05,player:center+axis*2.8,feet:0)
+        precondition(car.distance==15)
+        car.advance(0.05,player:center-axis*3,feet:0)
+        precondition(car.distance>15)
+        driver.pos=center;driver.jumpHeight=2;driver.verticalSpeed = -3
+        driver.advancePlayer(.zero,0.1)
+        precondition(driver.feet==CityCar.roofHeight)
+        driver.advancePlayer(axis*3,0.05)
+        precondition(!car.overlaps(driver.pos) && driver.feet<CityCar.roofHeight)
+        car.distance=30+3.5*Float.pi/4
+        let (turn,tangent)=car.pose(car.distance)
+        precondition(car.overlaps(turn+tangent*2) && !car.overlaps(turn+P(-tangent.y,tangent.x)*2))
+        print("Passed car collision, yielding, turning and landing checks")
+    }
     let seasons:[Season]=[.winter,.winter,.spring,.spring,.spring,.summer,.summer,.summer,.autumn,.autumn,.autumn,.winter]
     for month in 1...12 {
         precondition(Season.calendarSeason(month:month,southern:false)==seasons[month-1])
         precondition(Season.calendarSeason(month:month,southern:true)==seasons[(month+5)%12])
+    }
+    // Each ground cell must have exactly one owner, including road shoulders.
+    let roads=Island(seed:17)
+    var groundCells=[P:Int]()
+    for block in roads.blocks where block.center.y == -1 && block.size.y==2 {
+        let origin=P(block.center.x,block.center.z)-P(block.size.x,block.size.z)/2
+        for x in 0..<Int(block.size.x) {
+            for z in 0..<Int(block.size.z) {
+                let cell=origin+P(Float(x),Float(z))
+                precondition(groundCells[cell]==nil)
+                groundCells[cell]=Int(block.size.w)
+            }
+        }
+    }
+    for (cell,paint) in roads.streetCoverage() {precondition(groundCells[cell]==paint)}
+    precondition(groundCells[P(2,-28)]==0x535c73 && groundCells[P(3,-28)] != 0x535c73)
+    precondition(groundCells[P(0,8)]==0x535c73 && groundCells[P(4,8)]==0xd2a067)
+    print("Passed road width, path junction and terrain overlap checks")
+    do {
+        let shooter=Game()
+        shooter.testing=true;shooter.start()
+        shooter.foes=[Zombie(shooter.pos+P(0,-30))]
+        precondition(shooter.target()==0)
+        shooter.foes[0].height=9
+        precondition(shooter.target()==nil)
+        shooter.aimVertical(atan(9.0/30)/Tuning.Player.tiltSensitivity)
+        precondition(shooter.target()==0)
+        shooter.shoot()
+        precondition(shooter.foes[0].hp==Zombie.maxHP-shooter.weapon.damage)
+        shooter.foes[0].height=0
+        precondition(shooter.target()==nil)
+        shooter.ground=9;shooter.levelView()
+        shooter.aimVertical(-atan(9.0/30)/Tuning.Player.tiltSensitivity)
+        precondition(shooter.target()==0)
+        shooter.ground=0;shooter.levelView()
+        shooter.foes[0].pos.x=1.4
+        precondition(shooter.shotTarget(assist:0)==nil && shooter.shotTarget(assist:0.04)?.index==0)
+        shooter.foes[0].pos=shooter.pos+P(0,-33)
+        precondition(shooter.target()==nil)
+        shooter.foes[0].pos=shooter.pos+P(0,-30)
+        shooter.world.obstacles=[CameraObstacle(Box(shooter.pos+P(0,-15),2,4,4,1,0))]
+        precondition(shooter.target()==nil)
+        print("Passed long-range, tilted shot, cover and aim assistance checks")
     }
     let menu=Game()
     precondition(menu.seasonChoice == .auto && menu.season == Season.current)
@@ -184,6 +252,7 @@ func testExploration(){
         precondition(city.count==32)
         for start in stride(from:0,to:city.count,by:4) {
             let block=city[start..<start+4]
+            precondition(block.filter{$0.office}.count==1)
             precondition(Set(block.map{$0.front}).count==4)
             let center=block.reduce(P.zero){$0+$1.center}/4
             precondition(!g.world.streets.contains(center))
@@ -279,20 +348,24 @@ func testExploration(){
         precondition(!g.world.blocked(g.pos,0.45))
         precondition(g.nearbyGuide?.tip==guide.tip)
     }
-    let tower=g.world.buildings[0]
+    let tower=g.world.buildings.first{!$0.office && $0.floors>1}!
     for room in g.world.buildings {
         for floor in 0..<room.floors {
             let indices=room.items(at:Float(floor)*Building.rise)
+            let kinds=indices.map{g.world.furniture[$0].kind}
+            precondition(kinds.contains(.desk)==room.office && kinds.contains(.bed) != room.office)
+            precondition(!room.office || room.floors>1)
             precondition(indices.count==6 && indices.allSatisfy{g.world.furniture[$0].room.center==room.center})
         }
         precondition(room.items(at:room.roof).isEmpty)
     }
-    do {
-        let upper=Building.rise,lowerChair=g.world.furniture[1].offset
+    for tower in [tower,g.world.buildings.first{$0.office}!] {
+        let lower=tower.furnitureStart+1
+        let upper=Building.rise,lowerChair=g.world.furniture[lower].offset
         let i=tower.items(at:upper).lowerBound+1
         let chair=g.world.furniture[i],axis=tower.front
         g.world.bumpFurniture(chair.position-axis*0.8,from:chair.position-axis,height:upper)
-        precondition(g.world.furniture[i].offset != chair.offset && g.world.furniture[1].offset==lowerChair)
+        precondition(g.world.furniture[i].offset != chair.offset && g.world.furniture[lower].offset==lowerChair)
         let moved=g.world.furniture[i].position
         precondition(g.world.furnitureBlocks(tower,moved-axis,moved+axis,upper))
         let start=tower.point(P(-5,0)),goal=tower.center

@@ -268,6 +268,46 @@ extension Island {
 }
 
 extension Island {
+    mutating func litterBin(_ p:P,_ face:P,blue:Bool){
+        let paint=blue ? 0x197caa:0x168363,metal=0x1b3445
+        let yaw=atan2(-face.x,face.y)
+        walls.append((p,0.38))
+        blocks.append(Box(p,0.54,0.74,1.02,0.74,paint,radius:0.1))
+        blocks.append(Box(p,0.13,0.79,0.18,0.79,metal,radius:0.06))
+        blocks.append(Box(p,1.07,0.85,0.18,0.85,metal,radius:0.08))
+        blocks.append(Box(p,1.19,0.66,0.1,0.65,paint,radius:0.05))
+        for side:Float in [-1,1] {
+            let front=p+face*(side*0.38)
+            blocks.append(Box(front,0.82,0.5,0.2,0.045,0x0d1d29,yaw,radius:0.02))
+            blocks.append(Box(front,0.48,0.28,0.19,0.04,0xfff6db,yaw))
+        }
+    }
+
+    // Painted road symbol and arrow point towards the central avenue (x=0).
+    mutating func avenueSign(_ p:P){
+        let direction:Float=p.x<0 ? 1:-1
+        let white=0xfff2ce,navy=0x233b56
+        walls.append((p,0.17))
+        blocks.append(Box(p,1.48,0.14,2.96,0.14,navy))
+        blocks.append(Box(p,0.23,0.36,0.43,0.36,navy,radius:0.05))
+        blocks.append(Box(p,2.8,2.46,1.13,0.15,white,radius:0.07))
+        for face:Float in [-1,1] {
+            func mark(_ x:Float,_ y:Float,_ w:Float,_ h:Float,_ depth:Float,_ color:Int){
+                blocks.append(Box(p+P(direction*x,face*depth),2.8+y,w,h,0.04,color))
+            }
+            mark(0,0,2.31,0.99,0.09,0x126b76)
+            mark(-0.71,0,0.6,0.83,0.12,navy)
+            for edge:Float in [-1,1] {
+                mark(-0.71+edge*0.23,0,0.045,0.8,0.15,white)
+                mark(-0.71,edge*0.2,0.065,0.23,0.15,0xffc641)
+            }
+            mark(0.29,0,1.03,0.16,0.13,white)
+            for j in 0...3 {
+                mark(0.54+Float(j)*0.11,0,0.12,0.69-Float(j)*0.17,0.16,white)
+            }
+        }
+    }
+
     // Street furniture occupies the outer edge of the pavement. Keep the
     // middle of each frontage and the corners clear for doors and turns.
     mutating func cityStreets(){
@@ -287,6 +327,12 @@ extension Island {
                     blocks.append(Box(tree,3.18,2.19,1.86,2.19,shade,radius:0.74,landscape:.canopy))
                     blocks.append(Box(tree+along*0.16,4.15,1.65,1.12,1.65,0x80d64e,radius:0.51,landscape:.canopy))
                     let seat=edge-along*3.8
+                    if (n.x==0)==((i+j)%2==0) {
+                        litterBin(edge-along*1.8,n,blue:n.x+n.y>0)
+                    }
+                    if n.y != 0 && (n.y>0)==(j==1) {
+                        avenueSign(edge-along*12.6)
+                    }
                     let angle=atan2(along.y,along.x)
                     for k:Float in [-1,0,1] {
                         walls.append((seat+along*(k*0.83),0.39))
@@ -346,11 +392,27 @@ struct CityCar {
         let corner=center+(along-inward)*15
         return (corner+P(heading.y,-heading.x)*3.5,heading)
     }
+    static let roofHeight:Float=1.74
+    // Test the player's circular footprint against the rotated body, including
+    // bumpers and wheels. The same shape moves with the car around corners.
+    static func overlaps(_ player:P,at center:P,along axis:P)->Bool {
+        let offset=player-center
+        let x=max(0,abs(dot(offset,axis))-2.1)
+        let z=max(0,abs(dot(offset,P(-axis.y,axis.x)))-0.92)
+        return x*x+z*z<0.45*0.45
+    }
+    func overlaps(_ player:P)->Bool {
+        let (center,axis)=pose(distance)
+        return Self.overlaps(player,at:center,along:axis)
+    }
     mutating func advance(_ dt:Float,player:P,feet:Float){
         let next=(distance+dt*Tuning.carSpeed).truncatingRemainder(dividingBy:4*Self.quarter)
         let (p,axis)=pose(next)
         let relative=player-p
-        if feet<1.8 && abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)) {return}
+        if feet<=Self.roofHeight {
+            if Self.overlaps(player,at:p,along:axis) {return}
+            if abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)) {return}
+        }
         distance=next
     }
     func draw(into blocks:inout [Box]){
@@ -465,12 +527,20 @@ extension Game {
 }
 
 struct Companion {
-    var following=false,moving=true
+    enum State {case roaming,following,waiting}
+    var state=State.roaming
+    var following:Bool {state == .following}
+    var moving=true
+    mutating func waitOutside(){
+        state = .waiting
+        moving=false
+        trail.removeAll(keepingCapacity:true)
+    }
     var position=P.zero,heading=P(0,1)
     var height:Float=0,nextBark:Float=0
     var trail=[SIMD3<Float>]()
     func pose(_ time:Float)->(P,P){
-        if following {return (position,heading)}
+        if state != .roaming {return (position,heading)}
         let route=CityCar(center:P(-20,-28),paint:0,distance:0,keepLeft:false)
         let scale:Float=20/18.5
         let (point,axis)=route.pose(time*Tuning.Dog.roamSpeed/scale+CityCar.quarter+23)
@@ -481,11 +551,17 @@ struct Companion {
 extension Game {
     func updateDog(_ dt:Float){
         let (location,axis)=dog.pose(time)
-        if !dog.following {
-            guard feet<2 && length(pos-location)<=Tuning.Dog.approach && world.clear(location,pos) else{return}
-            dog.following=true;dog.position=location;dog.heading=axis
+        let gap=length(pos-location)
+        guard world.house(pos)==nil && ride==nil && !parachute && ground<0.1 && gap<=Tuning.Dog.separation else {
+            if dog.following {dog.waitOutside()}
+            return
         }
-        // Retrace the player's path around corners and up stairs.
+        if !dog.following {
+            guard feet<2 && gap<=Tuning.Dog.approach && world.clear(location,pos) else{return}
+            dog.state = .following
+            dog.position=location;dog.heading=axis
+        }
+        // Only record outdoor footsteps. Discard the trail when separated.
         let player=SIMD3<Float>(pos.x,ground,pos.y)
         var here=SIMD3<Float>(location.x,dog.height,location.y)
         if dog.trail.isEmpty || length(player-dog.trail.last!)>0.15 {dog.trail.append(player)}
@@ -503,7 +579,19 @@ extension Game {
                 here+=delta*(travel/dist);travel=0
             }
         }
-        dog.position=P(here.x,here.z);dog.height=here.y
+        // Keep the dog outside even if a shortcut would cross an open doorway.
+        let next=P(here.x,here.z)
+        if next != location {
+            let steps=max(1,Int(ceil(length(next-location)/0.2)))
+            for i in 1...steps {
+                let point=location+(next-location)*(Float(i)/Float(steps))
+                if world.house(point,margin:0.6) != nil {
+                    dog.waitOutside()
+                    return
+                }
+            }
+        }
+        dog.position=next;dog.height=here.y
         if time>=dog.nextBark && effects && foes.contains(where:{z in
             let distance=length(z.pos-dog.position)
             return distance*distance+pow(z.height-dog.height,2)<pow(Tuning.Dog.warningRadius,2)

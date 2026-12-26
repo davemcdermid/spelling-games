@@ -73,8 +73,9 @@ func testPanel(){
             if g.settingsOpen {
                 for choice in Season.allCases {precondition(buttons.contains{$0.action==choice.action})}
             }
-            if mode == .shop && tab==1 {
-                precondition(buttons.filter{Int($0.action) != nil}.map{$0.action}==(2...9).map(String.init))
+            if mode == .shop {
+                let start=tab==1 ? 2:1
+                precondition(buttons.filter{Int($0.action) != nil}.map{$0.action}==g.rows.indices.map{String($0+start)})
             }
             for item in buttons {
                 precondition(CGRect(x:0,y:0,width:940,height:680).contains(item.frame))

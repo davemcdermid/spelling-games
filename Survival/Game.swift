@@ -130,7 +130,12 @@ class Game {
     var word=builtInWords[0], answer="", note="", hint=false
     var retry=false
     var stick=P.zero
-    var scoped=false {didSet {if !scoped {scopePitch=0}}}
+    var scoped=false {
+        didSet {
+            if !scoped {scopePitch=0}
+            else if !oldValue {scopePitch=cameraPitch}
+        }
+    }
     var scopePitch:Float=0
     private(set) var cameraPitch:Float=0
     func levelView(){if scoped {scopePitch=0} else {cameraPitch=0}}
@@ -235,22 +240,7 @@ class Game {
         foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
     }
     func target(excluding hits:[Int]=[])->Int? {
-        if bag.gun==Weapon.grenadeIndex {return nil}
-        if scoped {return scopeTarget(excluding:hits)}
-        var best=weapon.range, index:Int?
-        for (i,zombie) in foes.enumerated() where !hits.contains(i){
-            let p=zombie.pos, d=p-pos, r=length(d)
-            guard r<=best && abs(zombie.height-feet)<2.1 else {continue}
-            let ahead=dot(d,forward)
-            guard ahead>0 else {continue}
-            // Horizontal aim is manual. Only spread weapons widen the hit zone.
-            let halfWidth:Float
-            if bag.gun==4 {halfWidth=0.4+ahead*0.18}
-            else if !hits.isEmpty {halfWidth=0.4+ahead*0.12}
-            else {halfWidth=0.42+min(0.35,ahead*0.025)}
-            if abs(dot(d,right))<=halfWidth && world.clear(pos,p,min(ground,zombie.height)){best=r;index=i}
-        }
-        return index
+        shotTarget(excluding:hits)?.index
     }
     func shoot(){
         guard cooldown<=0 && bag.ammo>0 else{return}
@@ -373,9 +363,15 @@ class Game {
             streak=0;retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()
         }
     }
-    var healAmount:Int {min(Tuning.Player.healAmount,maxHP-hp)}
+    func healAmount(_ i:Int)->Int {min(Tuning.Player.healthPacks[i].hp,maxHP-hp)}
     var rows:[String] {
-        if tab==0 {return [hp>=maxHP ? "Full health":"Restore \(healAmount) HP    •    \(Tuning.Player.healCost) coins"]}
+        if tab==0 {
+            return Tuning.Player.healthPacks.enumerated().map { i,pack in
+                let gain=healAmount(i)
+                let effect=gain==0 ? "Full health":gain<pack.hp ? "+\(gain) of \(pack.hp) HP":"+\(gain) HP"
+                return "\(pack.name)    •    \(effect)    •    \(pack.cost) coins"
+            }
+        }
         if tab==1 {return Weapon.catalog.map{$0.name}}
         return Skin.catalog.map{$0.name}
     }
@@ -387,7 +383,7 @@ class Game {
         }
         if tab==0 {
             if hp>=maxHP {note="Already healthy";return}
-            if pay(Tuning.Player.healCost){hp+=healAmount;note="Health now \(hp) / \(maxHP) HP"}
+            if pay(Tuning.Player.healthPacks[i].cost){hp+=healAmount(i);note="Health now \(hp) / \(maxHP) HP"}
         } else if tab==1 {
             guard bag.owns(i) else{note="Unlock this weapon in a mystery box";return}
             let item=Weapon.catalog[i]

@@ -2,12 +2,13 @@ import simd
 
 struct Building {
     let center:P, floors:Int, front:P
-    let furnitureStart:Int
+    let furnitureStart:Int,office:Bool
+    var layout:[(Furnishing.Kind,P)] {office ? Furnishing.officeLayout:Furnishing.homeLayout}
     func items(at height:Float)->Range<Int> {
         let floor=Int(round(height/Self.rise))
         guard floor>=0 && floor<floors && abs(height-Float(floor)*Self.rise)<0.1 else{return 0..<0}
-        let first=furnitureStart+floor*Furnishing.layout.count
-        return first..<(first+Furnishing.layout.count)
+        let first=furnitureStart+floor*layout.count
+        return first..<(first+layout.count)
     }
     // Cardinal axes keep the stair and doorway collision planes exact.
     var across:P {P(front.y,-front.x)}
@@ -44,44 +45,59 @@ extension Island {
     func house(_ p:P,margin:Float=0)->Building? {
         buildings.first{$0.contains(p,margin:margin)}
     }
-    mutating func building(_ p:P,_ n:Int,_ c:Int,front:P){
-        let house=Building(center:p,floors:n,front:front,furnitureStart:furniture.count)
+    private func towerTrim(_ facade:Int)->Int {
+        switch facade {
+        case 0xffa15a:return 0x97442e
+        case 0x51bcd4:return 0x185382
+        case 0xf87265:return 0x8b3149
+        case 0x9187dd:return 0x463678
+        case 0x39bc9e:return 0x136352
+        default:return 0x24607a
+        }
+    }
+    mutating func building(_ p:P,_ n:Int,_ c:Int,front:P,office:Bool=false){
+        let house=Building(center:p,floors:n,front:front,furnitureStart:furniture.count,office:office)
         buildings.append(house)
         for level in 0..<n {
-            for (kind,offset) in Furnishing.layout {
+            for (kind,offset) in house.layout {
                 furniture.append(Furnishing(room:house,offset:offset,kind:kind,base:Float(level)*Building.rise,back:offset.y>0 ? 1:-1))
             }
         }
         let trimColor=c==0xffda96 ? 0x157a72:c==0x8ae3cb ? 0xb53e54:c==0xff9981 ? 0x3755a2:0x9b4429
-        let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? trimColor:0x1579ae
+        let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? trimColor:towerTrim(c)
         func block(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ material:Float=0)->Box {
             Box(house.point(P(x,z)),y,front.x==0 ? w:d,h,front.x==0 ? d:w,color,material:material,landscape:color==0x687692 ? .roof:.fixed)
         }
         blocks.append(block(0,0.008,0,11.6,0.016,11.6,0xe7c596))
+        // Continuous exterior walls hide slab edges, including beside the stair opening.
+        let wallHeight=house.roof
+        let doorwayHeight=Building.rise-0.8
+        for sign:Float in [-1,1] {
+            blocks.append(block(sign*5.85,wallHeight/2,0,0.3,wallHeight,12,c))
+            blocks.append(block(sign*3.675,wallHeight/2,5.85,4.05,wallHeight,0.3,c))
+        }
+        blocks.append(block(0,wallHeight/2,-5.85,11.4,wallHeight,0.3,c))
+        blocks.append(block(0,(wallHeight+doorwayHeight)/2,5.85,3.3,wallHeight-doorwayHeight,0.3,c))
+        // Stop stone and trim inside the posts. Their faces used to coincide at 6.13.
+        let postCenter:Float=5.95, postWidth:Float=0.44
+        let trimEnd=postCenter-postWidth/2+0.02
         for floor in 0..<n {
             let y=Float(floor)*Building.rise
             let top=y+Building.rise
             let deck=floor==n-1 ? 0x687692:0xe7c596
             // A continuous floor except for the stairwell.
-            blocks.append(block(-1.8,top-0.1,0,8.4,0.2,12,deck))
+            // Overlap the inside of the wall by 0.05 without reaching its outer face.
+            blocks.append(block(-1.675,top-0.1,0,8.15,0.2,11.5,deck))
             for sign:Float in [-1,1] {
-                blocks.append(block(4.2,top-0.1,sign*4.5,3.6,0.2,3,deck))
-                blocks.append(block(sign*5.85,y+2.15,0,0.3,4.3,12,c))
-                blocks.append(block(sign*3.75,y+2.15,5.85,4.2,4.3,0.3,c))
-                blocks.append(block(0,top-0.25,sign*6,12.1,0.25,0.12,ivory))
-                blocks.append(block(sign*6,top-0.25,0,0.12,0.25,12.1,ivory))
+                blocks.append(block(4.075,top-0.1,sign*4.375,3.35,0.2,2.75,deck))
+                blocks.append(block(0,top-0.1,sign*6,trimEnd*2,0.28,0.12,ivory))
+                blocks.append(block(sign*6,top-0.1,0,0.12,0.28,trimEnd*2,ivory))
                 for pane:Float in [-3.6,3.6] {
                     blocks.append(block(pane,y+2.2,sign*5.86,2.6,2.24,0.38,dark))
                     blocks.append(block(pane,y+2.2,sign*5.86,2.31,1.94,0.42,0x3fa3cd,5))
                     blocks.append(block(sign*5.86,y+2.2,pane,0.39,2.24,2.6,dark))
                     blocks.append(block(sign*5.86,y+2.2,pane,0.43,1.94,2.31,0x3fa3cd,5))
                 }
-            }
-            blocks.append(block(0,y+2.15,-5.85,11.4,4.3,0.3,c))
-            if floor==0 {
-                blocks.append(block(0,top-0.5,5.85,3.3,0.6,0.3,c))
-            } else {
-                blocks.append(block(0,y+2.15,5.85,3.3,4.3,0.3,c))
             }
             for i in 0..<18 {
                 let z=3-(Float(i)+0.5)/3
@@ -112,6 +128,98 @@ extension Island {
             // Bright arrows on the landing point towards the stairs.
             for j in -2...2 {
                 blocks.append(block(1.6-abs(Float(j))*0.25,y+0.035,4+Float(j)*0.27,0.3,0.03,0.28,0x008964))
+            }
+        }
+        // Shallow facade pieces stay outside the floor plan and clear of the door.
+        let stone=n==1 ? 0x947668:0x50627a
+        for side:Float in [-1,1] {
+            blocks.append(block(side*(trimEnd+1.8)/2,0.31,6.06,trimEnd-1.8,0.62,0.14,stone))
+            blocks.append(block(side*6.06,0.31,0,0.14,0.62,trimEnd*2,stone))
+            blocks.append(block(side*1.76,1.78,6.08,0.22,3.54,0.16,ivory))
+            blocks.append(block(side*1.76,0.28,6.11,0.32,0.56,0.24,accent))
+            for end:Float in [-1,1] {
+                blocks.append(block(side*postCenter,wallHeight/2,end*postCenter,postWidth,wallHeight,postWidth,ivory))
+            }
+            // Rainwater pipes and metal collars on the back corners.
+            blocks.append(block(side*5.5,house.roof/2,-6.16,0.15,house.roof,0.16,dark))
+            blocks.append(block(side*5.5,0.26,-6.27,0.2,0.21,0.42,dark))
+            for floor in 0..<n {
+                let y=Float(floor)*Building.rise
+                blocks.append(block(side*5.5,y+3.84,-6.16,0.23,0.15,0.22,stone))
+            }
+        }
+        blocks.append(block(0,0.31,-6.06,trimEnd*2,0.62,0.14,stone))
+        if office {
+            // A brass briefcase on a navy plaque above the striped canopy.
+            blocks.append(block(0,4.38,6.18,1.65,1.03,0.16,dark))
+            blocks.append(block(0,4.34,6.3,1.12,0.58,0.1,0xffbd40))
+            blocks.append(block(0,4.68,6.29,0.48,0.19,0.08,0xffbd40))
+            blocks.append(block(0,4.65,6.34,0.31,0.08,0.04,dark))
+            blocks.append(block(0,4.4,6.36,1.12,0.05,0.04,0x924d1e))
+            blocks.append(block(0,4.38,6.4,0.16,0.14,0.06,ivory))
+        }
+        if n>1 {
+            for side:Float in [-1,1] {
+                // Warm wall sconces flank the striped entrance canopy.
+                blocks.append(block(side*2,2.48,6.12,0.32,0.92,0.23,dark))
+                blocks.append(block(side*2,2.48,6.27,0.21,0.63,0.15,0xffd989,7))
+                blocks.append(block(side*2,2.91,6.22,0.44,0.1,0.4,accent))
+                for end:Float in [-1,1] {
+                    blocks.append(block(side*3.6,house.roof-0.47,end*6.12,4.4,0.22,0.29,accent))
+                }
+            }
+            // Illustrated travel posters between street-facing side windows.
+            let side:Float=nearStreet(p+house.across*12,1) ? 1:-1
+            let coast=(n+Int(abs(p.x)/8))%2==0
+            func poster(_ x:Float,_ y:Float,_ w:Float,_ h:Float,_ depth:Float,_ paint:Int){
+                blocks.append(block(side*depth,y,x,0.035,h,w,paint))
+            }
+            poster(0,2.06,1.94,2.7,6.03,dark)
+            poster(0,2.06,1.81,2.56,6.06,ivory)
+            poster(0,2.27,1.6,1.91,6.09,coast ? 0xf58c64:0x56c2ce)
+            poster(-0.39,2.86,0.46,0.46,6.12,0xffde65)
+            poster(0,1.56,1.6,0.49,6.13,coast ? 0x176897:0x488444)
+            if coast {
+                poster(0.1,1.89,1.14,0.19,6.16,ivory)
+                poster(0.04,2.41,0.07,0.94,6.16,dark)
+                for j in 0..<5 {
+                    let width=0.49-Float(j)*0.09
+                    poster(0.1+width/2,2.1+Float(j)*0.16,width,0.16,6.17,ivory)
+                }
+            } else {
+                poster(0.14,1.92,0.15,0.67,6.16,0x703e29)
+                for j in 0..<4 {
+                    poster(0.14,2.09+Float(j)*0.25,1.2-Float(j)*0.28,0.25,6.19,0x125c4a)
+                }
+            }
+            poster(0,1.14,1.24,0.1,6.1,dark)
+            poster(0,0.95,0.82,0.07,6.1,accent)
+            // Alternate French balcony rails and projecting window hoods.
+            for floor in 0..<n {
+                let y=Float(floor)*Building.rise
+                for side:Float in [-1,1] {
+                    let x=side*3.6
+                    blocks.append(block(x,y+2.72,6.11,2.36,0.09,0.09,dark))
+                    blocks.append(block(x,y+1.06,-6.11,2.94,0.16,0.28,ivory))
+                    for end:Float in [-1,1] {
+                        blocks.append(block(side*6.12,y+1.06,end*3.6,0.32,0.16,2.94,ivory))
+                        blocks.append(block(side*6.11,y+2.2,end*3.6,0.08,2,0.1,dark))
+                    }
+                    if floor%2==1 {
+                        blocks.append(block(x,y+0.97,6.23,3.04,0.19,0.52,accent))
+                        for height:Float in [1.17,1.91] {
+                            blocks.append(block(x,y+height,6.44,2.9,0.09,0.09,dark))
+                        }
+                        for i in -4...4 {
+                            blocks.append(block(x+Float(i)*0.35,y+1.48,6.44,0.064,0.86,0.065,dark))
+                        }
+                        for edge:Float in [-1,1] {
+                            blocks.append(block(x+edge*1.4,y+1.91,6.23,0.09,0.09,0.45,dark))
+                        }
+                    } else {
+                        blocks.append(block(x,y+3.45,6.17,2.95,0.17,0.4,accent))
+                    }
+                }
             }
         }
         if n==1 {
@@ -153,7 +261,10 @@ extension Island {
         }
         blocks.append(block(0,0.024,6.48,2.75,0.048,0.92,accent))
         for i in -4...4 {
-            blocks.append(block(Float(i)*0.5,3.68,6.37,0.5,0.22,1.24,i%2==0 ? accent:ivory))
+            let stripe=i%2==0 ? accent:ivory
+            blocks.append(block(Float(i)*0.5,3.68,6.37,0.5,0.22,1.24,stripe))
+            blocks.append(block(Float(i)*0.5,3.47,6.94,0.49,0.24,0.1,stripe))
+            blocks.append(block(Float(i)*0.5,3.32,6.94,0.34,0.07,0.1,stripe))
         }
         for side:Float in [-1,1] {
             blocks.append(block(0,house.roof+0.3,side*5.88,12,0.6,0.24,accent))
@@ -167,13 +278,14 @@ extension Game {
         guard mode == .play, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
         verticalSpeed=Tuning.Player.jumpSpeed
     }
-    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false)->(P,Float) {
+    func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false,player:Bool=false)->(P,Float) {
         var p=origin, floorY=base
         let steps=max(1,Int(ceil(length(displacement)/0.22)))
         let delta=displacement/Float(steps)
         for _ in 0..<steps {
             for v in [P(delta.x,0),P(0,delta.y)] where v != .zero {
                 let next=p+v
+                if player && floorY+lift<CityCar.roofHeight && world.traffic.contains(where:{$0.overlaps(next)}) {continue}
                 if world.blocked(next,0.45,floorY+lift) {
                     // An avatar landing on a parapet must be able to step back inside.
                     guard let home=world.house(p,margin:0.46), floorY==home.roof,
@@ -205,7 +317,7 @@ extension Game {
         landingTime=max(0,landingTime-dt)
         if let line=ride {advanceRide(line,dt);return}
         let previous=ground
-        (pos,ground)=walk(pos,displacement,ground,jumpHeight)
+        (pos,ground)=walk(pos,displacement,ground,jumpHeight,player:true)
         if previous-ground>0.4 && world.house(pos)==nil {jumpHeight+=previous-ground}
         if verticalSpeed != 0 || jumpHeight>0 {
             verticalSpeed-=Tuning.Player.gravity*dt
@@ -214,6 +326,11 @@ extension Game {
                 verticalSpeed=max(-3,verticalSpeed)
             }
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
+            // A player dropping from a building can land on a stopped car.
+            if ground==0 && jumpHeight<=CityCar.roofHeight && world.traffic.contains(where:{$0.overlaps(pos)}) {
+                jumpHeight=CityCar.roofHeight
+                verticalSpeed=0;parachute=false
+            }
             if parachute {
                 if let roof=world.house(pos,margin:0.45),jumpHeight<=roof.roof+0.72 {
                     // Land inside the parapet so the wall cannot pin us against the stairwell.
@@ -328,8 +445,13 @@ extension Building {
 struct Furnishing {
     let room:Building
     var offset:P
-    enum Kind {case table,chair,sofa,bookcase,bed}
-    static let layout:[(Kind,P)]=[
+    enum Kind {case table,chair,sofa,bookcase,bed,desk,swivelChair,files,printer}
+    static let officeLayout:[(Kind,P)]=[
+        (.desk,P(-3,0)),(.swivelChair,P(-3,1.45)),
+        (.desk,P(-3,-3.85)),(.swivelChair,P(-3,-2.4)),
+        (.files,P(-4.55,4.86)),(.printer,P(-2.82,4.75))
+    ]
+    static let homeLayout:[(Kind,P)]=[
         (.table,P(-3,0)),(.chair,P(-3,-1.65)),(.chair,P(-3,1.65)),
         (.sofa,P(-3.75,4.55)),(.bookcase,P(-4.25,-4.95)),(.bed,P(-1.25,-4.1))
     ]
@@ -337,6 +459,10 @@ struct Furnishing {
     var position:P {room.point(offset)}
     var half:P {
         switch kind {
+        case .desk:return P(1.21,0.62)
+        case .swivelChair:return P(0.49,0.48)
+        case .files:return P(0.56,0.48)
+        case .printer:return P(0.68,0.55)
         case .table:return P(0.86,0.61)
         case .chair:return P(0.42,0.42)
         case .sofa:return P(1.38,0.61)
@@ -369,7 +495,58 @@ struct Furnishing {
             let swap=room.front.x != 0
             boxes.append(Box(p,base+y,swap ? depth:width,height,swap ? width:depth,color,radius:0.035))
         }
+        let graphite=0x273549,steel=0x889daf,paper=0xf7f6e8
         switch kind {
+        case .desk:
+            // The monitor, mouse and keyboard travel with the desk.
+            part(0,1,0,w,0.13,d,0xe9bd81)
+            for sign:Float in [-1,1] {
+                part(sign*1.07,0.48,0,0.12,0.95,1.04,graphite)
+            }
+            part(0,1.11,-0.23,0.61,0.08,0.34,graphite)
+            part(0,1.27,-0.28,0.13,0.33,0.1,steel)
+            part(0,1.69,-0.28,1.35,0.78,0.12,graphite)
+            part(0,1.7,-0.205,1.22,0.64,0.05,0x287eb9)
+            part(-0.42,1.7,-0.17,0.24,0.52,0.03,0x83e4dc)
+            for i in 0..<3 {
+                part(0.11,1.86-Float(i)*0.15,-0.17,0.65,0.065,0.03,paper)
+            }
+            part(0,1.1,0.31,1.02,0.07,0.35,graphite)
+            part(0.75,1.12,0.31,0.17,0.11,0.25,paper)
+            return
+        case .swivelChair:
+            let upholstery=Int(base/Building.rise)%2==0 ? 0x237099:0x167b73
+            part(0,0.17,0,0.86,0.09,0.13,graphite)
+            part(0,0.17,0,0.13,0.09,0.86,graphite)
+            for sign:Float in [-1,1] {
+                part(sign*0.39,0.09,0,0.14,0.15,0.14,graphite)
+                part(0,0.09,sign*0.39,0.14,0.15,0.14,graphite)
+                part(sign*0.43,0.77,0.08,0.09,0.38,0.1,steel)
+                part(sign*0.43,0.97,0,0.12,0.09,0.56,graphite)
+            }
+            part(0,0.39,0,0.16,0.44,0.16,steel)
+            part(0,0.64,0,0.81,0.17,0.8,upholstery)
+            part(0,1.13,0.38,0.82,0.98,0.17,graphite)
+            part(0,1.17,0.27,0.73,0.77,0.09,upholstery)
+            return
+        case .files:
+            part(0,1.01,0.06,w,2.02,0.84,graphite)
+            for i in 0..<4 {
+                let y=0.28+Float(i)*0.49
+                part(0,y,-0.39,1.03,0.44,0.08,steel)
+                part(0,y+0.08,-0.45,0.34,0.1,0.04,paper)
+                part(0,y-0.07,-0.45,0.44,0.07,0.06,graphite)
+            }
+            return
+        case .printer:
+            part(0,0.55,0,w,1.1,d,steel)
+            part(0,1.3,0.05,1.23,0.42,0.93,paper)
+            part(0,1.53,0.06,1.25,0.1,0.94,graphite)
+            part(0,1.31,-0.43,0.98,0.19,0.06,graphite)
+            part(0,1.27,-0.48,0.75,0.04,0.14,paper)
+            part(0,1.65,0.12,0.86,0.15,0.58,paper)
+            part(0.43,1.46,-0.43,0.2,0.07,0.05,0x4afabc)
+            return
         case .sofa:
             part(0,0.35,0,w,0.55,d,0x24385a)
             part(0,0.96,0.46,w,1.06,0.3,0x365b89)

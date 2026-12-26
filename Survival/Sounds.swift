@@ -225,14 +225,29 @@ func testSounds(){
     game.foes=[Zombie(dogStart)]
     game.updateDog(0.05)
     precondition(!game.dog.following && cues.isEmpty)
-    game.pos=dogStart+P(0,3)
+    game.pos=dogStart+P(0,Tuning.Dog.approach)
     game.updateDog(0.05);game.updateDog(0.05)
-    precondition(game.dog.following && cues == [.bark] && length(game.pos-game.dog.position)<3)
+    precondition(game.dog.following && cues == [.bark] && abs(length(game.pos-game.dog.position)-Tuning.Dog.followingGap)<0.001)
     game.time+=Tuning.Dog.barkInterval
     game.effects=false;game.updateDog(0.05)
     precondition(cues == [.bark])
     game.effects=true;game.updateDog(0.05)
     precondition(cues == [.bark,.bark])
+    let waiting=game.dog.position
+    game.pos=waiting+P(0,Tuning.Dog.separation+1)
+    game.updateDog(0.1)
+    game.time+=5
+    game.pos=waiting+P(0,Tuning.Dog.approach+1)
+    game.updateDog(0.1)
+    precondition(!game.dog.following && game.dog.pose(game.time).0==waiting && game.dog.trail.isEmpty)
+    game.pos=waiting+P(0,2);game.updateDog(0.1)
+    precondition(game.dog.following)
+    let house=game.world.buildings[0]
+    game.dog.position=house.point(P(0,9))
+    game.pos=house.point(P(0,5));game.updateDog(0.1)
+    precondition(!game.dog.following && game.dog.position==house.point(P(0,9)))
+    game.pos=house.point(P(0,7));game.updateDog(0.1)
+    precondition(game.dog.following)
     game.start();precondition(!game.dog.following)
     print("Passed sound generation and playback event checks")
 }

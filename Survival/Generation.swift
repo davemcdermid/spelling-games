@@ -36,6 +36,7 @@ extension Island {
             Guide(pos:villages[1]+P(-3.5,1.05),color:0xf05a99,tip:"Ivy • Gold boxes hold weapons!"),
             Guide(pos:P(1.4,105),color:0x8381ef,tip:"Finn • Red dots show zombies!")
         ]
+        layStreets()
         let palette=[0xffa15a,0x51bcd4,0xf87265,0x9187dd,0x39bc9e,0xffd465]
         // Each 2x2 block has one entrance on each of its four outer streets.
         // Reverse the pattern between blocks to break up the frontage.
@@ -44,11 +45,13 @@ extension Island {
                 for col in 0...1 {
                     let center=P(side*Float(20+40*col),Float(-28-40*row))
                     paveBlock(center)
+                    // One office per block, without changing the island generator's random sequence.
+                    let officeIndex=Int((seed >> (buildings.count/2)) & 3)
                     let clockwise=rng.pick([0,1])==0
                     for dx in sides {
                         for dz in sides {
                             let front=(dx==dz)==clockwise ? P(dx,0):P(0,dz)
-                            building(center+P(dx,dz)*8,rng.pick([2,3,4,5,6]),rng.pick(palette),front:front)
+                            building(center+P(dx,dz)*8,rng.pick([2,3,4,5,6]),rng.pick(palette),front:front,office:buildings.count%4==officeIndex)
                         }
                     }
                 }
@@ -64,10 +67,10 @@ extension Island {
                 }
             }
         }
-        layStreets()
         riverBridges()
         riverBanks()
         blocks.append(Box(.zero,-1.5,550,1,550,0x15bfda,material:2))
+        let paving=streetCoverage()
         for i in -33...33 {
             for j in -33...33 {
                 let p=P(Float(i),Float(j))*4
@@ -76,14 +79,9 @@ extension Island {
                 let road=streets.contains(p)
                 let sand=coast<4 && !road
                 let lane = !road && buildings.contains{$0.contains(p,margin:2.1)}
-                let color=sand ? 0xf4d487:road ? (j>0 && i != 0 ? 0xd2a067:0x535c73):0x73cf46
-                blocks.append(Box(p,-1,4,2,4,lane ? (j<0 ? 0xa4afbf:0xe6c699):color,material:road || sand || lane ? 0:1,landscape:road || sand || lane ? .fixed:.grass))
+                let color=sand ? 0xf4d487:lane ? (j<0 ? 0xa4afbf:0xe6c699):0x73cf46
+                terrainTile(p,color:color,grass: !sand && !lane,coverage:paving)
                 if road {
-                    // Widen the road surface independently of the four-unit terrain tiles.
-                    let size=streetSize(at:p)
-                    if size.x>4 || size.y>4 {
-                        blocks.append(Box(p,i==0 ? 0.003:0.002,size.x,i==0 ? 0.006:0.004,size.y,color))
-                    }
                     let across=streets.contains(p+P(4,0)) || streets.contains(p-P(4,0))
                     let along=streets.contains(p+P(0,4)) || streets.contains(p-P(0,4))
                     if j<=0 || i==0 {
@@ -98,8 +96,8 @@ extension Island {
                 let p=P(side*(j>=26 ? 2.7:3.7),Float(j)*4)
                 if inRiver(p) || streets.contains(P(side*8,p.y)) {continue}
                 if p.y > -8 || p.y < -88 {
-                    blocks.append(Box(p,0.04,1.4,0.08,3.96,0xc3d1dd))
-                    blocks.append(Box(p-P(side*0.62,0),0.07,0.2,0.14,3.96,0xf3f2e6))
+                    blocks.append(Box(p,0.04,1.4,0.08,4,0xc3d1dd))
+                    blocks.append(Box(p-P(side*0.62,0),0.07,0.2,0.14,4,0xf3f2e6))
                 }
                 if (-88 ... -8).contains(p.y) ? (p.y == -28 || p.y == -68) : abs(j)%4==2 {
                     let foot=p+P(side*0.54,0)
@@ -321,6 +319,47 @@ extension Island {
         }
         return P(repeating:Self.roadWidth)
     }
+    // Rasterise once on a one-unit grid. The avenue wins at mixed junctions,
+    // regardless of the order in which the street set is enumerated.
+    func streetCoverage()->[P:Int] {
+        var cells=[P:Int]()
+        for p in streets where !inRiver(p) {
+            let half=streetSize(at:p)/2
+            let asphalt=p.y<=0 || p.x==0
+            for x in -Int(half.x)..<Int(half.x) {
+                for z in -Int(half.y)..<Int(half.y) {
+                    let cell=p+P(Float(x),Float(z))
+                    if asphalt || cells[cell]==nil {cells[cell]=asphalt ? 0x535c73:0xd2a067}
+                }
+            }
+        }
+        return cells
+    }
+
+    // Split only at changes of surface. Road, path and grass now share one
+    // continuous ground plane instead of thin layers fighting for depth.
+    mutating func terrainTile(_ p:P,color:Int,grass:Bool,coverage:[P:Int]){
+        let corner=p-P(repeating:2)
+        var cells=[Int]()
+        for z in 0..<4 {
+            for x in 0..<4 {
+                cells.append(coverage[corner+P(Float(x),Float(z))] ?? color)
+            }
+        }
+        for i in cells.indices where cells[i] != -1 {
+            let paint=cells[i],x=i%4,z=i/4
+            var w=1,d=1
+            while x+w<4 && cells[i+w]==paint {w+=1}
+            while z+d<4 && (0..<w).allSatisfy({cells[i+d*4+$0]==paint}) {d+=1}
+            for row in 0..<d {
+                for col in 0..<w {cells[i+row*4+col] = -1}
+            }
+            let size=P(Float(w),Float(d))
+            let center=corner+P(Float(x),Float(z))+size/2
+            let lawn=grass && paint==color
+            blocks.append(Box(center,-1,size.x,2,size.y,paint,material:lawn ? 1:0,landscape:lawn ? .grass:.fixed))
+        }
+    }
     mutating func paveBlock(_ center:P){
         let width=Self.pavement
         let edge:Float=14+width
@@ -329,8 +368,8 @@ extension Island {
                 let t=Float(i)-3.5
                 let color=i%2==0 ? 0xb7c5cf:0xc3cfd7
                 let offset=(14+width/2)*side
-                blocks.append(Box(center+P(t*edge/4,offset),0.012,edge/4-0.02,0.024,width,color))
-                blocks.append(Box(center+P(offset,t*3.5),0.012,width,0.024,3.48,color))
+                blocks.append(Box(center+P(t*edge/4,offset),0.012,edge/4,0.024,width,color))
+                blocks.append(Box(center+P(offset,t*3.5),0.012,width,0.024,3.5,color))
             }
             let kerb=(edge-0.11)*side
             blocks.append(Box(center+P(0,kerb),0.036,edge*2,0.072,0.22,0xe5ebed))

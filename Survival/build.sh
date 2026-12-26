@@ -1,11 +1,18 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+mkdir -p build
+# Invalidate the previous pair until both builds and tests finish.
+: > build/ready
+words=${1:-Spellings.csv}
+case "$words" in /*) ;; *) words="$PWD/$words" ;; esac
 bundle="../Spell to Survive.app"
 app="$bundle/Contents"
 mkdir -p "$app/MacOS"
 work=$(mktemp -d)
-LC_ALL=C awk -f spellings.awk "${1:-Spellings.csv}" > "$work/Words.swift"
+trap 'rm -f "$work/Words.swift"; rmdir "$work"' EXIT
+LC_ALL=C awk -f spellings.awk "$words" > "$work/Words.swift"
 LC_ALL=C awk -v spanish=1 -f spellings.awk SpanishY7.csv >> "$work/Words.swift"
 LC_ALL=C awk -v y4=1 -f spellings.awk EnglishY4.csv >> "$work/Words.swift"
 mkdir -p "$app/Resources"
@@ -23,6 +30,11 @@ cat > "$app/Info.plist" <<PLIST
 PLIST
 swiftc -O -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"
 "$app/MacOS/Survival" --test
-destination="/Applications/Spell to Survive.app"
-ditto "$bundle" "$destination"
-echo "Installed $destination"
+echo "Building signed iPad release..."
+xcodebuild -quiet -project "Spell to Survive.xcodeproj" -scheme "Spell to Survive" \
+    -configuration Release -destination "generic/platform=iOS" \
+    -derivedDataPath "$PWD/build/iPad" -allowProvisioningUpdates \
+    "SURVIVAL_WORDS=$words" build
+test -x "build/iPad/Build/Products/Release-iphoneos/Spell to Survive.app/Spell to Survive"
+echo ready > build/ready
+echo "Both apps built. Run ./deploy.sh from Survival to install them."

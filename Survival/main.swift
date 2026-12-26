@@ -4,7 +4,24 @@ func ink(_ value:Int)->NSColor {
     NSColor(srgbRed:CGFloat(value>>16)/255,green:CGFloat(value>>8 & 255)/255,blue:CGFloat(value & 255)/255,alpha:1)
 }
 let gold=0xffd05a, mint=0x79efbc, navy=0x102338, white=0xffffff
+// AppKit can report the cursor relocation as part of the first physical
+// trackpad movement, even if the player waits before touching the trackpad.
+struct PointerCapture {
+    private let start:TimeInterval
+    private var settling=2
+    init(at time:TimeInterval){start=time}
+    mutating func accepts(_ delta:P,at time:TimeInterval)->Bool {
+        guard time>=start,delta != .zero else{return false}
+        if settling>0 {
+            guard length(delta)<100 else{return false}
+            settling-=1
+        }
+        return true
+    }
+}
+
 class HUD:NSView,GameControls {
+    private var pointerCapture=PointerCapture(at:0)
     private(set) var captured=false
     private var savedPointer:CGPoint?
     func syncPointer(){
@@ -16,11 +33,18 @@ class HUD:NSView,GameControls {
     }
     private func capturePointer(){
         guard !captured,let window=window,let screen=NSScreen.screens.first else{return}
-        let center=window.convertPoint(toScreen:convert(NSPoint(x:bounds.midX,y:bounds.midY),to:nil))
-        savedPointer=CGEvent(source:nil)?.location
+        let cursor=convert(window.mouseLocationOutsideOfEventStream,from:nil)
+        savedPointer=nil
         NSCursor.hide()
-        CGWarpMouseCursorPosition(CGPoint(x:center.x,y:screen.frame.maxY-center.y))
+        // Relative input works anywhere inside the view. Only relocate an
+        // outside cursor so that this window receives mouse-moved events.
+        if !bounds.contains(cursor) {
+            let center=window.convertPoint(toScreen:convert(NSPoint(x:bounds.midX,y:bounds.midY),to:nil))
+            savedPointer=CGEvent(source:nil)?.location
+            CGWarpMouseCursorPosition(CGPoint(x:center.x,y:screen.frame.maxY-center.y))
+        }
         CGAssociateMouseAndMouseCursorPosition(0)
+        pointerCapture=PointerCapture(at:ProcessInfo.processInfo.systemUptime)
         captured=true
     }
     func releasePointer(){
@@ -32,7 +56,9 @@ class HUD:NSView,GameControls {
     }
     override func mouseMoved(with event:NSEvent){
         guard captured else{return}
-        g.swipe(Float(event.deltaX),vertical: -Float(event.deltaY))
+        let delta=P(Float(event.deltaX),-Float(event.deltaY))
+        guard pointerCapture.accepts(delta,at:event.timestamp) else{return}
+        g.swipe(delta.x,vertical:delta.y)
     }
     override func mouseDragged(with event:NSEvent){mouseMoved(with:event)}
     var aimPoint:P?
@@ -343,7 +369,7 @@ class HUD:NSView,GameControls {
                     label(equipped ? "Equipped":owned ? "Equip":"\(skin.price) coins",x+210,top+4,15,gold)
                 }
             } else {
-                label("\(Tuning.Player.healAmount) HP for \(Tuning.Player.healCost) coins • Maximum \(g.maxHP) HP",x,y-125,15)
+                label("Health   \(g.hp) / \(g.maxHP) HP    •    \(g.bag.coins) coins",x,y-125,15)
                 for (i,row) in g.rows.enumerated(){
                     let top=y-87+CGFloat(i)*41
                     rect(x-238,top,476,36,0x203c56)
@@ -372,6 +398,16 @@ class HUD:NSView,GameControls {
 }
 
 func test(){
+    var capture=PointerCapture(at:10)
+    precondition(!capture.accepts(P(8,0),at:9))
+    precondition(!capture.accepts(.zero,at:11))
+    precondition(!capture.accepts(P(524,-120),at:60))
+    precondition(capture.accepts(P(2,-1),at:60.01))
+    precondition(capture.accepts(P(-3,4),at:60.02))
+    precondition(capture.accepts(P(130,0),at:60.03))
+    capture=PointerCapture(at:70)
+    precondition(!capture.accepts(P(-524,0),at:71))
+    print("Passed trackpad capture and recapture checks")
     let g=Game();g.testing=true;g.start()
     precondition(g.hp==5 && g.bag.ammo==10 && g.bag.gun==0)
     for word in WordList.allCases.flatMap({$0.words}) where !word.phrase.isEmpty {
@@ -524,7 +560,7 @@ func test(){
     g.swipe(-100);g.scoped=false
     let miss=Game()
     miss.testing=true;miss.start();miss.bag.ammo=Weapon.catalog.count
-    miss.foes=[Zombie(P(0,6.5)),Zombie(P(1,6)),Zombie(P(2.3,-3))]
+    miss.foes=[Zombie(P(0,6.5)),Zombie(P(1,6)),Zombie(P(5,-3))]
     for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         miss.bag.gun=gun;miss.cooldown=0
         let ammo=miss.bag.ammo
@@ -532,10 +568,10 @@ func test(){
         precondition(miss.bag.ammo==ammo-1 && miss.foes.allSatisfy{$0.hp==10})
     }
     miss.bag.gun=0;miss.foes=[Zombie(P(0.55,-3))]
-    precondition(miss.target()==0)
+    precondition(miss.shotTarget(assist:0.04)?.index==0)
     miss.scoped=true;precondition(miss.target()==nil)
     miss.scoped=false;miss.foes[0].pos.x=0.9
-    precondition(miss.target()==nil)
+    precondition(miss.shotTarget(assist:0.04)==nil)
     miss.bag.gun=4;precondition(miss.target()==0)
     let movement=Game()
     movement.testing=true
@@ -556,12 +592,28 @@ func test(){
     let n=g.reward;g.answer=g.word.text;g.check();precondition(g.bag.coins==n+1)
     g.mode = .play;g.foes=[Zombie(g.pos)];g.tick(0.02);precondition(g.hp==2)
     g.bag.coins=4;g.buy(0);precondition(g.hp==2 && g.bag.coins==4)
+    let patient=Game()
+    let packs=Tuning.Player.healthPacks
+    precondition(packs.count==3 && patient.rows.count==3)
+    for (i,pack) in packs.enumerated(){
+        if i>0 {
+            let previous=packs[i-1]
+            precondition(pack.cost>previous.cost && pack.hp*previous.cost>previous.hp*pack.cost)
+        }
+        patient.hp=1;patient.bag.coins=pack.cost-1;patient.buy(i)
+        precondition(patient.hp==1 && patient.bag.coins==pack.cost-1)
+        patient.bag.coins=pack.cost;patient.buy(i)
+        precondition(patient.hp==min(patient.maxHP,1+pack.hp) && patient.bag.coins==0)
+        patient.hp=patient.maxHP-1;patient.bag.coins=pack.cost*2;patient.buy(i);patient.buy(i)
+        precondition(patient.hp==patient.maxHP && patient.bag.coins==pack.cost)
+    }
+    print("Passed health pack pricing, affordability and cap checks")
     g.bag.coins=70
     for purchase in 1...4 {
         g.buy(0)
         precondition(g.hp==2+10*purchase && g.bag.coins==70-5*purchase)
     }
-    precondition(g.healAmount==8)
+    precondition(g.healAmount(0)==8)
     g.buy(0);precondition(g.hp==50 && g.bag.coins==45)
     g.buy(0);precondition(g.hp==50 && g.bag.coins==45)
     g.tab=1;g.buy(0);g.buy(2);g.tab=2;g.buy(1)
@@ -715,7 +767,7 @@ func drawFrame(){
     }
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1
-    if smoke && frames==90 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames);app.terminate(nil)}
+    if smoke && frames==90 {precondition(completedFrames>0);print("Completed Metal frames",completedFrames,"samples per pixel",scene.sampleCount);app.terminate(nil)}
 }
 let driver=FrameDriver()
 scene.delegate=driver
