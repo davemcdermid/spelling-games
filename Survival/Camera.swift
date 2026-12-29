@@ -152,7 +152,9 @@ extension Game {
             let lateral=dot(offset,side)
             let dx=max(0,abs(lateral)-radius)
             let base=foe.bodyBase(in:world,time:time)
-            let bottom=underground ? base:max(-1,base),top=base+2.24
+            let bottom=foe.emergence(time)<1 ? max(0,base):underground ? base:max(-1,base)
+            let top=base+2.24
+            guard top>bottom else{continue}
             // A tilted shot can cross the front of the head before it rises
             // above the centre. Clip the ray to the body's depth and height.
             let front=max(0.05,ahead-0.35),back=ahead+0.35

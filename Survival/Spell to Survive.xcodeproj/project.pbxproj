@@ -60,10 +60,8 @@
 		A00000000000000000000016 /* iPad/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = iPad/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000016 /* ZombieMoan.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ZombieMoan.wav; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000040 /* Woof.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = Woof.wav; sourceTree = SOURCE_ROOT; };
-		A00000000000000000000017 /* Spellings.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Spellings.csv; sourceTree = SOURCE_ROOT; };
-		A00000000000000000000018 /* SpanishY7.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = SpanishY7.csv; sourceTree = SOURCE_ROOT; };
-		A00000000000000000000091 /* EnglishY4.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = EnglishY4.csv; sourceTree = SOURCE_ROOT; };
-		A00000000000000000000019 /* spellings.awk */ = {isa = PBXFileReference; lastKnownFileType = text; path = spellings.awk; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000017 /* Word Lists */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Word Lists"; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000019 /* Tools/words.py */ = {isa = PBXFileReference; lastKnownFileType = text; path = Tools/words.py; sourceTree = SOURCE_ROOT; };
 		A0000000000000000000001A /* iPad/Words.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = iPad/Words.sh; sourceTree = SOURCE_ROOT; };
 		A0000000000000000000001B /* iPad/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = iPad/Info.plist; sourceTree = SOURCE_ROOT; };
 		A0000000000000000000001C /* Spell to Survive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Spell to Survive.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -112,10 +110,8 @@
 				A00000000000000000000016 /* iPad/Assets.xcassets */,
 				B00000000000000000000016 /* ZombieMoan.wav */,
 				B00000000000000000000040 /* Woof.wav */,
-				A00000000000000000000017 /* Spellings.csv */,
-				A00000000000000000000018 /* SpanishY7.csv */,
-				A00000000000000000000091 /* EnglishY4.csv */,
-				A00000000000000000000019 /* spellings.awk */,
+				A00000000000000000000017 /* Word Lists */,
+				A00000000000000000000019 /* Tools/words.py */,
 				A0000000000000000000001A /* iPad/Words.sh */,
 				A0000000000000000000001B /* iPad/Info.plist */,
 				A00000000000000000000015 /* Words.swift */,
@@ -197,11 +193,10 @@
 			buildActionMask = 2147483647;
 			files = (
 			);
+			alwaysOutOfDate = 1;
 			inputPaths = (
-				"$(SRCROOT)/spellings.awk",
-				"$(SURVIVAL_WORDS)",
-				"$(SRCROOT)/SpanishY7.csv",
-				"$(SRCROOT)/EnglishY4.csv",
+				"$(SRCROOT)/Word Lists",
+				"$(SRCROOT)/Tools/words.py",
 				"$(SRCROOT)/iPad/Words.sh",
 			);
 			name = "Compile spelling lists";
@@ -253,7 +248,6 @@
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = iphoneos;
-				SURVIVAL_WORDS = "$(SRCROOT)/Spellings.csv";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 			};
@@ -265,7 +259,6 @@
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = iphoneos;
-				SURVIVAL_WORDS = "$(SRCROOT)/Spellings.csv";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 			};

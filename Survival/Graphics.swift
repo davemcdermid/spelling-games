@@ -116,6 +116,8 @@ class Scene:MTKView {
         camera.append(V(f.x*cos(angle),sin(angle),f.y*cos(angle),0))
         camera.append(Lighthouse.lamp)
         camera.append(Lighthouse.beam(g.time,night:daylight.moon.w))
+        camera.append(V(Stadium.center.x,Stadium.center.y,Stadium.mastOffset.x,Stadium.mastOffset.y))
+        camera.append(V(Stadium.aim,Stadium.lampHeight))
         let cameraBytes=camera.count*MemoryLayout<V>.stride
         boxes.removeAll(keepingCapacity:true)
         if !g.underground {
@@ -127,13 +129,16 @@ class Scene:MTKView {
             g.drawCrates(&boxes)
         }
         if let grenade=g.grenade,(grenade.height<0)==g.underground {grenade.draw(into:&boxes)}
-        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false){
-            let skin=enemy ? 0x8ed637:0xffbb80
-            let shirt=guide?.color ?? (enemy ? 0x854acb:Skin.catalog[g.bag.suit].color)
+        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil){
+            let skin=look?.skin ?? 0xffbb80
+            let shirt=guide?.color ?? look?.shirt ?? Skin.catalog[g.bag.suit].color
             let dark=0x192744
             let stride=g.strideDistance/1.45+(g.leftFoot ? 0:1)
-            let phase:Float=guide != nil ? (guide?.direction == .zero ? 0:g.time*6):(enemy ? g.time*6+p.x*0.34:stride*Float.pi)
-            let swing:Float=sin(phase)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
+            let phase:Float
+            if let look {phase=g.time*look.cadence+look.phase}
+            else if let guide {phase=guide.direction == .zero ? 0:g.time*6}
+            else {phase=stride*Float.pi}
+            let swing:Float=sin(phase)*smoothProgress((rise-0.84)/0.16)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
             let player = !enemy && guide==nil && g.ride==nil
             let falling=dead && player
             let fall=falling ? smoothProgress((g.deathTime-0.13)/0.84):0
@@ -174,6 +179,13 @@ class Scene:MTKView {
                     }
                     segment(hip,knee);segment(knee,foot)
                     boxes.append(Box(p+g.right*x-g.forward*(foot.y-0.06),bob+foot.x,0.4,0.26,0.51,dark,a,radius:0.07,pitch:0.25*fall))
+                } else if rise<1 {
+                    let tuck=sin(Float.pi*smoothProgress((rise-(side>0 ? 0.4:0.55))/0.6))
+                    let knee=P(0.45+0.25*tuck,-0.5*tuck)
+                    let foot=P(0.14+0.39*tuck,-0.12*tuck)
+                    limb(x,P(0.8,0),knee,0.34,0x294878)
+                    limb(x,knee,foot,0.3,0x294878)
+                    part(x,foot.x,foot.y-0.06,0.4,0.23,0.52,dark,0.07)
                 } else if exiting {
                     let lift=sin(Float.pi*smoothProgress((pull-(side>0 ? 0.06:0.27))/0.72))
                     let knee=P(0.45+0.4*lift,-0.48*lift)
@@ -203,6 +215,19 @@ class Scene:MTKView {
                     limb(arm,P(1.43,0),elbow,0.29,shirt)
                     limb(arm,elbow,hand,0.25,skin)
                     part(arm,hand.x,hand.y,0.29,0.26,0.28,skin,0.08)
+                } else if rise<1 {
+                    // Stagger the reaching hands, then brace them at ground level.
+                    let delay:Float=side>0 ? 0:0.11
+                    let grab=smoothProgress((rise-delay)/0.16)
+                    let plant=smoothProgress((rise-delay-0.15)/0.21)
+                    let release=smoothProgress((rise-0.6-delay)/0.28)
+                    let reachY:Float=1.35+1.12*grab
+                    let planted=reachY+(0.12-bob-reachY)*plant
+                    let hand=P(planted+(1.34-planted)*release,-0.18-0.58*plant)
+                    let elbow=P((1.42+hand.x)/2+0.16*plant,-0.1-0.3*release)
+                    limb(arm,P(1.42,0),elbow,0.3,shirt)
+                    limb(arm,elbow,hand,0.26,skin)
+                    part(arm,hand.x,hand.y,0.34,0.3,0.31,skin,0.08)
                 } else if exiting {
                     let release=smoothProgress((pull-0.56)/0.4)
                     let hand=P(max(0.65,0.12-bob)+0.34*release,-0.69+0.44*release)
@@ -245,12 +270,27 @@ class Scene:MTKView {
             part(0,1.105,0,0.82,0.78,0.51,shirt,0.09)
             part(0,0.8,0,0.84,0.14,0.53,dark)
             part(0,1.82,0,0.79,0.72,0.73,skin,0.19)
-            if enemy {
+            if let look {
                 part(0,1.65,-0.36,0.29,0.095,0.04,0x2d4232,0.018)
                 part(-0.08,1.67,-0.385,0.06,0.075,0.025,0xfff6d2)
-                part(0,2.13,0.02,0.81,0.24,0.75,0x154750,0.11)
-                part(-0.18,2.05,-0.32,0.23,0.21,0.13,0x154750,0.05)
-                part(0,1.26,-0.26,0.21,0.2,0.04,0xffbf27)
+                part(0,2.13,0.02,0.81,0.24,0.75,look.hair,0.11)
+                switch look.fringe {
+                case 0,1:
+                    part(look.fringe==0 ? -0.21:0.21,2.05,-0.32,0.23,0.21,0.13,look.hair,0.05)
+                case 2:
+                    for x:Float in [-0.26,0,0.26] {
+                        part(x,2.04,-0.32,0.14,0.16,0.14,look.hair,0.04)
+                    }
+                default:
+                    part(0,2.23,0,0.16,0.13,0.6,look.hair,0.06)
+                }
+                switch look.patch {
+                case 0:part(0,1.26,-0.26,0.21,0.2,0.04,0xffbf27)
+                case 1:part(-0.2,1.24,-0.26,0.23,0.18,0.04,0xbca6ed)
+                case 2:
+                    for y:Float in [1.09,1.23] {part(0,y,-0.26,0.8,0.065,0.04,0xffbc62)}
+                default:part(0,1.42,-0.26,0.48,0.11,0.04,0xfce4a4)
+                }
                 if marked || hp<Zombie.maxHP {
                     let fill=1.16*Float(hp)/Float(Zombie.maxHP)
                     let axis=g.right
@@ -307,7 +347,7 @@ class Scene:MTKView {
                 case 6:
                     for side:Float in [-1,1] {
                         part(side*0.33,2.37,0,0.18,0.45,0.19,0xffaf32,0.085,0.34)
-                        for i in 0...4 {
+                        for i in 0...4 where !g.parachute {
                             let t=Float(i)
                             let z:Float=0.37+t*(0.068+0.04*sin(g.time*4))
                             let y:Float=1.47+t*0.105
@@ -352,7 +392,22 @@ class Scene:MTKView {
             for rat in Sewer.rats(at:g.time) {rat.draw(at:g.time,into:&boxes)}
         }
         for (i,zombie) in g.foes.enumerated() where zombie.underground==g.underground {
-            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil)
+            let rise=zombie.emergence(g.time)
+            if rise<1 {
+                // A broken rim and two bursts of earth settle as the feet emerge.
+                let fade=1-smoothProgress((rise-0.64)/0.36)
+                for j in 0..<16 {
+                    let angle=Float(j)*2.4
+                    let radial=P(cos(angle),sin(angle))
+                    let t=smoothProgress((rise-Float(j%4)*0.06)/0.48)
+                    let arc=4*t*(1-t)
+                    let size=(0.14+Float(j%3)*0.05)*fade
+                    let distance=0.38+t*(0.36+0.13*Float(j%5))
+                    let y=0.045*fade+arc*(0.35+Float(j%4)*0.17)
+                    boxes.append(Box(zombie.pos+radial*distance,y,size,size*0.8,size,j%2==0 ? 0x704129:0xb37845,angle,pitch:angle+t*5))
+                }
+            }
+            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
         }
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count

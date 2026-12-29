@@ -1,6 +1,6 @@
 # Spell to Survive
 
-Open the app on an Apple silicon Mac and press Return. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. An east–west river separates the city from the villages. Cross on the red main avenue bridge or the teal bridge 72 units east. Both players and zombies use the bridges. The southern road ends at a fishing pier. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. The mint arrow points ahead. Red dots show zombies and gold question marks show supplies. Blue-grey buildings are towers and tan buildings are cottages. Mint marks show their entrances. Look for blue rings at fountains, striped market stalls, a lighthouse, a pier and purple diamonds at forest relics. Blue water and tan bridges mark the river crossings.
+Open the app on an Apple silicon Mac and press Return. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. An east–west river separates the city from the villages. Cross on the red main avenue bridge or follow the riverbank paths to the purple bridge 168 units west or the teal bridge 168 units east. Both players and zombies use the bridges. The southern road ends at a fishing pier. Face out to sea at the tip and jump to dive in. Swim along either side to return to the beach. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. Press **M** during play or tap the iPad radar to pause and see the full island with north at the top. Press **M** or **Esc**, or tap **Back to island**, to resume. The mint arrow points ahead. Red dots show zombies and gold question marks show supplies. Blue-grey buildings are towers and tan buildings are cottages. Mint marks show their entrances. Look for blue rings at fountains, striped market stalls, a lighthouse, a pier and purple diamonds at forest relics. Blue water and tan bridges mark the river crossings.
 
 Open Settings from the start or pause screen. Easy allows up to 12 zombies and increases the time between spawns by 50%. Medium keeps the original pacing and 25-zombie limit. Hard allows up to 40 and shortens the interval by 30%. Lowering the limit leaves existing zombies in play. Word length shows a blank for each remaining letter, including in mystery boxes. Sound effects can be muted while spoken prompts stay on. Settings are saved on this device and restored when you reopen the game.
 
@@ -10,9 +10,11 @@ Each run starts at sunrise. A full day and night lasts 5 minutes of active play,
 
 Look for mint exclamation marks and walk up to a guide for a tip. Guides wander and stop to chat when you approach. Mia stays near the start, Zoe in the northern city and Finn by the fishing pier. Find Kai at the western market and Ivy at the eastern market. Sam and Bea roam the central city streets. Ten rats scurry through the sewers.
 
-Look for a dog with a turquoise collar trotting along the city roads, a brown bear wandering in the woods and birds flying between treetops. Walk within four units of the dog outdoors to have it follow about 3.5 units behind. It waits outside when you enter a building and stops if you get more than 12 units ahead. Come back within four units outdoors to reunite. It barks when a zombie comes within ten units of it, with a four-second break between warnings. Turning off sound effects mutes the bark. The animals are peaceful.
+Four single-storey homes face the city’s northern road. Two ducks paddle east of the main bridge. Watch from the pier for a whale that circles the island every three minutes.
 
-Each run generates a new island, roughly three times the previous area. The main road, lighthouse and pier stay aligned to help you navigate. Villages, tower heights, entrances, forests, beaches and mystery box locations vary. Each city block has four towers with entrances facing four different streets. Paved alleys cut through the middle. City streets are six units wide, with three-unit pavements on either side. Trees, bins and road-facing benches line the pavements. Look for travel posters between the windows and arrow signs pointing towards the main avenue. Cars circle each block slowly and yield to you. Each run uses the driving side for your device’s region. One tower per block has a brass briefcase sign over the entrance. Each office floor has two computer desks, swivel chairs, a filing cabinet and a printer. Homes and cottages have tables, chairs, sofas, bookcases and beds. You and the zombies can push furniture. Dining chairs and swivel chairs topple on the first push and slide on their sides after that. Zombies try to go around furniture they cannot move. Village cottages form rows of three, with end entrances facing the side streets and central entrances facing the market. Look for flower boxes, painted shutters and lanterns around the cottages. Fruit signs hang above the market counters. A striped awning with a scalloped edge and a matching doorstep mark each entrance. Towers have coloured window hoods, iron balcony rails and warm entrance lights. Follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
+Look for a dog with a turquoise collar trotting along the city roads, two brown bears roaming separate patches of woodland and birds flying between treetops. Walk within four units of the dog outdoors to have it follow about 3.5 units behind. It waits outside when you enter a building and stops if you get more than 12 units ahead. Come back within four units outdoors to reunite. It barks when a zombie comes within ten units of it, with a four-second break between warnings. Turning off sound effects mutes the bark. The animals are peaceful.
+
+Each run generates a new island, roughly 448 units from north to south. The main road, lighthouse and pier stay aligned to help you navigate. Ten single-storey cottages line the road north from the city towards the lighthouse. Villages, tower heights, entrances, forests, beaches and mystery box locations vary. Each of the twelve city blocks has four towers with entrances facing four different streets. Paved alleys cut through the middle. City streets are six units wide, with three-unit pavements on either side. Trees, bins and road-facing benches line the pavements. Look for travel posters between the windows and arrow signs pointing towards the main avenue. Cars circle each block slowly and yield to you. A red lorry and a yellow forklift circle the warehouses, and a cyclist rides around each village. Each run uses the driving side for your device’s region. Three towers per block have a brass briefcase sign over the entrance. Each office floor has two computer desks, swivel chairs, a filing cabinet and a printer. Homes and cottages have tables, chairs, sofas, bookcases and beds. You and the zombies can push furniture. Dining chairs and swivel chairs topple on the first push and slide on their sides after that. Zombies try to go around furniture they cannot move. East of the city, four gates lead onto a rugby pitch with H-shaped goalposts surrounded by red and blue stands. Four floodlights illuminate the pitch at night. Each village has six homes and two shops facing the market. A path from the western village leads to the island’s only church, set in an open grass churchyard. The N on the minimap points north as you turn. Look for shopping bag signs above the shop doors. Follow the middle city street west past six long warehouses to the two docks and their yellow cranes. Each warehouse has loading doors at both ends and a pitched metal roof with no rooftop access. Look for flower boxes, painted shutters and lanterns around the cottages. Fruit signs hang above the market counters. A striped awning with a scalloped edge and a matching doorstep mark each entrance. Towers have coloured window hoods, iron balcony rails and warm entrance lights. Cottages have pitched roofs and no rooftop access. In city towers, follow the green arrows to the stairs on the right. At the top of each flight, walk around the stairwell to the next flight. Zombies can follow you up stairs or climb exterior walls to reach the roof.
 
 Look for carved stone owls, crystal clusters, swords in boulders and walk-through arches among the birches, pines and tall broadleaf trees. These landmarks are decorative. The plaza fountains and traffic lights pause while you spell or shop.
 
@@ -22,7 +24,7 @@ Enter the lighthouse from the main road. Turn right inside and follow the spiral
 
 Four gold rings on the city radar mark manholes. Stand on a cover and press **Z** or tap **Enter sewer** to descend. Follow the tunnel map to any ladder and press **Z** or tap **Climb out** to return to the street. The tunnels follow the main city streets. Zombies can climb down after you and follow you back up. You can shoot and throw grenades underground. The dog waits above ground.
 
-Gold platforms on the back corners of city roofs mark zip lines across the main road. Stand on the higher platform and press **Z** or tap **Ride zip line** to ride downhill. Jump over a roof railing to leave the building. A parachute opens automatically when you start falling from height. Steer with the movement controls until you land.
+Gold platforms on the back corners of city roofs mark zip lines across the main road. Stand on the higher platform and press **Z** or tap **Ride zip line** to ride downhill. Jump over a roof railing to leave the building. A parachute opens automatically when you start falling from height. Steer with the movement controls until you land. Ocean uses a blue striped canopy, Ember a flame glider, Orchid butterfly wings, Moon Rabbit a bunny parachute, Neon Pilot a rocket glider, Sun King golden feathered wings and Star Dragon glowing dragon wings. All seven steer and descend the same way.
 
 ## iPad
 
@@ -32,7 +34,7 @@ Play in landscape. Move with the lower-left stick and drag the view to turn. Tap
 
 ## Mac gameplay
 
-Each run starts with one zombie. The next one can appear after 16 seconds. The interval halves every 90 seconds of active play down to 2 seconds. Zombies also gradually move faster and the crowd limit grows to 25. Pausing, spelling and shopping freeze the difficulty timer.
+The first zombie starts climbing out of the ground after five seconds of active play on every difficulty. On medium, the next one can appear 16 seconds into the run. The interval halves every 90 seconds of active play down to 2 seconds. Zombies also gradually move faster and the crowd limit grows to 25. Pausing, spelling and shopping freeze the difficulty timer.
 
 - Swim across the river or walk off a sandy beach to swim up to 2½ tiles offshore. The player jumps in automatically, splashes down and pulls up onto the bank when leaving. Zombies can follow you into the water. Boats stay at least five tiles offshore.
 - Use W/↑ and S/↓ to move forward and backward, A/← and D/→ to step sideways, and Q and E to turn. Move the mouse or slide one finger on the trackpad to turn and tilt the camera. Tilt up or down by up to 20° from the default view with vertical movement or I/K. Press R to centre the view. On iPad, drag vertically to tilt the camera. The pointer hides during play and returns in menus or when you press Esc to pause. Choose Resume to continue or Restart to begin a fresh run on a new island.
@@ -53,7 +55,8 @@ Correct spellings play a rising chime. Incorrect spellings play two soft descend
 
 Open **Word List** in the Mac menu bar, or press **L** on the title, pause or game over screen. The game remembers the last selection and starts with English Y5. Finish or leave an active spelling before switching. The same selection applies to practice and mystery boxes. Inventory and coins are shared across lists.
 
-- **English Y4** uses the 108 words in `EnglishY4.csv`, each with a difficulty rating and example sentence.
+- **English** combines all 212 words from English Y4 and English Y5 in `Word Lists/English.csv`. This is a separate copy.
+- **English Y4** uses the 108 words in `Word Lists/English Y4.csv`, each with a difficulty rating and example sentence.
 - **English Y5** has 104 spellings rated easy, medium or hard, each with a short example sentence.
 - **Spanish Y7** uses 120 beginner words. Read the English clue, listen to the Spanish word and sentence, then type the Spanish word. Press Space to hear it again. If the Mac has no Spanish voice, use the English clue to translate the word.
 
@@ -103,9 +106,29 @@ Build requires full Xcode with iOS support and a signing account. It runs the Ma
 
 Deploy installs the last successful pair without compiling. It copies the Mac app into /Applications and installs the iPad app on the paired physical iPad. Connect and unlock the device first. If multiple iPads are paired, use `./Survival/deploy.sh <UDID>` or set the IPAD environment variable. After changes, run build again before deploying. If the device installation fails, reconnect and rerun deploy.
 
-To replace the English list at build time run `sh Survival/build.sh "/path/to/words.csv"`. The existing spellings.awk validates and embeds the list. Use the header `word,grade,phrase`. Each example should contain its target word and fit on one line without commas, double quotes or backslashes. Older two-column lists still work with word-only speech. Use unique words of 2–14 English letters, and grades easy, medium or hard. Include at least two easy, two medium and one hard word. Spanish Y7 is built from UTF-8 `Survival/SpanishY7.csv`, which adds a fourth column named `meaning` for the English clue. Rebuild after changes.
+### Editing word lists
 
-After the gameplay tests pass, the build copies the app to `/Applications/Spell to Survive.app` and keeps the project copy. Run `"./Spell to Survive.app/Contents/MacOS/Survival" --smoke` in a graphical session to check Metal rendering. The Metal shader compiles at launch.
+Both builds use Python 3 to scan [Word Lists](Word%20Lists/) each time. Add, edit or remove UTF-8 CSV files directly in that folder, then rebuild. For example, `Week 4.csv` appears as **Week 4**. Keep at least one list. Progress follows the filename, so renaming a file starts a separate history. If the selected list disappears, the game uses English Y5 when available, then the first list alphabetically.
+
+For English, copy this example or use just the first two columns for word-only speech.
+
+```csv
+word,grade,phrase
+boat,easy,"At dawn, the boat sailed away."
+```
+
+For Spanish, include the fourth column to enable Spanish speech, accented letters and English clues.
+
+```csv
+word,grade,phrase,meaning
+años,medium,Tengo ocho años.,years
+```
+
+Use unique words of 2–14 letters and a grade of `easy`, `medium` or `hard`. A phrase may be blank. Otherwise include the word and keep the example on one line. Quote fields containing commas. To check the files without compiling the game, run `python3 Survival/Tools/words.py "Survival/Word Lists" > /dev/null` from the project root.
+
+The optional command `sh Survival/build.sh "/path/to/words.csv"` overrides English Y5 for that build only.
+
+Run `"./Spell to Survive.app/Contents/MacOS/Survival" --smoke` in a graphical session to check Metal rendering. The Metal shader compiles at launch.
 
 
 ## Tuning gameplay

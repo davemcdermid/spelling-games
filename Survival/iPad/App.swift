@@ -157,7 +157,7 @@ final class TouchHUD:UIView,GameControls {
         for touch in touches {
             guard panel.acceptsTouches(for:g) else{break}
             let p=point(touch)
-            let action=panel.hit(p) ?? "look"
+            let action=g.mode == .play && panel.radarFrame.contains(p) ? "m":(panel.hit(p) ?? "look")
             switch action {
             case "fire","move","look":
                 controls.begin(ObjectIdentifier(touch).hashValue,action:action,point:p,origin:panel.joystick,game:g)
@@ -201,6 +201,7 @@ final class TouchHUD:UIView,GameControls {
         if g.mode == .play && g.hurt>1.66 {UIColor.red.withAlphaComponent(0.2).setFill();ctx.fill(area)}
         panel.layout(g,review,aim:aim,target:target)
         if g.mode == .play {g.drawRadar(ctx,in:panel.radarFrame)}
+        if g.mode == .map {g.drawIslandMap(ctx,in:area)}
         for item in panel.items {paint(item)}
     }
     private func paint(_ item:Panel.Item){

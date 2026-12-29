@@ -1,5 +1,23 @@
 import simd
 func testExploration(){
+    do {
+        let flyer=Game()
+        flyer.parachute=true;flyer.jumpHeight=9;flyer.yaw=0.7
+        var palettes=Set<Set<Int>>()
+        for suit in Skin.catalog.indices {
+            flyer.bag.suit=suit
+            var gear=[Box]()
+            flyer.drawGear(into:&gear)
+            precondition(!gear.isEmpty && gear.allSatisfy{$0.center.y>flyer.feet && $0.size.x>0 && $0.size.y>0 && $0.size.z>0})
+            palettes.insert(Set(gear.map{Int($0.size.w)}))
+        }
+        precondition(palettes.count==Skin.catalog.count)
+        flyer.parachute=false
+        var landed=[Box]()
+        flyer.drawGear(into:&landed)
+        precondition(landed.isEmpty)
+        print("Passed all seven parachute designs and landing cleanup")
+    }
     var traffic=CityCar(center:P(20,-28),paint:0,distance:15)
     for (region,left) in [("GB",true),("AU",true),("JP",true),("US",false),("FR",false)] {
         traffic.keepLeft=CityCar.drivesOnLeft(region)
@@ -120,7 +138,7 @@ func testExploration(){
     do {
         let g=Game()
         g.testing=true;g.start();g.spawn=1000;g.hp=g.maxHP
-        let roads=g.world.streets.filter{(-88 ... -8).contains($0.y) && abs($0.x)<=80}
+        let roads=g.world.streets.filter{(-88 ... -8).contains($0.y) && abs($0.x)<=120}
         precondition(roads==Sewer.cells)
         g.ground=Sewer.floor
         g.pos=P(16,-48)
@@ -292,6 +310,16 @@ func testExploration(){
         swimmer.pos=P(0,12)
         for _ in 0..<160 {swimmer.advancePlayer(P(0,0.1),0.02)}
         precondition(swimmer.pos.y>27 && swimmer.feet==0 && cues == [.splash])
+        swimmer.pos=P(0,Island.pierEnd-0.4);swimmer.yaw = .pi
+        swimmer.advancePlayer(P(0,1),0.02)
+        precondition(swimmer.pos.y<Island.pierEnd)
+        swimmer.jump()
+        for _ in 0..<62 {swimmer.advancePlayer(.zero,0.02)}
+        precondition(swimmer.swimming && swimmer.pos.y>Island.pierEnd && cues == [.splash,.splash])
+        swimmer.advancePlayer(P(5,0),0.02)
+        swimmer.advancePlayer(P(0,-35),0.02)
+        precondition(!swimmer.swimming && swimmer.climbingOut)
+        print("Passed pier jump, splash and swim back to shore")
         print("Passed water entry, splash, climb-out and dry bridge checks")
     }
     do {
@@ -345,10 +373,10 @@ func testExploration(){
     // Each ground cell must have exactly one owner, including road shoulders.
     let roads=Island(seed:17)
     // Compare indexed queries against the original exhaustive bounds test.
-    let all=roads.blocks.map(CameraObstacle.init).filter{$0.top>0.92}
+    let all=roads.blocks.prefix(roads.cameraBlockCount).map(CameraObstacle.init).filter{$0.top>0.92}
     var checked=0,queries=0
-    for x in stride(from:-84,through:84,by:12) {
-        for z in stride(from:-96,through:84,by:12) {
+    for x in stride(from:-120,through:120,by:12) {
+        for z in stride(from:-96,through:96,by:12) {
             let a=P(Float(x),Float(z)),b=a+P(-4.8,2.35)
             let low=simd_min(a,b)-P(repeating:0.23),high=simd_max(a,b)+P(repeating:0.23)
             func overlaps(_ box:CameraObstacle)->Bool {
@@ -404,7 +432,7 @@ func testExploration(){
         precondition(shooter.shotTarget(assist:0)==nil && shooter.shotTarget(assist:0.04)?.index==0)
         shooter.foes[0].pos=shooter.pos+P(0,-33)
         precondition(shooter.target()==nil)
-        shooter.foes[0].pos=shooter.pos+P(0,-30)
+        shooter.foes=[Zombie(shooter.pos+P(0,-30))]
         shooter.world.obstacles=ObstacleGrid([CameraObstacle(Box(shooter.pos+P(0,-15),2,4,4,1,0))])
         precondition(shooter.target()==nil)
         print("Passed long-range, tilted shot, cover and aim assistance checks")
@@ -453,6 +481,7 @@ func testExploration(){
         }
     }
     for lamp in menu.world.streetLights {
+        precondition(!Lighthouse.near(P(lamp.x,lamp.z)))
         for delta in [P.zero,P(-5.8,0),P(5.8,0),P(0,-5.8),P(0,5.8)] {
             let cell=nightGrid.cells[LightGrid.index(P(lamp.x,lamp.z)+delta)]
             precondition((lamp.x<0 ? cell.left:cell.right)==lamp)
@@ -546,6 +575,7 @@ func testExploration(){
             }
         }
     }
+    g.foes=[Zombie(P(0,-14))]
     g.swipe(0,vertical:150)
     precondition(g.scopePitch==0 && g.cameraPitch>0)
     g.aimVertical(100)
@@ -602,13 +632,47 @@ func testExploration(){
     precondition(initial.count==animated.count && initial.count>100 && initial[1].center != animated[1].center)
     for seed:UInt64 in 1...8 {
         g.world=Island(seed:seed)
+        precondition(g.world.shore(P(0,1))==224 && g.world.shore(P(0,-1))==224)
+        for side:Float in [-1,1] {
+            precondition(g.world.landTiles.contains(P(side*192,0)))
+            precondition(g.world.landTiles.contains(P(0,side*220)))
+        }
+        let homes=g.world.buildings.filter{$0.floors==1 && $0.center.y < -88}
+        let cityEdge=homes.filter{$0.center.y == -98}
+        precondition(cityEdge.count==4 && cityEdge.allSatisfy{$0.front==P(0,1)})
+        let cottages=homes.filter{$0.center.y < -98}
+        precondition(cottages.count==10)
+        for cottage in cottages {
+            precondition(cottage.use == .home && cottage.point(P(0,12)).x==0)
+            precondition(cottage.center.y>Lighthouse.center.y+20)
+            precondition(g.world.landTiles.contains(g.world.tileCenter(cottage.center)))
+        }
+        let avenueStart=P(0,-88),approach=Lighthouse.center+P(0,10)
+        precondition(length(g.walk(avenueStart,approach-avenueStart,0,player:true).0-approach)<0.01)
+        for sample in 0..<720 {
+            let t=Float(sample)/4
+            let whale=g.world.whalePosition(t)
+            precondition(length(whale)>g.world.shore(whale)+10)
+            precondition(length(whale-P(0,Island.pierEnd))>9)
+            for (boat,radius) in g.world.moorings {precondition(length(whale-boat)>radius+8)}
+            for i in 0..<2 {
+                let duck=Island.duckPosition(t,i)
+                precondition(g.world.riverBarrier(duck,pad:0) && abs(duck.y-20)<5)
+            }
+        }
+        precondition(g.world.whalePosition(0)==g.world.whalePosition(180))
+        var marine=[Box]()
+        g.pos=P(0,Island.pierEnd);g.time=1
+        g.drawMarineLife(into:&marine)
+        precondition(marine.count>70)
+        g.time=0
         let sand=g.world.beaches.max{$0.x<$1.x}!
         let shoreStart=sand+P(1,0)
         let limit=g.walk(shoreStart,P(20,0),0,player:true).0
         precondition(g.world.ocean(limit) && abs(limit.x-sand.x-12)<0.23,"Swimming limit at "+String(describing:limit-sand))
         let back=g.walk(limit,shoreStart-limit,0,player:true).0
         precondition(length(back-shoreStart)<0.01 && !g.world.ocean(back))
-        precondition(!g.world.canSwimStep(from:P(0,124.2),to:P(0,124.4)))
+        precondition(!g.world.canSwimStep(from:P(0,Island.pierEnd-0.1),to:P(0,Island.pierEnd+0.1)))
         let swimmer=g.walk(shoreStart,P(20,0),0,avoidingFurniture:true).0
         precondition(length(swimmer-limit)<0.01)
         precondition(g.world.canSwimStep(from:P(12,13),to:P(12,14)))
@@ -622,7 +686,7 @@ func testExploration(){
             let chase=g.walk(bank,g.pos-bank,0,avoidingFurniture:true).0
             precondition(length(chase-g.pos)<0.01)
         }
-        precondition(!g.world.canSwimStep(from:P(159.9,20),to:P(160,20)))
+        precondition(!g.world.canSwimStep(from:P(319.9,20),to:P(320,20)))
         g.pos=P(16,20)
         let hunter=Zombie(P(16,12))
         precondition(g.pursuit(hunter)==g.pos)
@@ -636,10 +700,16 @@ func testExploration(){
         }
         precondition(g.world.crates.count==16 && !g.world.blocked(P(0,6),0.5))
         for p in g.world.crates {precondition(!g.world.blocked(p,0.5) && g.world.house(p)==nil)}
-        print("Wildlife",seed,g.world.birdRoutes.count,g.world.bearTrail != nil);precondition(g.world.birdRoutes.count>=3)
+        print("Wildlife",seed,g.world.birdRoutes.count,g.world.bearTrails.count);precondition(g.world.birdRoutes.count>=3)
         for route in g.world.birdRoutes {precondition(length(route.end-route.start)>9)}
-        guard let (a,b)=g.world.bearTrail else {fatalError("Missing bear trail")}
-        for i in 0...16 {precondition(!g.world.blocked(a+(b-a)*(Float(i)/16),0.8))}
+        precondition(g.world.bearTrails.count==2)
+        precondition(length(g.world.bearTrails[0].0-g.world.bearTrails[1].0)>60)
+        for (a,b) in g.world.bearTrails {
+            for i in 0...16 {
+                let point=a+(b-a)*(Float(i)/16)
+                precondition(!g.world.blocked(point,0.8) && !g.world.nearStreet(point,9))
+            }
+        }
         var wildlife=[Box](),later=[Box]()
         let savedTime=g.time
         g.time=0;g.drawWildlife(into:&wildlife)
@@ -650,7 +720,25 @@ func testExploration(){
         // The central avenue stays clear between the traffic lanes.
         precondition(length(g.walk(P(0,6),P(0,-88),0).0-P(0,-82))<0.01)
         precondition(!g.world.blocked(P(2.05,-24.3),0.45))
-        precondition(g.world.traffic.count==8)
+        precondition(g.world.traffic.filter{$0.kind == .car}.count==12)
+        precondition(g.world.traffic.filter{$0.kind == .bike}.count==2)
+        for kind in [CityCar.Kind.lorry,.forklift] {
+            precondition(g.world.traffic.filter{$0.kind==kind}.count==1)
+        }
+        for var vehicle in g.world.traffic where vehicle.kind != .car {
+            for i in 0..<400 {
+                let t=vehicle.lap*Float(i)/400
+                let (p,axis)=vehicle.pose(t)
+                precondition(!g.world.blocked(p,vehicle.body.y),"Blocked route at \(p)")
+                precondition(dot(vehicle.pose(t+0.1).0-p,axis)>0)
+            }
+            let (p,axis)=vehicle.pose(vehicle.distance)
+            let before=vehicle.distance
+            vehicle.advance(0.1,player:p+axis*(vehicle.body.x+0.8),feet:0)
+            precondition(vehicle.distance==before)
+            vehicle.advance(0.1,player:.zero,feet:0)
+            precondition(vehicle.distance != before)
+        }
         var car=g.world.traffic[0]
         let start=car.pose(car.distance).0
         car.advance(0.1,player:.zero,feet:0)
@@ -667,10 +755,10 @@ func testExploration(){
         precondition(dot(stoppedAt-pushed.position,side)>=table.half.x+0.449)
         precondition(g.walk(stoppedAt,side*0.2,0,player:true).0 != stoppedAt)
         g.world.furniture=saved
-        precondition(Island.bridgeX==[0,72])
-        for x in -90...90 {
+        precondition(Island.bridgeX==[-168,0,168])
+        for x in -180...180 {
             let p=P(Float(x),20)
-            let deck=abs(x)<=2 || abs(x-72)<=2
+            let deck=Island.bridgeX.contains{abs(Float(x)-$0)<=2}
             precondition(g.world.blocked(p,0.45) != deck)
         }
         for x in Island.bridgeX {
@@ -696,16 +784,66 @@ func testExploration(){
                 }
             }
         }
+        for approach in [P(-28,0),P(28,0),P(0,-36),P(0,36)] {
+            let gate=Stadium.center+approach
+            precondition(connected.contains(gate))
+            let inside=g.walk(gate,-approach,0,player:true).0
+            precondition(length(inside-Stadium.center)<0.02)
+            precondition(length(g.walk(inside,approach,0,player:true).0-gate)<0.02)
+        }
+        for end:Float in [-20,20] {
+            for x:Float in [-2.2,2.2] {
+                precondition(g.world.blocked(Stadium.center+P(x,end),0.45))
+            }
+        }
+        precondition(g.world.buildings.filter{$0.use == .church}.count==1)
+        let church=g.world.buildings.first{$0.use == .church}!
+        precondition(church.center==g.world.churchCenter && church.front==P(1,0))
+        precondition(!g.world.walls.contains{g.world.inChurchyard($0.0)})
+        precondition(!g.world.crates.contains(where:g.world.inChurchyard))
+        precondition(!g.world.buildings.contains{$0.use != .church && g.world.inChurchyard($0.center)})
+        let lamps=g.world.blocks.filter{$0.style.y==9}
+        precondition(lamps.count==40)
+        for lamp in lamps {
+            let inward=Stadium.center-P(lamp.center.x,lamp.center.z)
+            precondition(lamp.style.z>0 && dot(normalize(inward),P(-sin(lamp.center.w),cos(lamp.center.w)))>0.95)
+        }
+        for stand in Stadium.stands {
+            precondition(g.world.blocked(Stadium.center+stand.offset,0.45))
+        }
         let city=g.world.buildings.filter{$0.floors>1}
-        precondition(city.count==32)
+        precondition(city.count==48)
+        precondition(g.world.buildings.filter{$0.use == .warehouse}.count==6)
+        precondition(g.world.docks.count==2)
+        for dock in g.world.docks {
+            let tip=dock-P(17,0)
+            precondition(!g.world.water(tip) && g.world.ocean(tip-P(2,0)))
+            precondition(length(g.walk(dock,tip-dock,0,player:true).0-tip)<0.01)
+        }
+        for village in g.world.villages {
+            let lots=g.world.buildings.filter{$0.floors==1 && abs($0.center.x-village.x)<=16 && abs($0.center.y-village.y)<=30}
+            precondition(lots.filter{$0.use == .home}.count==6 && lots.filter{$0.use == .shop}.count==2)
+            precondition(lots.count==8)
+        }
         for start in stride(from:0,to:city.count,by:4) {
             let block=city[start..<start+4]
-            precondition(block.filter{$0.office}.count==1)
+            precondition(block.filter{$0.office}.count==3)
             precondition(Set(block.map{$0.front}).count==4)
             let center=block.reduce(P.zero){$0+$1.center}/4
             precondition(!g.world.streets.contains(center))
         }
         for b in g.world.buildings {
+            if b.use == .warehouse {
+                precondition(!b.roofAccessible && b.halfDepth==16 && b.doorEnds.count==2)
+                for end in b.doorEnds {
+                    let street=b.point(P(0,20*end)),opposite=b.point(P(0,-20*end))
+                    precondition(connected.contains(street))
+                    precondition(length(g.walk(street,opposite-street,0,player:true).0-opposite)<0.02)
+                    precondition(g.world.blocked(b.point(P(3,16*end)),0.45))
+                    precondition(g.world.blocked(b.point(P(6,12*end)),0.45))
+                }
+                continue
+            }
             let setback:Float=b.floors>1 || b.front.x != 0 ? 12:10
             let street=b.point(P(0,setback))
             let tile=P(round(street.x/4),round(street.y/4))*4
@@ -769,7 +907,7 @@ func testExploration(){
         precondition(g.parachute && g.verticalSpeed >= -3)
         for _ in 0..<550 {g.advancePlayer(.zero,0.02)}
         precondition(g.feet==0 && !g.parachute)
-        for home in g.world.buildings {
+        for home in g.world.buildings where home.use != .warehouse {
             let p=home.center
             g.pos=home.point(P(0,7));g.ground=0
             func go(_ x:Float,_ z:Float){
@@ -778,6 +916,19 @@ func testExploration(){
                 precondition(length(g.pos-target)<0.02,"Blocked at \(g.pos) heading to \(target) at \(g.ground) lift \(g.jumpHeight) in \(p) seed \(seed)")
             }
             go(0,4)
+            if home.use == .church {
+                go(0,-4);go(0,7)
+                precondition(!home.roofAccessible)
+                continue
+            }
+            if home.floors==1 {
+                go(4,4);go(4,0);go(4,-4)
+                precondition(g.ground==0 && !home.stair(P(4,0)))
+                go(4,4);go(0,4);go(0,7)
+                let drop=g.walk(home.point(P(0,8)),home.vector(P(0,-8)),0,10,player:true)
+                precondition(!home.contains(drop.0) && drop.1==0)
+                continue
+            }
             for floor in 1...home.floors {
                 go(4,4);go(4,-4)
                 precondition(g.ground==Float(floor)*Building.rise)
@@ -803,7 +954,7 @@ func testExploration(){
         for floor in 0..<room.floors {
             let indices=room.items(at:Float(floor)*Building.rise)
             let kinds=indices.map{g.world.furniture[$0].kind}
-            precondition(kinds.contains(.desk)==room.office && kinds.contains(.bed) != room.office)
+            precondition(kinds.contains(.desk)==room.office && kinds.contains(.bed)==(room.use == .home))
             precondition(!room.office || room.floors>1)
             precondition(indices.count==6 && indices.allSatisfy{g.world.furniture[$0].room.center==room.center})
         }

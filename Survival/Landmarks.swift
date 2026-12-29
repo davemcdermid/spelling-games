@@ -72,8 +72,8 @@ extension Island {
             blocks.append(Box(boat,2.35,0.09,1.68,0.09,navy))
             blocks.append(Box(boat+P(0.48,0),2.86,0.94,0.55,0.09,red))
         }
-        for i in 0..<24 {
-            let z=112+Float(i)*0.55
+        for i in 0..<Self.plankCount {
+            let z=Self.pierStart+Float(i)*Self.plankLength
             blocks.append(Box(P(0,z),0.05,4,0.1,0.53,i%2==0 ? 0xce8347:0xe8a663))
             if i%4==0 {
                 for side:Float in [-1,1] {
@@ -125,7 +125,7 @@ extension Island {
         }
         // Suspended gulls around the pier and lighthouse.
         for i in 0..<16 {
-            let p=P(Float(i%8-4)*4,i<8 ? 114:-102)
+            let p=P(Float(i%8-4)*4,i<8 ? 226:-214)
             for side:Float in [-1,1] {
                 let y=Float(i%3)*1.4+7
                 blocks.append(Box(p+P(side*0.42,Float(i%4)),y,0.3,0.12,0.94,0xfff8eb,1.57,pitch:side*0.36))
@@ -291,7 +291,7 @@ extension Island {
     // middle of each frontage and the corners clear for doors and turns.
     mutating func cityStreets(){
         let paints=[0xff5347,0x2e86df,0xffb724,0x20afa1,0xf4ead5,0x9666d5]
-        for (i,x) in [Float(-60),-20,20,60].enumerated(){
+        for (i,x) in [Float(-60),-20,20,60,-100,100].enumerated(){
             for (j,z) in [Float(-28),-68].enumerated(){
                 let center=P(x,z)
                 for n in [P(0,1),P(0,-1),P(1,0),P(-1,0)] {
@@ -340,6 +340,32 @@ struct CityCar {
     let center:P,paint:Int
     var distance:Float
     var keepLeft=CityCar.drivesOnLeft(Locale.current.regionCode ?? "")
+    enum Kind {case car,lorry,forklift,bike}
+    var kind:Kind = .car
+    var extent:P {
+        switch kind {
+        case .car:return P(18.5,18.5)
+        case .lorry,.forklift:return P(27,19.25)
+        case .bike:return P(28,30)
+        }
+    }
+    var body:P {
+        switch kind {
+        case .car:return P(2.1,0.92)
+        case .lorry:return P(3.65,1.12)
+        case .forklift:return P(1.95,0.83)
+        case .bike:return P(1.12,0.39)
+        }
+    }
+    var height:Float {
+        switch kind {
+        case .car:return Self.roofHeight
+        case .lorry:return 3.46
+        case .forklift:return 2.7
+        case .bike:return 2.27
+        }
+    }
+    var lap:Float {4*(extent.x+extent.y-7)+7*Float.pi}
     static func drivesOnLeft(_ region:String)->Bool {
         leftTraffic.contains(region.uppercased())
     }
@@ -355,40 +381,48 @@ struct CityCar {
     // Each block has its own lane. Join the straight sections with tangent arcs.
     func pose(_ travel:Float)->(P,P){
         // The lane hugs the block. Reverse both travel and heading for left traffic.
-        let lap=4*Self.quarter
         let progress=travel.truncatingRemainder(dividingBy:lap)
         let (point,tangent)=clockwise(keepLeft ? lap-progress:progress)
         return (point,keepLeft ? -tangent:tangent)
     }
     private func clockwise(_ travel:Float)->(P,P){
-        let side=Int(travel/Self.quarter)%4
-        let along=[P(1,0),P(0,1),P(-1,0),P(0,-1)][side]
-        let inward=P(-along.y,along.x)
-        let t=travel.truncatingRemainder(dividingBy:Self.quarter)
-        if t<30 {return (center+along*(t-15)-inward*18.5,along)}
-        let angle=(t-30)/3.5
-        let heading=along*cos(angle)+inward*sin(angle)
-        let corner=center+(along-inward)*15
-        return (corner+P(heading.y,-heading.x)*3.5,heading)
+        var t=travel
+        let straight=extent-P(repeating:3.5)
+        for along in [P(1,0),P(0,1),P(-1,0),P(0,-1)] {
+            let inward=P(-along.y,along.x)
+            let run=abs(dot(straight,along))
+            let start=center-(along+inward)*straight
+            if t<2*run {return (start+along*t-inward*3.5,along)}
+            t-=2*run
+            if t<3.5*Float.pi/2 {
+                let angle=t/3.5
+                let heading=along*cos(angle)+inward*sin(angle)
+                return (start+along*(2*run)+P(heading.y,-heading.x)*3.5,heading)
+            }
+            t-=3.5*Float.pi/2
+        }
+        return (center-P(straight.x,extent.y),P(1,0))
     }
     static let roofHeight:Float=1.74
     // Test the player's circular footprint against the rotated body, including
     // bumpers and wheels. The same shape moves with the car around corners.
-    static func overlaps(_ player:P,at center:P,along axis:P)->Bool {
+    static func overlaps(_ player:P,at center:P,along axis:P,half:P=P(2.1,0.92))->Bool {
         let offset=player-center
-        let x=max(0,abs(dot(offset,axis))-2.1)
-        let z=max(0,abs(dot(offset,P(-axis.y,axis.x)))-0.92)
+        let x=max(0,abs(dot(offset,axis))-half.x)
+        let z=max(0,abs(dot(offset,P(-axis.y,axis.x)))-half.y)
         return x*x+z*z<0.45*0.45
     }
     func overlaps(_ player:P)->Bool {
         let (center,axis)=pose(distance)
-        return Self.overlaps(player,at:center,along:axis)
+        return Self.overlaps(player,at:center,along:axis,half:body)
     }
     mutating func advance(_ dt:Float,player:P,feet:Float,npcs:[P]=[],red:Bool=false){
-        let travel=dt*Tuning.carSpeed,start=distance
+        let speed:Float=kind == .forklift ? 2.2:kind == .lorry ? 4.2:Tuning.carSpeed
+        let travel=dt*speed,start=distance
+        let half=body
         let steps=max(1,Int(ceil(travel/0.2)))
         for i in 1...steps {
-            let next=(start+travel*Float(i)/Float(steps)).truncatingRemainder(dividingBy:4*Self.quarter)
+            let next=(start+travel*Float(i)/Float(steps)).truncatingRemainder(dividingBy:lap)
             let (p,axis)=pose(next)
             // Stop before the plaza poles on both north-south approaches.
             // Cars already beyond the line should finish their turn.
@@ -398,10 +432,10 @@ struct CityCar {
             }
             func blocked(_ point:P)->Bool {
                 let relative=point-p
-                return Self.overlaps(point,at:p,along:axis) ||
-                    (abs(dot(relative,P(-axis.y,axis.x)))<1.55 && (0...3.3).contains(dot(relative,axis)))
+                return Self.overlaps(point,at:p,along:axis,half:half) ||
+                    (abs(dot(relative,P(-axis.y,axis.x)))<half.y+0.63 && (0...(half.x+1.2)).contains(dot(relative,axis)))
             }
-            if feet<=Self.roofHeight && blocked(player) {return}
+            if feet<=height && blocked(player) {return}
             if npcs.contains(where:blocked) {return}
             distance=next
         }
@@ -412,6 +446,89 @@ struct CityCar {
         let dark=0x1a2940
         func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ r:Float=0,_ material:Float=0){
             blocks.append(Box(p+axis*x+side*z,y,w,h,d,color,yaw,radius:r,material:material))
+        }
+        let steel=0xbacbd8,glass=0x245477,skin=0xe8a26b
+        func tyre(_ x:Float,_ z:Float,_ radius:Float){
+            part(x,radius,z,radius*2,radius*2,0.31,dark,0.15)
+            part(x,radius,z,radius,radius,0.35,steel,0.08)
+        }
+        switch kind {
+        case .lorry:
+            part(0,0.71,0,7.2,0.54,1.98,dark)
+            part(-1.08,2.2,0,5,2.52,2.22,0xe4e9ed,0.07)
+            part(2.55,1.36,0,2.1,1.3,2.16,paint,0.12)
+            part(2.55,2.36,0,1.95,1.08,2.04,glass,0.12,3)
+            part(2.55,2.98,0,2.13,0.22,2.2,paint,0.08)
+            part(3.61,1.28,0,0.08,0.69,1.18,dark)
+            part(3.55,0.75,0,0.2,0.22,2.2,steel)
+            for s:Float in [-1,1] {
+                for i in 0..<9 {part(-3.3+Float(i)*0.55,2.2,s*1.12,0.08,2.44,0.05,steel)}
+                part(-1.08,1.6,s*1.16,5,0.32,0.05,paint)
+                part(3.47,2.37,s,0.14,1.15,0.14,paint)
+                part(3.61,1.24,s*0.84,0.08,0.32,0.4,0xffefba,0.03,7)
+                part(-3.59,1.13,s*0.87,0.07,0.23,0.35,0xe73321,0,4)
+                for x:Float in [-2.78,-1.57,2.48] {tyre(x,s,0.53)}
+            }
+            return
+        case .forklift:
+            part(-0.58,0.65,0,2.55,0.76,1.51,paint,0.11)
+            part(-1.43,1.1,0,0.81,0.63,1.45,paint,0.13)
+            part(-0.61,2.49,0,1.86,0.14,1.56,dark)
+            part(-1.16,2.63,0,0.21,0.18,0.21,0xff7700,0.05,7)
+            part(-0.66,1.47,0,0.52,0.83,0.67,0x236c91,0.08)
+            part(-0.6,2.05,0,0.44,0.43,0.45,skin,0.09)
+            part(-0.57,2.27,0,0.57,0.19,0.54,paint,0.07)
+            for s:Float in [-1,1] {
+                tyre(-1.34,s*0.67,0.34)
+                tyre(0.34,s*0.67,0.43)
+                part(-1.37,1.83,s*0.66,0.11,1.26,0.11,dark)
+                part(-0.32,1.61,s*0.35,0.74,0.17,0.16,0x236c91)
+                part(0.08,1.61,s*0.35,0.16,0.17,0.16,skin)
+                part(0.62,1.52,s*0.59,0.18,2.36,0.17,dark)
+                part(1.33,0.29,s*0.41,1.22,0.1,0.15,steel)
+            }
+            part(0.72,0.52,0,0.18,0.61,1.41,dark)
+            part(1.36,0.91,0,1,1.1,1.24,0xbc8148)
+            for s:Float in [-1,1] {part(1.36,0.91,s*0.36,1.03,1.13,0.09,dark)}
+            return
+        case .bike:
+            // Draw rods between points in the bicycle's vertical plane.
+            func rod(_ a:P,_ b:P,_ z:Float,_ width:Float,_ color:Int){
+                let mid=(a+b)/2,d=b-a
+                blocks.append(Box(p+axis*mid.x+side*z,mid.y,width,length(d)+0.025,width,color,yaw-Float.pi/2,radius:width/4,pitch:atan2(d.x,d.y)))
+            }
+            let crank=P(0,0.46),seat=P(-0.22,1.06),stem=P(0.47,1.04)
+            for s:Float in [-1,1] {
+                let hub=P(s*0.69,0.41)
+                for i in 0..<16 {
+                    let a=Float(i)*Float.pi/8-distance/0.38
+                    let b=a+Float.pi/8
+                    let rim=hub+P(cos(a),sin(a))*0.38
+                    rod(rim,hub+P(cos(b),sin(b))*0.38,0,0.075,dark)
+                    if i%4==0 {rod(hub,rim,0,0.026,steel)}
+                }
+                rod(hub,s<0 ? seat:stem,0,0.075,paint)
+                let pedal=crank+P(cos(distance*1.7),-sin(distance*1.7))*s*0.18
+                let hip=seat+P(0,0.09),leg=pedal-hip
+                let knee=(hip+pedal)/2+normalize(P(-leg.y,leg.x))*sqrt(max(0,0.24-dot(leg,leg)/4))
+                rod(hip,knee,s*0.17,0.19,0x304571)
+                rod(knee,pedal,s*0.17,0.15,0x304571)
+                part(pedal.x,pedal.y,s*0.17,0.29,0.12,0.17,0xf5efe0,0.04)
+                rod(P(0.03,1.62),P(0.49,1.24),s*0.27,0.14,skin)
+            }
+            rod(P(-0.69,0.41),crank,0,0.07,paint)
+            rod(crank,seat,0,0.08,paint)
+            rod(crank,stem,0,0.08,paint)
+            rod(seat,stem,0,0.07,paint)
+            rod(stem,P(0.49,1.24),0,0.07,dark)
+            part(0.49,1.24,0,0.09,0.09,0.79,dark)
+            part(-0.22,1.07,0,0.38,0.1,0.29,dark,0.04)
+            rod(P(-0.19,1.19),P(0.04,1.7),0,0.48,paint)
+            part(0.14,1.92,0,0.47,0.49,0.46,skin,0.09)
+            part(0.15,2.15,0,0.61,0.23,0.55,0xffcd32,0.1)
+            part(0.36,1.99,0,0.07,0.1,0.44,dark)
+            return
+        case .car:break
         }
         part(0,0.45,0,3.94,0.36,1.48,dark,0.13)
         part(0,0.76,0,4.08,0.62,1.54,paint,0.2)
@@ -465,8 +582,9 @@ extension Game {
     func drawWildlife(into boxes:inout [Box]){
         let (location,heading)=dog.pose(time)
         drawAnimal(location,heading,false,time*10,dog.moving ? 1:0,base:dog.height,into:&boxes)
-        if let (a,b)=world.bearTrail {
-            let phase=time*Tuning.bearPace
+        for (index,trail) in world.bearTrails.enumerated() {
+            let (a,b)=trail
+            let phase=time*Tuning.bearPace+Float(index)*2.4
             let bear=a+(b-a)*(0.5-0.5*cos(phase))
             let turn=atan2(b.y-a.y,b.x-a.x)+Float.pi*0.5*(1-tanh(6*sin(phase)))
             drawAnimal(bear,P(cos(turn),sin(turn)),true,-cos(phase)*18,abs(sin(phase)),into:&boxes)
@@ -474,6 +592,7 @@ extension Game {
         for (i,route) in world.birdRoutes.enumerated(){
             route.draw(time+Float(i)*2.7,i,into:&boxes)
         }
+        drawMarineLife(into:&boxes)
     }
 
     private func drawAnimal(_ p:P,_ f:P,_ bear:Bool,_ phase:Float,_ stride:Float,base:Float=0,into boxes:inout [Box]){
@@ -614,7 +733,7 @@ extension Island {
 }
 
 enum Lighthouse {
-    static let center=P(0,-106)
+    static let center=P(0,-218)
     static let top:Float=14.4
     static let turn:Float=top/3
     static let lamp=V(center.x,top+3.4,center.y,110)
@@ -801,5 +920,254 @@ extension Lighthouse {
         let sign:Float=destination>zombie.height ? 1:-1
         let angle=max(0,zombie.height*2*Float.pi/turn+sign*0.32)
         return center+P(sin(angle),cos(angle))*2
+    }
+}
+
+extension Island {
+    // Expand a sampled shoreline around the pier and moored hulls, then
+    // smooth the turns once at generation time. The last segment wraps northward.
+    func makeWhaleLoop()->[P] {
+        let count=180
+        let directions=(0..<count).map { i -> P in
+            let angle=Float(i)*2*Float.pi/Float(count)
+            return P(sin(angle),cos(angle))
+        }
+        let hazards=moorings+[(P(0,Self.pierEnd),Float(3))]
+        let radii=directions.map { direction -> Float in
+            var radius=shore(direction)+18
+            for (center,size) in hazards {
+                let along=dot(center,direction)
+                let across=length(center-direction*along)
+                radius=max(radius,along+size+16-across*0.52)
+            }
+            return radius
+        }
+        return directions.indices.map { i in
+            var sum:Float=0
+            for j in -2...2 {sum+=radii[(i+j+count)%count]}
+            return directions[i]*(sum/5)
+        }
+    }
+    func whalePosition(_ time:Float)->P {
+        let t=time.truncatingRemainder(dividingBy:Float(whaleLoop.count))
+        let i=Int(t)
+        return whaleLoop[i]+(whaleLoop[(i+1)%whaleLoop.count]-whaleLoop[i])*(t-Float(i))
+    }
+    static func duckPosition(_ time:Float,_ index:Int)->P {
+        let a=time*0.21+Float(index)*0.86
+        return P(17+10*sin(a),20+2.8*cos(a))
+    }
+}
+
+extension Game {
+    func drawMarineLife(into boxes:inout [Box]){
+        // Heights relative to the sea surface. Local negative depth is forward.
+        func piece(_ p:P,_ f:P,_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,
+                   _ color:Int,_ radius:Float,_ pitch:Float=0){
+            let center=p+P(-f.y,f.x)*x-f*z
+            boxes.append(Box(center,y-1,w,h,d,color,atan2(f.x,-f.y),radius:radius,pitch:pitch))
+        }
+        let foam=0xd1faff
+        func wake(_ p:P,_ f:P,_ scale:Float){
+            for side:Float in [-1,1] {
+                for j in 0..<5 {
+                    let t=(Float(j)+time.truncatingRemainder(dividingBy:0.55)/0.55)/5
+                    let w=scale*0.09*(1-t)
+                    piece(p,f,side*(0.3+0.65*t)*scale,0.026,(0.23+1.4*t)*scale,w,0.035,0.29*scale,foam,0.02)
+                }
+            }
+        }
+        for i in 0..<2 {
+            let p=Island.duckPosition(time,i)
+            let f=normalize(Island.duckPosition(time+0.05,i)-p)
+            let bob=0.045*sin(time*4+Float(i))
+            let head=i==0 ? 0x087958:0xaf702c
+            let wing=i==0 ? 0x877261:0x864721
+            piece(p,f,0,0.15+bob,0,0.86,0.63,1.28,i==0 ? 0xe6d6b6:0xd79541,0.31)
+            piece(p,f,0,0.36+bob,0.58,0.44,0.22,0.45,wing,0.1,-0.48)
+            piece(p,f,0,0.41+bob,-0.38,0.49,0.26,0.46,0xfff2d8,0.12)
+            piece(p,f,0,0.68+bob,-0.4,0.61,0.59,0.62,head,0.27)
+            piece(p,f,0,0.61+bob,-0.8,0.42,0.12,0.36,0xffa21c,0.05)
+            for side:Float in [-1,1] {
+                piece(p,f,side*0.261,0.75+bob,-0.54,0.095,0.11,0.1,0x151925,0.045)
+                piece(p,f,side*0.38,0.25+bob,0.1,0.22,0.29,0.82,wing,0.11)
+                piece(p,f,side*0.48,0.28+bob,0.17,0.045,0.12,0.35,0x3457a5,0.02)
+            }
+            wake(p,f,1.25)
+        }
+        let p=world.whalePosition(time)
+        guard length_squared(p-pos)<130*130 else{return}
+        let f=normalize(world.whalePosition(time+0.55)-p)
+        let cycle=time.truncatingRemainder(dividingBy:12)
+        let dive=smoothProgress((cycle-5)/2)*(1-smoothProgress((cycle-9)/2.7))
+        let y:Float=0.04+0.19*sin(time*1.7)-2.9*dive
+        let blue=0x31547b,back=0x436d98
+        piece(p,f,0,y,0,4.2,3.38,8.4,blue,1.64)
+        piece(p,f,0,y,-2.7,4.08,3.1,4.35,back,1.51)
+        piece(p,f,0,y-0.74,-3.25,3.85,1.35,3.55,0xb9e6ec,0.66)
+        piece(p,f,0,y+1.6,1.68,0.46,1.05,1.25,blue,0.22,0.48)
+        let flick=sin(time*2.6)
+        for j in 0..<5 {
+            let t=Float(j)/4
+            piece(p,f,0,y+t*flick,3.1+3*t,3.3-2.34*t,2.5-1.76*t,1.85,blue,0.67)
+        }
+        for side:Float in [-1,1] {
+            piece(p,f,side*1.99,y+0.35,-2.94,0.23,0.38,0.39,0x102039,0.11)
+            piece(p,f,side*2.1,y+0.43,-3,0.06,0.12,0.12,foam,0.03)
+            piece(p,f,side*2.34,y-0.13,0.46,1.45,0.49,2.68,back,0.24,0.19)
+            piece(p,f,side*1.08,y+flick,6.44,2.4,0.48,1.5,back,0.23,-0.29*flick)
+            piece(p,f,side*2.29,y+flick,6.89,1.03,0.39,1.02,blue,0.19)
+        }
+        if dive<0.25 {wake(p,f,6.8)}
+        // Stagger the droplets so the blow fans out and falls back into the sea.
+        if cycle<2.6 {
+            for j in 0..<36 {
+                let age=cycle-Float(j)*0.031
+                guard age>=0 && age<1.45 else{continue}
+                let a=Float(j)*2.4
+                let h=y+1.55+age*(10-8*age)
+                let size:Float=0.26-0.11*age
+                piece(p,f,sin(a)*age*1.6,h,-1.8+cos(a)*age*1.6,size,size*1.55,size,foam,0.09)
+            }
+        }
+    }
+}
+
+// Each stand is split at the halfway line for a six-unit entrance.
+enum Stadium {
+    static let center=P(148,-48)
+    static let mastOffset=P(21,29)
+    static let lampHeight:Float=12
+    // Aim each bank at the near half of the pitch with overlap at midfield.
+    static let aim=normalize(SIMD3<Float>(4-mastOffset.x,-lampHeight,8-mastOffset.y))
+    static let stands:[(offset:P,size:P)] = {
+        var result=[(P,P)]()
+        for side:Float in [-1,1] {
+            for end:Float in [-1,1] {
+                result.append((P(side*19,end*16.5),P(6,27)))
+                result.append((P(side*9.5,end*27),P(13,6)))
+            }
+        }
+        return result
+    }()
+    static func near(_ p:P)->Bool {
+        let d=simd_abs(p-center)
+        return d.x<28 && d.y<36
+    }
+    static func blocked(_ p:P,_ pad:Float)->Bool {
+        let d=simd_abs(p-center)
+        guard d.x<22+pad && d.y<30+pad else{return false}
+        return (d.x>16-pad && d.y>3-pad) || (d.y>24-pad && d.x>3-pad)
+    }
+}
+
+extension Island {
+    mutating func stadium(){
+        let c=Stadium.center,white=0xfffbee,steel=0x243958
+        func stripe(_ p:P,_ w:Float,_ d:Float){
+            blocks.append(Box(c+p,0.084,w,0.018,d,white))
+        }
+        blocks.append(Box(c,0.018,44,0.036,60,0xb3bdc9))
+        for row in 0..<12 {
+            blocks.append(Box(c+P(0,Float(row)*4-22),0.053,32,0.034,4,row%2==0 ? 0x279956:0x38ae61))
+        }
+        // Rugby union pitch with 22-metre lines and dashed 10- and 5-metre lines.
+        stripe(.zero,28,0.13)
+        stripe(.zero,0.14,0.8)
+        for s:Float in [-1,1] {
+            let colour=s<0 ? 0xd73c48:0x2560bf
+            blocks.append(Box(c+P(0,s*21.75),0.073,28,0.005,3.5,0x197948))
+            stripe(P(s*14,0),0.14,47)
+            for z:Float in [11.2,20,23.5] {stripe(P(0,s*z),28,0.14)}
+            for i in -4...4 {
+                stripe(P(Float(i)*3,s*4),1.9,0.11)
+                stripe(P(Float(i)*3,s*18),1.4,0.11)
+            }
+            for z:Float in [-18,-11.2,-4,0,4,11.2,18] {
+                for x:Float in [8,12] {stripe(P(s*x,z),0.11,1.45)}
+            }
+            // Tall H-shaped goals with team-coloured protective padding.
+            blocks.append(Box(c+P(0,s*20),3.35,4.6,0.19,0.19,white))
+            for t:Float in [-1,1] {
+                let post=c+P(t*2.2,s*20)
+                walls.append((post,0.34))
+                blocks.append(Box(post,4.6,0.19,9.2,0.19,white))
+                blocks.append(Box(post,1.03,0.68,2.06,0.68,colour,radius:0.09))
+                for y:Float in [0.36,1.73] {
+                    blocks.append(Box(post,y,0.7,0.12,0.7,white,radius:0.05))
+                }
+                let flag=c+P(t*14,s*20)
+                blocks.append(Box(flag,0.89,0.08,1.78,0.08,white))
+                blocks.append(Box(flag+P(t*0.36,0),1.56,0.72,0.45,0.07,colour))
+                let mast=c+P(t,s)*Stadium.mastOffset
+                let aim=Stadium.aim
+                let facing=normalize(P(t*aim.x,s*aim.z))
+                let across=P(facing.y,-facing.x)
+                let yaw=atan2(-facing.x,facing.y),tilt=asin(-aim.y)
+                let height=Stadium.lampHeight
+                blocks.append(Box(mast,height/2,0.42,height,0.42,steel))
+                blocks.append(Box(mast,height,4,1.7,0.48,steel,yaw,pitch:tilt))
+                for x in -2...2 {
+                    for y:Float in [-0.36,0.36] {
+                        let lens=mast+across*(Float(x)*0.75)+facing*(0.31*cos(tilt)+y*sin(tilt))
+                        let level=height-0.31*sin(tilt)+y*cos(tilt)
+                        blocks.append(Box(lens,level,0.63,0.59,0.16,0xb8c9d9,yaw,material:9,pitch:tilt))
+                    }
+                }
+                stadiumCorner(P(t,s))
+            }
+            // Gateway headers, high enough to run under in either direction.
+            blocks.append(Box(c+P(0,29*s),4.85,6.4,1,1.4,steel))
+            blocks.append(Box(c+P(21*s,0),4.85,1.4,1,6.4,steel))
+            blocks.append(Box(c+P(0,29*s),4.31,6,0.08,1,0xa2ffcf,material:7))
+            blocks.append(Box(c+P(21*s,0),4.31,1,0.08,6,0xa2ffcf,material:7))
+        }
+        for (offset,size) in Stadium.stands {
+            let long=size.x<size.y
+            let outward=long ? P(offset.x/19,0):P(0,offset.y/27)
+            let along=P(-outward.y,outward.x)
+            // End the straight runs at the tangent of the corner terraces.
+            let count=long ? 21:13
+            let middle=long ? P(offset.x,offset.y>0 ? 13.5:-13.5):offset
+            for row in 0..<5 {
+                let p=c+middle+outward*(Float(row)*1.2-2.4)
+                let h=Float(row+1)*0.93
+                blocks.append(Box(p,h/2,long ? 1.2:size.x,h,long ? Float(count):1.2,0x8393a8))
+                for i in 0..<count where i != count/2 {
+                    let seat=p+along*Float(i-count/2)
+                    let paint=row==2 ? white:offset.x<0 ? 0xd73c48:0x2560bf
+                    blocks.append(Box(seat,h+0.14,long ? 0.7:0.85,0.28,long ? 0.85:0.7,paint,radius:0.08))
+                    blocks.append(Box(seat+outward*0.34,h+0.5,long ? 0.16:0.85,0.7,long ? 0.85:0.16,paint))
+                }
+            }
+        }
+    }
+}
+
+extension Island {
+    mutating func stadiumCorner(_ signs:P){
+        let origin=Stadium.center+signs*P(16,24)
+        for row in 0..<5 {
+            let inner=Float(row)*1.2,h=Float(row+1)*0.93
+            // Stack quarter-circle terraces, leaving the outer corner for the mast.
+            for strip in 0...row*4 {
+                let x=Float(strip)*0.3
+                let start=sqrt(max(0,inner*inner-(x+0.15)*(x+0.15)))
+                let width:Float=strip==row*4 ? 6-x:0.3
+                let p=origin+signs*P(x+width/2,(start+6)/2)
+                blocks.append(Box(p,h-0.465,width,0.93,6-start,0x8393a8))
+            }
+            let count=max(1,row*2)
+            let paint=row==2 ? 0xfffbee:signs.x<0 ? 0xd73c48:0x2560bf
+            for i in 0..<count {
+                let angle=(Float(i)+0.5)*Float.pi/(2*Float(count))
+                let radial=signs*P(cos(angle),sin(angle))
+                let yaw=atan2(-radial.x,radial.y)
+                let seat=origin+radial*(inner+0.6)
+                let width:Float=row==0 ? 0.56:0.85
+                blocks.append(Box(seat,h+0.14,width,0.28,0.7,paint,yaw,radius:0.08))
+                blocks.append(Box(seat+radial*0.34,h+0.5,width,0.7,0.16,paint,yaw))
+            }
+        }
     }
 }

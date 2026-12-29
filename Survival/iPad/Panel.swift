@@ -57,6 +57,11 @@ struct Panel {
             play(g,aim:aim,target:target)
             return
         }
+        if g.mode == .map {
+            title("ISLAND MAP    •    N ↑",26,22,mint)
+            add("Back to island",x,height-31,200,48,"m",.primary)
+            return
+        }
         add("",x,y,790,626,"",.panel)
         if g.settingsOpen {settings(g);return}
         switch g.mode {
@@ -156,7 +161,7 @@ struct Panel {
             add("Previous",x-241,y+261,200,50,"left")
             add("Next",x,y+261,200,50,"right")
             add("Done",x+241,y+261,200,50,"esc",.primary)
-        case .play:break
+        case .play,.map:break
         }
     }
     mutating func play(_ g:Game,aim:P?,target:Int?){
@@ -190,9 +195,14 @@ struct Panel {
     }
 }
 
-// Both HUDs use top-left coordinates. The map rotates beneath a fixed player arrow.
+// Radar rotates around the player. The island overview keeps north at the top.
 extension Game {
-    func drawRadar(_ ctx:CGContext,in frame:CGRect){
+    func drawIslandMap(_ ctx:CGContext,in bounds:CGRect){
+        let size=min(bounds.width-32,bounds.height-126)
+        guard size>0 else{return}
+        drawRadar(ctx,in:CGRect(x:bounds.midX-size/2,y:bounds.midY-size/2-7,width:size,height:size),overview:true)
+    }
+    func drawRadar(_ ctx:CGContext,in frame:CGRect,overview:Bool=false){
         ctx.saveGState()
         defer {ctx.restoreGState()}
         let border=CGPath(roundedRect:frame,cornerWidth:14,cornerHeight:14,transform:nil)
@@ -201,9 +211,12 @@ extension Game {
             CGColor(red:CGFloat(rgb>>16)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
         }
         let deep=ink(0x0c2135),water=ink(0x1e7195),land=ink(0x173c40),cream=ink(0xffe6ab)
-        let scale=frame.width/56
+        let scale=frame.width/(overview ? 560:56)
+        let symbol:CGFloat=overview ? 2.5:1
+        let tunnels=underground && !overview
         let r=right,f=forward
         func screen(_ p:P)->CGPoint {
+            if overview {return CGPoint(x:CGFloat(p.x)/symbol,y:CGFloat(p.y)/symbol)}
             let d=p-pos
             return CGPoint(x:CGFloat(dot(d,r)),y:CGFloat(-dot(d,f)))
         }
@@ -213,9 +226,12 @@ extension Game {
         ctx.translateBy(x:frame.midX,y:frame.midY)
         ctx.scaleBy(x:scale,y:scale)
         ctx.saveGState()
-        ctx.rotate(by:-CGFloat(yaw))
-        ctx.translateBy(x:-CGFloat(pos.x),y:-CGFloat(pos.y))
-        ctx.setFillColor(water);ctx.fill(square(pos,84,84))
+        if !overview {
+            ctx.rotate(by:-CGFloat(yaw))
+            ctx.translateBy(x:-CGFloat(pos.x),y:-CGFloat(pos.y))
+        }
+        ctx.setFillColor(water)
+        ctx.fill(overview ? square(.zero,560,560):square(pos,84,84))
         // Clip roads to the actual shoreline and use the same river tiles as terrain.
         let island=CGMutablePath()
         for i in 0..<128 {
@@ -229,46 +245,73 @@ extension Game {
         ctx.saveGState()
         ctx.addPath(island);ctx.clip()
         let roads=CGMutablePath()
-        for p in world.streets where length_squared(p-pos)<44*44 {
+        for p in world.streets where overview || length_squared(p-pos)<44*44 {
             let size=world.streetSize(at:p)
             roads.addRect(square(p,size.x,size.y))
         }
         ctx.setFillColor(ink(0x43596a));ctx.addPath(roads);ctx.fillPath()
         ctx.setFillColor(water)
-        if abs(pos.y-20)<52 {
-            for i in -32...32 {
+        if overview || abs(pos.y-20)<52 {
+            for i in -66...66 {
                 let p=P(Float(i)*4,20)
                 ctx.fill(square(p,4.05,world.inRiver(p+P(0,8)) ? 20:12))
             }
         }
         ctx.restoreGState()
         for x in Island.bridgeX {
-            let p=P(x,20)
-            ctx.setFillColor(cream);ctx.fill(square(p,6.8,13))
-            ctx.setFillColor(ink(0xab724a));ctx.fill(square(p,4.9,13))
+            let p=P(x,20),span=2*Island.bridgeHalfSpan(x)+1
+            ctx.setFillColor(cream);ctx.fill(square(p,6.8,span))
+            ctx.setFillColor(ink(0xab724a));ctx.fill(square(p,4.9,span))
         }
-        ctx.setFillColor(cream);ctx.fill(square(P(0,118),3.6,13))
+        let pier=P(0,Island.pierEnd-Island.pierLength/2)
+        ctx.setFillColor(cream);ctx.fill(square(pier,3.6,Island.pierLength))
+        for dock in world.docks {ctx.fill(square(dock-P(9,0),18,5))}
+        ctx.setFillColor(ink(0x279956))
+        ctx.fill(square(Stadium.center,32,48))
+        ctx.setFillColor(cream)
+        ctx.fill(square(Stadium.center,28,0.6))
+        for end:Float in [-1,1] {
+            for line:Float in [11.2,20] {ctx.fill(square(Stadium.center+P(0,end*line),28,0.5))}
+        }
+        for stand in Stadium.stands {
+            ctx.setFillColor(ink(stand.offset.x<0 ? 0xd73c48:0x2560bf))
+            ctx.fill(square(Stadium.center+stand.offset,stand.size.x,stand.size.y))
+        }
         let tower=ink(0x7994ad),cottage=ink(0xc28e6b),door=ink(0x9affd4)
-        for b in world.buildings where length_squared(b.center-pos)<49*49 {
-            let rect=square(b.center,12,12)
-            ctx.setFillColor(b.floors==1 ? cottage:tower);ctx.fill(rect)
+        for b in world.buildings where overview || length_squared(b.center-pos)<49*49 {
+            let rect=square(b.center,12,2*b.halfDepth)
+            switch b.use {
+            case .church:ctx.setFillColor(ink(0x365168))
+            case .warehouse:ctx.setFillColor(ink(0xeaa32b))
+            case .shop:ctx.setFillColor(ink(0x137668))
+            default:ctx.setFillColor(b.floors==1 ? cottage:tower)
+            }
+            ctx.fill(rect)
             ctx.setStrokeColor(deep);ctx.setLineWidth(0.55);ctx.stroke(rect)
+            if b.use == .church {
+                ctx.setFillColor(cream)
+                ctx.fill(square(b.center,1.5,8))
+                ctx.fill(square(b.center-P(0,1.5),6,1.5))
+            }
             ctx.setFillColor(door)
-            ctx.fill(square(b.point(P(0,6)),b.front.x==0 ? 3.6:1.2,b.front.x==0 ? 1.2:3.6))
+            for end in b.doorEnds {
+                ctx.fill(square(b.point(P(0,end*b.halfDepth)),b.front.x==0 ? 3.6:1.2,b.front.x==0 ? 1.2:3.6))
+            }
         }
-        if underground {
+        if tunnels {
             ctx.setFillColor(deep);ctx.fill(square(pos,84,84))
             ctx.setFillColor(ink(0x477d81))
             for cell in Sewer.cells {ctx.fill(square(cell,4.1,4.1))}
         }
         ctx.restoreGState()
+        ctx.scaleBy(x:symbol,y:symbol)
         func disc(_ p:CGPoint,_ size:CGFloat,_ c:CGColor){
             ctx.setFillColor(c)
             ctx.fillEllipse(in:CGRect(x:p.x-size,y:p.y-size,width:size*2,height:size*2))
         }
         func icon(_ at:P,_ kind:String){
             let p=screen(at)
-            guard max(abs(p.x),abs(p.y))<30 else{return}
+            guard overview || max(abs(p.x),abs(p.y))<30 else{return}
             ctx.saveGState();defer{ctx.restoreGState()}
             ctx.translateBy(x:p.x,y:p.y)
             disc(.zero,3.25,deep)
@@ -292,8 +335,8 @@ extension Game {
                 ctx.rotate(by:.pi/4);bar(-1.55,-1.55,3.1,3.1,ink(0xd9a3ff))
             }
         }
-        if !underground {
-            icon(P(0,-106),"beacon");icon(P(0,119),"pier")
+        if !tunnels {
+            icon(Lighthouse.center,"beacon");icon(pier,"pier")
             for side:Float in [-1,1] {icon(P(side*10,0),"fountain")}
             for v in world.villages {icon(v,"market")}
             for (p,_) in world.relics {icon(p,"relic")}
@@ -315,6 +358,43 @@ extension Game {
         for c in Sewer.covers {
             let p=screen(c)
             disc(p,2.15,ink(0xffba42));disc(p,1.35,deep)
+        }
+        if !overview {
+            // Match the rotating map, keeping the letter upright on every heading.
+            let north=P(-r.y,f.y)
+            let edge=north*(23/max(abs(north.x),abs(north.y)))
+            ctx.saveGState()
+            ctx.translateBy(x:CGFloat(edge.x),y:CGFloat(edge.y))
+            disc(.zero,3.55,deep)
+            ctx.setStrokeColor(cream);ctx.setLineWidth(0.7);ctx.setLineJoin(.round)
+            ctx.move(to:CGPoint(x:-1.18,y:1.55))
+            ctx.addLine(to:CGPoint(x:-1.18,y:-1.55))
+            ctx.addLine(to:CGPoint(x:1.18,y:1.55))
+            ctx.addLine(to:CGPoint(x:1.18,y:-1.55))
+            ctx.strokePath()
+            ctx.rotate(by:-CGFloat(yaw))
+            ctx.setFillColor(cream)
+            ctx.move(to:CGPoint(x:0,y:-4.65))
+            ctx.addLine(to:CGPoint(x:-1.28,y:-2.65))
+            ctx.addLine(to:CGPoint(x:1.28,y:-2.65))
+            ctx.closePath();ctx.fillPath()
+            ctx.restoreGState()
+        }
+        if overview {
+            let player=screen(pos)
+            ctx.translateBy(x:player.x,y:player.y)
+            ctx.rotate(by:CGFloat(yaw))
+            // Use uptime because the simulation clock pauses while the map is open.
+            let phase=CGFloat(ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy:1.6)/1.6)
+            let radius=4.4+phase*3.8
+            ctx.saveGState()
+            ctx.setAlpha(0.9*(1-phase))
+            ctx.setStrokeColor(door);ctx.setLineWidth(0.65)
+            ctx.strokeEllipse(in:CGRect(x:-radius,y:-radius,width:2*radius,height:2*radius))
+            ctx.restoreGState()
+            disc(.zero,4.1,deep)
+            ctx.setStrokeColor(door);ctx.setLineWidth(0.38)
+            ctx.strokeEllipse(in:CGRect(x:-4,y:-4,width:8,height:8))
         }
         ctx.move(to:CGPoint(x:0,y:-3.25));ctx.addLine(to:CGPoint(x:2.72,y:2.45))
         ctx.addLine(to:CGPoint(x:0,y:1.54));ctx.addLine(to:CGPoint(x:-2.72,y:2.45));ctx.closePath()

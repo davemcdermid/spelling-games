@@ -35,14 +35,18 @@ struct Island {
     var landTiles=Set<P>(),beaches=Set<P>()
     var streets=Set<P>()
     var streetLights=[V]()
+    var docks=[P]() // Landward ends of west-facing piers.
     var villages=[P]()
     var guides=[Guide]()
     var obstacles=ObstacleGrid()
+    private(set) var cameraBlockCount=0
     var walls=[(P,Float)]()
     var lines=[ZipLine]()
     var buildings=[Building]()
     var traffic=[CityCar]()
-    var bearTrail:(P,P)?
+    var moorings=[(P,Float)]()
+    var whaleLoop=[P]()
+    var bearTrails=[(P,P)]()
     var birdRoutes=[BirdRoute]()
     var furniture=[Furnishing]()
     init(seed:UInt64=UInt64.random(in:1...UInt64.max)){
@@ -50,6 +54,7 @@ struct Island {
         var rng=IslandRandom(state:seed)
         phase=P(rng.between(0,6.28),rng.between(0,6.28))
         generate(&rng)
+        cameraBlockCount=blocks.count
         obstacles=ObstacleGrid(blocks.map(CameraObstacle.init).filter{$0.top>0.92})
         // Thin cables should not push the camera into first person on a ride.
         connectRoofs()
@@ -58,6 +63,7 @@ struct Island {
         riverBarrier(p,pad:pad) || solidObstacle(p,pad,height)
     }
     func solidObstacle(_ p:P,_ pad:Float,_ height:Float,allowOcean:Bool=false)->Bool {
+        if Stadium.blocked(p,pad) {return true}
         if Lighthouse.extent(p-Lighthouse.center)<3.4+pad && height<Lighthouse.top {return true}
         if !allowOcean && length_squared(p)>96*96 && length(p)>shore(p) && !onPier(p) {return true}
         if let b=house(p,margin:pad),b.solid(p,pad,height) {return true}
@@ -72,8 +78,20 @@ struct Island {
         return true
     }
 }
-enum Mode {case intro,play,pause,spell,shop,dead,mystery,result,review}
+enum Mode {case intro,play,map,pause,spell,shop,dead,mystery,result,review}
+struct ZombieLook:Equatable {
+    // Sample once so turns, damage and animation never reroll the outfit.
+    let skin=[0x8ed637,0x98ce50,0x79d766,0xa4da48].randomElement()!
+    let shirt=[0x854acb,0x674ec2,0x9d4ca8,0x4865ba,0x7649a2].randomElement()!
+    let hair=[0x154750,0x27385a,0x29493e,0x383054].randomElement()!
+    let fringe=Int.random(in:0..<4)
+    let patch=Int.random(in:0..<4)
+    let cadence=Float.random(in:5.65...6.35)
+    let phase=Float.random(in:0..<(2 * .pi))
+}
+
 struct Zombie {
+    let look=ZombieLook()
     static let maxHP=Tuning.Enemies.hp
     var pos:P
     var navigation=ChaseRoute()
@@ -83,14 +101,25 @@ struct Zombie {
     var climb:(building:Building,normal:P)?
     var hp=Zombie.maxHP
     var height:Float=0, recoil:Float=0,detourUntil:Float=0
+    static let emergenceDuration:Float=1.8
+    private let spawnedAt:Float
+    func emergence(_ time:Float)->Float {
+        min(1,max(0,(time-spawnedAt)/Self.emergenceDuration))
+    }
     func bodyBase(in world:Island,time:Float)->Float {
-        height==0 && world.water(pos) ? Island.swimBase(time):height
+        let t=emergence(time)
+        if t<1 {
+            // Break the surface, pull up to the waist, then push off the ground.
+            return -2.36+0.72*smoothProgress(t/0.33)+0.86*smoothProgress((t-0.29)/0.36)
+                + 0.78*smoothProgress((t-0.64)/0.36)
+        }
+        return height==0 && world.water(pos) ? Island.swimBase(time):height
     }
     func facing(_ target:P)->Float {
         let direction=lighthouseWall.map{-$0} ?? climb.map { -$0.normal } ?? (target-pos)
         return atan2(direction.x,-direction.y)
     }
-    init(_ p:P){pos=p}
+    init(_ p:P,spawnedAt:Float = -.infinity){pos=p;self.spawnedAt=spawnedAt}
 }
 func smoothProgress(_ value:Float)->Float {
     let t=min(1,max(0,value))
@@ -174,12 +203,13 @@ class Game {
     static let deathDuration:Float=3.5
     var deathTime=Game.deathDuration
     var showingDeath:Bool {mode == .dead && deathTime<Self.deathDuration}
+    var pierJump=false
     var ground:Float=0, jumpHeight:Float=0, verticalSpeed:Float=0
     var explosions=[Explosion]()
     var grenade:Grenade?
     private var searchedThisTick=false
     var foes=[Zombie](), kills=0, tab=0
-    var word=builtInWords[0], answer="", note="", hint=false
+    var word=WordList.defaultList.words[0], answer="", note="", hint=false
     var retry=false
     var stick=P.zero
     var scoped=false {
@@ -290,10 +320,10 @@ class Game {
         ladder=nil;ride=nil;rideTime=0;parachute=false
         waterMotion=nil;splash=nil
         deathTime=Self.deathDuration
-        landingTime=0;ground=0;jumpHeight=0;verticalSpeed=0
+        landingTime=0;ground=0;pierJump=false;jumpHeight=0;verticalSpeed=0
         activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
         scoped=false; cameraPitch=0; pos=P(0,6); yaw=0; hp=Tuning.Player.startingHP; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
-        foes=[Zombie(P(0,-14))]; mode = .play; keys.removeAll()
+        foes.removeAll(); mode = .play; keys.removeAll()
     }
     func target(excluding hits:[Int]=[])->Int? {
         shotTarget(excluding:hits)?.index
@@ -381,6 +411,7 @@ class Game {
         }
         guard mode == .play else{return}
         let wasCooling=cooldown>0
+        let previousTime=time
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
         updateDrops()
         advanceGrenade(dt)
@@ -406,7 +437,7 @@ class Game {
         }
         let red=Self.signalLights(at:time).contains(0)
         for i in world.traffic.indices {
-            world.traffic[i].advance(dt,player:pos,feet:underground ? 3:feet,npcs:npcs,red:red)
+            world.traffic[i].advance(dt,player:pos,feet:underground ? .infinity:feet,npcs:npcs,red:red)
         }
         if !riding && !swimming && !climbingOut && jumpHeight==0 && pos != before {
             pace.advance(dt)
@@ -421,6 +452,13 @@ class Game {
             if riding || swimming || parachute || v == .zero || before==pos {pace.movingTime=0}
         }
         if keys.contains(" "){shoot(overshoot:wasCooling ? max(0,-cooldown):0)}
+        // Delay only the opening zombie. Later waves keep their existing schedule.
+        let opening=Tuning.Enemies.firstSpawnTime
+        if previousTime<opening && time>=opening && foes.isEmpty && kills==0 {
+            let start=P(0,-14)
+            let point=length(pos-start)<4 ? P(0,-22):start
+            foes.append(Zombie(point,spawnedAt:opening))
+        }
         if spawn<=0 {
             let player=underground ? sewerAccess:pos
             foes.removeAll { !$0.underground && length($0.pos-player)>56 }
@@ -429,12 +467,13 @@ class Game {
                 for _ in 0..<30 {
                     let a=Float.random(in:0...6.28), p=player+P(sin(a),cos(a))*19
                     if underground && !Sewer.contains(p) {continue}
-                    if zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p));break}
+                    if zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p,spawnedAt:time));break}
                 }
             }
         }
         searchedThisTick=false
         for i in foes.indices {
+            if foes[i].emergence(time)<1 {continue}
             foes[i].recoil=max(0,foes[i].recoil-dt)
             if var trip=foes[i].ladder {
                 foes[i].height=trip.advance(dt)

@@ -82,18 +82,106 @@ extension Game {
             boxes.append(Box(pos,h-strap/2,0.07,strap,0.07,0xff9c22))
         }
         guard parachute else{return}
-        for i in -4...4 {
-            let x=Float(i)*0.52
-            let y=feet+3.7-x*x*0.17
-            boxes.append(Box(pos+right*x,y,0.55,0.49,2.4-0.14*x*x,
-                             i%2==0 ? 0xff5830:0xffe988,yaw,radius:0.22))
+        // Local coordinates are right, up and back from the harness.
+        typealias Joint=SIMD3<Float>
+        func point(_ q:Joint)->P {pos+right*q.x-forward*q.z}
+        func panel(_ at:Joint,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ round:Float=0.04,_ glow:Float=0){
+            boxes.append(Box(point(at),feet+at.y,w,h,d,color,yaw,radius:round,material:glow))
         }
+        func strut(_ a:Joint,_ b:Joint,_ width:Float,_ color:Int,_ glow:Float=0){
+            let mid=(a+b)/2,axis=point(b)-point(a)
+            boxes.append(Box(point(mid),feet+mid.y,width,width,length(b-a),color,
+                             atan2(-axis.x,axis.y),radius:width*0.35,material:glow,
+                             pitch:-atan2(b.y-a.y,length(axis))))
+        }
+        let beat=sin(time*4.6)
+        let navy=0x142841,ice=0x52ffff,gold=0xffc128
         for side:Float in [-1,1] {
-            for edge:Float in [-1,1] {
-                let offset=right*(side*1.65)+forward*(edge*0.78)
-                let rise:Float=1.7
-                boxes.append(Box(pos+offset/2,feet+2.12,0.035,0.035,hypot(length(offset),rise),
-                                 0x162639,atan2(-offset.x,offset.y),pitch:-atan2(rise,length(offset))))
+            let shoulder=Joint(side*0.32,1.39,0.32)
+            switch bag.suit {
+            case 0,3:
+                let rabbit=bag.suit==3
+                for i in 0...5 where side>0 || i>0 {
+                    let x=Float(i)*0.43
+                    let y:Float=3.85-x*x*(rabbit ? 0.19:0.14)
+                    let color=rabbit ? (i%2==0 ? 0xfff4ec:0xff90bc):(i%3==0 ? 0xf2ffff:i%3==1 ? 0x17c9e8:0x1959c1)
+                    let depth:Float=rabbit ? 2.9-0.39*x*x:2.25
+                    panel(Joint(side*x,y,0),0.48,0.48,depth,color,0.19)
+                    if !rabbit {panel(Joint(side*x,y,1.1),0.29,0.19,0.09,navy)}
+                }
+                for z:Float in [-0.68,0.68] {
+                    strut(shoulder,Joint(side*1.72,3.23,z),0.045,navy)
+                }
+                if rabbit {
+                    let ear=Joint(side*(0.88+0.08*beat),4.96,0.18)
+                    strut(Joint(side*0.46,3.83,0),ear,0.43,0xfff4ec)
+                    strut(Joint(side*0.52,4.03,0.21),ear+Joint(0,-0.12,0.21),0.2,0xff75a4)
+                    panel(Joint(side*0.47,3.81,1.46),0.17,0.24,0.09,navy)
+                    panel(Joint(side*0.73,3.68,1.39),0.24,0.1,0.08,0xff7096)
+                }
+            case 1:
+                // Swept delta sail with a serrated flame border.
+                let nose=Joint(0,3.35,-1.45),tip=Joint(side*3.1,2.83,0.94)
+                strut(nose,tip,0.13,0xffed76)
+                strut(shoulder,Joint(side*1.55,3.09,-0.25),0.075,navy)
+                for i in 0..<15 {
+                    let t=(Float(i)+0.5)/15
+                    let edge=nose+(tip-nose)*t
+                    let chord:Float=2.35-2*t
+                    panel(edge+Joint(0,0,chord/2),0.23,0.14,chord,i%4<2 ? 0xff5922:0xe52d21)
+                    panel(edge+Joint(0,0,chord),0.22,0.146,i%2==0 ? 0.65:0.32,gold)
+                }
+            case 2:
+                // Two rounded lobes per butterfly wing with contrasting eyespots.
+                for upper in [true,false] {
+                    for i in 0..<14 {
+                        let t=(Float(i)+0.5)/14
+                        let bulge=sqrt(4*t*(1-t))
+                        let x=side*(0.25+t*(upper ? 2.25:1.72))
+                        let y:Float=1.42+t*(upper ? 1.23:-0.64)+abs(x)*beat*0.13
+                        let h:Float=bulge*(upper ? 1.55:0.96)
+                        let q=Joint(x,y,0.43+abs(x)*0.18)
+                        panel(q,0.19,h+0.12,0.16,0x542581)
+                        panel(q+Joint(0,0,0.06),0.19,h,0.13,upper ? 0xce74ff:0xfa61b8)
+                        if i==9 || i==10 {panel(q+Joint(0,0,0.16),0.19,h*0.38,0.09,0xffed89)}
+                    }
+                }
+            case 4:
+                // Extend the pilot's rocket pack into a rigid glider.
+                let tip=Joint(side*2.65,1.86,0.84)
+                strut(shoulder,tip,0.31,navy)
+                strut(shoulder+Joint(0,0.14,0.1),tip+Joint(0,0.14,0.1),0.085,ice,4)
+                panel(tip,0.15,0.74,0.87,0x128799)
+                panel(tip+Joint(0,0.34,0),0.16,0.08,0.92,ice,0.04,4)
+                let jet=Joint(side*1.39,1.58,0.63)
+                panel(jet,0.56,0.68,0.69,0x37506a,0.17)
+                panel(jet+Joint(0,-0.34,0),0.45,0.14,0.48,ice,0.06,4)
+                panel(jet+Joint(0,-0.7,0),0.24,0.66+0.14*sin(time*23),0.26,ice,0.1,4)
+            case 5:
+                // Fan of overlapping gilded flight feathers.
+                let wrist=Joint(side*1.55,2.34+beat*0.15,0.48)
+                strut(shoulder,wrist,0.31,gold)
+                for i in 0..<10 {
+                    let t=Float(i)/9
+                    let root=shoulder+(wrist-shoulder)*t
+                    let end=Joint(side*(0.84+2.23*t),0.45+2.12*t*t+beat*0.29*t,0.59+0.36*t)
+                    strut(root,end,0.29,i%2==0 ? 0xffdf60:0xffab26)
+                    strut(end+(root-end)*0.23,end,0.3,0xfff2bb)
+                }
+            default:
+                // Hinged dragon wings with scalloped membranes and luminous spars.
+                let wrist=Joint(side*1.46,2.38+beat*0.23,0.59)
+                let tip=Joint(side*2.98,1.86+beat*0.59,0.95)
+                for i in 0...18 {
+                    let t=Float(i)/18
+                    let top=t<0.5 ? shoulder+(wrist-shoulder)*(2*t):wrist+(tip-wrist)*(2*t-1)
+                    let h:Float=0.25+1.08*sin(t*Float.pi)+0.36*abs(cos(t*3*Float.pi))
+                    let bottom=top+Joint(0,-h,0.24)
+                    panel((top+bottom)/2,0.17,h,0.14,i%6==0 ? 0x57228e:0xa53ae5)
+                    if i%6==0 {strut(top,bottom,0.09,0xff6ddc,4)}
+                }
+                strut(shoulder,wrist,0.14,ice,4)
+                strut(wrist,tip,0.14,ice,4)
             }
         }
     }

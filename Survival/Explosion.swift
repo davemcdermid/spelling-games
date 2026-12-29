@@ -89,7 +89,7 @@ extension Game {
             if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
                 detonate(next,shot.height);return
             }
-            if foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.height+2.4}) {
+            if foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.bodyBase(in:world,time:time)+2.4}) {
                 detonate(next,y);return
             }
             shot.pos=next;shot.height=y
@@ -102,9 +102,11 @@ extension Game {
         playSound?(.burst)
         for i in foes.indices.reversed(){
             let foe=foes[i]
+            let exposed=foe.emergence(time)<1 ? foe.bodyBase(in:world,time:time)+2.2:2.2
+            guard exposed>0 else{continue}
             let dy=height-foe.height
             // Measure to the zombie's body, excluding targets on other floors.
-            let distance=hypot(length(foe.pos-p),max(0,max(-dy,dy-2.2)))
+            let distance=hypot(length(foe.pos-p),max(0,max(-dy,dy-exposed)))
             guard abs(dy-1.1)<2.6,distance<Grenade.radius,
                   foe.underground==(height<0),
                   (height<0 ? Sewer.clear(p,foe.pos):world.clear(p,foe.pos,min(height,foe.height+1))) else{continue}

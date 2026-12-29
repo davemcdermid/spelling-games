@@ -168,6 +168,18 @@ class HUD:NSView,GameControls {
                 label(String(ch),x+offset*spacing,centerY-size*0.61,size)
             }
         }
+        if g.mode == .map {
+            rect(0,0,w,h,navy,0.96)
+            label("ISLAND MAP",x,10,24,mint)
+            g.drawIslandMap(NSGraphicsContext.current!.cgContext,in:bounds)
+            label("N ↑",x,37,14,gold)
+            label("▲ You",x-164,h-59,15,mint)
+            label("? Supplies",x-64,h-59,15,gold)
+            label("● Zombies",x+54,h-59,15,0xff6876)
+            label("◆ Relics",x+164,h-59,15,0xd9a3ff)
+            label("Paused    •    M or Esc to return",x,h-30,14)
+            return
+        }
         let clock=duration(Int(g.time))
         if g.mode != .intro {
             rect(16,16,222,48,navy,0.93)
@@ -247,6 +259,8 @@ class HUD:NSView,GameControls {
             }
             if g.hurt>1.66 {rect(0,0,w,h,0xee3030,0.2)}
             g.drawRadar(NSGraphicsContext.current!.cgContext,in:CGRect(x:w-142,y:80,width:126,height:126))
+            rect(w-137,85,24,21,navy,0.92)
+            label("M",w-125,87,14,mint)
             if g.fallingBox != nil {
                 rect(w-158,211,142,30,navy)
                 label("Box incoming!",w-87,217,14,gold)
@@ -420,15 +434,41 @@ func test(){
     testSounds()
     testTouchControls()
     testPanel()
+    final class MapControls:GameControls {
+        let g=Game(),review=Review()
+        func activate(_ list:WordList){}
+        func say(){}
+        func stopVoice(){}
+        func nextPrompt(){}
+    }
+    let controls=MapControls(),mapGame=controls.g
+    mapGame.testing=true;mapGame.start()
+    for close in ["m","esc"] {
+        controls.handle("w");controls.handle("m")
+        let time=mapGame.time
+        mapGame.tick(1)
+        precondition(mapGame.mode == .map && mapGame.keys.isEmpty && mapGame.time==time)
+        controls.handle("t");precondition(mapGame.mode == .map)
+        controls.handle(close);precondition(mapGame.mode == .play)
+    }
+    controls.handle("t");controls.handle("m")
+    precondition(mapGame.mode == .spell && mapGame.answer=="m")
+    print("Passed island map controls and pause checks")
     testExploration()
     testGrenades()
     let pacing=Game()
     pacing.testing=true;pacing.start()
     let initialDelay=Tuning.Enemies.initialInterval*Tuning.Enemies.medium.delay
-    precondition(pacing.foes.count==1 && pacing.spawn==initialDelay && pacing.zombieSpeed==Tuning.Enemies.initialSpeed)
+    precondition(pacing.foes.isEmpty && pacing.spawn==initialDelay && pacing.zombieSpeed==Tuning.Enemies.initialSpeed)
     pacing.mode = .spell;pacing.tick(60)
     precondition(pacing.time==0 && pacing.spawn==initialDelay)
     pacing.mode = .play
+    for _ in 0..<79 {pacing.tick(0.0625)}
+    precondition(pacing.foes.isEmpty && pacing.time<5)
+    pacing.mode = .map;pacing.tick(10);pacing.mode = .play
+    pacing.tick(0.0625)
+    precondition(pacing.time==5 && pacing.foes.count==1 && pacing.spawn==initialDelay-5)
+    print("Passed five-second opening spawn and paused countdown checks")
     pacing.spawn=0.125
     pacing.tick(0.0625)
     precondition(pacing.spawn==0.0625 && pacing.foes.count==1)
@@ -458,7 +498,7 @@ func test(){
     precondition(pacing.playSound == nil)
     pacing.playSound=nil
     pacing.start()
-    precondition(pacing.foes.count==1 && pacing.spawn==initialDelay && pacing.zombieLimit==Tuning.Enemies.startingLimit)
+    precondition(pacing.foes.isEmpty && pacing.spawn==initialDelay && pacing.zombieLimit==Tuning.Enemies.startingLimit)
     for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         let trial=Game()
         trial.testing=true;trial.start();trial.bag.gun=gun;trial.bag.ammo=20
@@ -564,8 +604,8 @@ func test(){
     precondition(cam.cameraDistance()==0)
     cam.pos=house.point(P(0,-8.8))
     precondition(cam.cameraDistance()>1.85 && cam.cameraDistance()<3.5)
-    cam.pos=P(0,121)
-    precondition(!cam.world.blocked(cam.pos,0.45) && cam.world.blocked(P(3,121),0.45))
+    cam.pos=P(0,233)
+    precondition(!cam.world.blocked(cam.pos,0.45) && cam.world.blocked(P(3,233),0.45))
     cam.scoped=true;precondition(cam.cameraDistance()==0)
     let lamp=CameraObstacle(Box(P(0,3),2,0.14,4,0.14,0))
     let roof=CameraObstacle(Box(P(0,3),3.1,4,0.4,3,0))
@@ -589,6 +629,18 @@ func test(){
     var fragments=[Box]()
     Explosion(elevated,at:0).draw(at:0.2,into:&fragments)
     precondition(!fragments.isEmpty && fragments.allSatisfy{$0.center.y>=9})
+    let emerging=Game()
+    emerging.testing=true;emerging.start()
+    for _ in 0..<80 {emerging.tick(0.0625)}
+    let birth=emerging.foes[0].pos,look=emerging.foes[0].look
+    precondition(emerging.target()==nil && emerging.foes[0].bodyBase(in:emerging.world,time:emerging.time)<(-2.24))
+    emerging.pos=birth+P(0,0.8)
+    for _ in 0..<34 {emerging.tick(0.05)}
+    precondition(emerging.foes[0].pos==birth && emerging.hp==Tuning.Player.startingHP)
+    emerging.tick(0.15)
+    precondition(emerging.hp<Tuning.Player.startingHP && emerging.foes[0].look==look)
+    print("Passed zombie emergence and delayed attack checks")
+    g.foes=[Zombie(P(0,-14))]
     g.shoot();precondition(g.kills==0 && g.bag.ammo==9 && g.foes.map{$0.hp}==[9])
     g.scoped=true
     precondition(g.target()==0)
@@ -671,7 +723,7 @@ func test(){
     precondition(g.bag==Bag() && g.hp==Tuning.Player.startingHP && g.time==0 && g.bestTimes==[score])
     let learner=Game()
     learner.testing=true;learner.start()
-    let sample=builtInWords[0]
+    let sample=WordList.defaultList.words[0]
     for helped in [false,true,false] {
         learner.word=sample;learner.hint=helped;learner.answer=sample.text;learner.check()
     }
@@ -709,7 +761,7 @@ func test(){
     testWordLists(store)
     store.removePersistentDomain(forName:suite)
     print("Passed spelling history, review and CSV tests")
-    print("Passed gameplay and inventory checks with",builtInWords.count,"words")
+    print("Passed gameplay and inventory checks with",WordList.defaultList.words.count,"words")
 }
 if CommandLine.arguments.contains("--test"){test();exit(0)}
 let app=NSApplication.shared
@@ -805,7 +857,7 @@ func drawFrame(){
     if smoke && frames==87 {
         let list=game.progress.list, scores=game.bestTimes
         hud.pauseClick(NSPoint(x:hud.restartButton.midX,y:hud.restartButton.midY))
-        precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.count==1)
+        precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.isEmpty)
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
     if smoke && frames==88 {
@@ -845,6 +897,9 @@ func drawFrame(){
         game.foes[0].height=9
     }
     if smoke && frames>144 && frames<200 {game.time+=0.16}
+    if smoke && frames==180 {
+        game.pos=Stadium.center;game.ground=0;game.yaw=0.63;game.levelView()
+    }
     if smoke && frames==188 {
         game.time=225;game.foes=[];game.pos=P(0,-21);game.ground=0;game.yaw=0;game.levelView()
     }

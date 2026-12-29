@@ -13,7 +13,7 @@ struct WordRecord:Codable {
 struct ProgressLog {
     private(set) var records=[String:WordRecord]()
     let list:WordList
-    init(list:WordList = .english,defaults:UserDefaults?=nil){
+    init(list:WordList = .defaultList,defaults:UserDefaults?=nil){
         self.list=list
         if let data=defaults?.data(forKey:list.progressKey),
            let saved=try? JSONDecoder().decode([String:WordRecord].self,from:data){records=saved}

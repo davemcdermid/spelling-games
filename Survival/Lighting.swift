@@ -27,7 +27,7 @@ struct Daylight {
 // aligned building footprints by terrain tile once, rather than searching
 // every light for every pixel.
 struct LightGrid {
-    static let half=30, width=2*half+1
+    static let half=60, width=2*half+1
     static let streetRadius:Float=5.9
     struct Cell {
         var room=V.zero,ceiling=V.zero,left=V.zero,right=V.zero
@@ -40,15 +40,18 @@ struct LightGrid {
     }
     init(_ world:Island){
         for house in world.buildings {
-            let light=house.point(Building.lightOffset)
-            // Village centres can fall halfway between tile centres.
-            let corner=P(repeating:5.76)
-            let first=Self.index(house.center-corner),last=Self.index(house.center+corner)
-            for row in (first/Self.width)...(last/Self.width) {
-                for column in (first%Self.width)...(last%Self.width) {
-                    let i=row*Self.width+column
-                    cells[i].room=V(house.center.x,house.center.y,house.roof,house.office ? 1:0)
-                    cells[i].ceiling=V(light.x,Building.rise-Building.lightInset,light.y,Building.rise)
+            for bay in house.lightBays {
+                let center=house.point(P(0,bay))
+                let light=center+house.vector(Building.lightOffset)
+                // Village centres can fall halfway between tile centres.
+                let corner=P(repeating:5.76)
+                let first=Self.index(center-corner),last=Self.index(center+corner)
+                for row in (first/Self.width)...(last/Self.width) {
+                    for column in (first%Self.width)...(last%Self.width) {
+                        let i=row*Self.width+column
+                        cells[i].room=V(center.x,center.y,house.roof,house.office ? 1:0)
+                        cells[i].ceiling=V(light.x,Building.rise-Building.lightInset,light.y,Building.rise)
+                    }
                 }
             }
         }
@@ -210,6 +213,23 @@ float3 localLighting(device const LightCell *grid,float3 p,float3 n,float3 col){
         return streetLight(cell.left,p,n,col)+streetLight(cell.right,p,n,col);
     return float3(0);
 }
+// The four banks share a beam profile, reflected across the two pitch axes.
+float3 stadiumLighting(float3 p,float3 n,float3 col,float4 layoutData,float4 aim){
+    float2 localPos=p.xz-layoutData.xy;
+    if(any(abs(localPos)>layoutData.zw) || p.y>=aim.w || p.y<0) return float3(0);
+    float power=0;
+    for(int i=0;i<4;i++){
+        float2 side=float2((i&1)?1.0:-1.0,(i&2)?1.0:-1.0);
+        float2 d=localPos-side*layoutData.zw;
+        float3 ray=float3(d.x,p.y-aim.w,d.y);
+        float r2=max(dot(ray,ray),0.01);
+        ray*=rsqrt(r2);
+        float3 axis=aim.xyz*float3(side.x,1,side.y);
+        float beam=smoothstep(0.66,0.91,dot(ray,axis));
+        power+=beam*(0.18+0.82*saturate(dot(n,-ray)))/(1.0+r2/1100.0);
+    }
+    return float3(0.91,0.97,1.0)*(col+0.045)*min(power,1.3)*0.88;
+}
 fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1)]],depth2d<float> shadows [[texture(0)]],constant float4 *cam [[buffer(0)]]){
     float3 n=normalize(o.normal),v=normalize(o.view);
     float day=cam[4].w, dusk=cam[5].z, lamps=cam[6].w;
@@ -280,11 +300,18 @@ fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1
         if(o.material==4)color=col*1.4;
         return float4(mix(color,float3(0.025,0.09,0.11),smoothstep(4.0,38.0,o.dist)),1);
     }
-    if(lamps>0 && o.material!=6)color+=lamps*localLighting(grid,o.world,n,col);
+    if(lamps>0 && o.material!=6){
+        color+=lamps*localLighting(grid,o.world,n,col);
+        color+=lamps*stadiumLighting(o.world,n,col,cam[11],cam[12]);
+    }
     if(o.material==4)color=col;
     if(o.material==7)color=mix(color,float3(1,0.97,0.76),lamps);
     float3 haze=horizon(-v,cam);
     float fog=smoothstep(12.0,118.0,o.dist);
+    if(o.material==9){
+        color=mix(color,float3(1.12,1.16,1.2),lamps);
+        fog*=1-0.85*lamps;
+    }
     if(o.material==5)fog*=1-0.45*lamps;
     if(o.material==2 && n.y>0.9){
         float wave=sin(p.y*3.2+sin(p.x*1.7+o.time)+o.time*1.5);

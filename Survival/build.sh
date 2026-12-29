@@ -5,16 +5,14 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 mkdir -p build
 # Invalidate the previous pair until both builds and tests finish.
 : > build/ready
-words=${1:-Spellings.csv}
-case "$words" in /*) ;; *) words="$PWD/$words" ;; esac
+words=${1:-}
+case "$words" in "") ;; /*) ;; *) words="$PWD/$words" ;; esac
 bundle="../Spell to Survive.app"
 app="$bundle/Contents"
 mkdir -p "$app/MacOS"
 work=$(mktemp -d)
 trap 'rm -f "$work/Words.swift"; rmdir "$work"' EXIT
-LC_ALL=C awk -f spellings.awk "$words" > "$work/Words.swift"
-LC_ALL=C awk -v spanish=1 -f spellings.awk SpanishY7.csv >> "$work/Words.swift"
-LC_ALL=C awk -v y4=1 -f spellings.awk EnglishY4.csv >> "$work/Words.swift"
+python3 Tools/words.py "Word Lists" "$words" > "$work/Words.swift"
 mkdir -p "$app/Resources"
 install -m 644 Woof.wav "$app/Resources/Woof.wav"
 install -m 644 ZombieMoan.wav "$app/Resources/ZombieMoan.wav"

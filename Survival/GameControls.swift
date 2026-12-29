@@ -10,6 +10,16 @@ protocol GameControls:AnyObject {
 
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
+        if g.mode == .map {
+            if k=="m" || k=="esc" {g.mode = .play}
+            return
+        }
+        if g.mode == .play && k=="m" {
+            g.keys.removeAll()
+            g.scoped=false
+            g.mode = .map
+            return
+        }
         if g.mode == .intro || g.mode == .pause {
             if k=="settings" || k=="," {g.settingsOpen.toggle();return}
             if g.settingsOpen {

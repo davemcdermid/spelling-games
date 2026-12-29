@@ -27,6 +27,7 @@ enum Tuning {
         static let easy=(cap:12,delay:Float(1.5))
         static let medium=(cap:25,delay:Float(1))
         static let hard=(cap:40,delay:Float(0.7))
+        static let firstSpawnTime:Float=5
         static let startingLimit=2
         static let initialInterval:Float=16, minimumInterval:Float=2
         static let intervalHalfLife:Float=90, limitGrowthTime:Float=7
