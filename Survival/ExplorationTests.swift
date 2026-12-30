@@ -860,6 +860,19 @@ func testExploration(){
             for (start,direction) in [(P(16,10),P(1,0)),(P(10,24),P(0,1)),(P(16,24),normalize(P(1,1)))] {
                 let edge=Stadium.center+start*sign
                 let step=direction*sign
+                if seed==1 {
+                    let camera=Game()
+                    camera.world=g.world
+                    camera.yaw=atan2(step.x,-step.y)
+                    var previous:Float=0
+                    for i in -10...74 {
+                        camera.pos=edge+step*(Float(i)*0.08)
+                        camera.ground=Stadium.terrace(camera.pos)
+                        let height=camera.feet+camera.cameraStepOffset
+                        precondition(abs(height-previous)<0.064 && camera.cameraDistance()==4.8)
+                        previous=height
+                    }
+                }
                 var point=edge-step*0.6,level:Float=0
                 for row in 1...5 {
                     (point,level)=g.walk(point,step*1.2,level,player:true)

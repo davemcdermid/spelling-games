@@ -14,7 +14,7 @@ struct CameraObstacle {
         bottom=b.center.y-height;top=b.center.y+height
     }
     // Sweep a padded sight line from the avatar's torso and head towards the camera.
-    func limit(from pos:P,along direction:P,maximum:Float,elevation:Float=0,level:Bool=false)->Float {
+    func limit(from pos:P,along direction:P,maximum:Float,elevation:Float=0,level:Bool=false,clearance:Float=0.92)->Float {
         let delta=center-pos
         if abs(delta.x)>halfSize.x+maximum*abs(direction.x)+0.23 || abs(delta.y)>halfSize.y+maximum*abs(direction.y)+0.23 {return maximum}
         var near:Float=0,far=maximum
@@ -30,7 +30,7 @@ struct CameraObstacle {
         }
         if !level {
             near=max(near,(bottom-elevation-2.38)/0.35)
-            far=min(far,(top-elevation-0.92)/0.35)
+            far=min(far,(top-elevation-clearance)/0.35)
         }
         return near<=far ? min(maximum,max(0,near-0.08)):maximum
     }
@@ -98,17 +98,32 @@ extension Game {
         }
         return P(back,rise)
     }
+    // Follow a continuous slope through the row centres, including the curved
+    // corners. Keep the actual treads for movement and the scoped sight line.
+    var cameraStepOffset:Float {
+        guard Stadium.near(pos), !underground, !parachute else{return 0}
+        let d=simd_abs(pos-Stadium.center)
+        let edge=d-P(16,24)
+        let depth=edge.x>0 && edge.y>0 ? length(edge):max(edge.x,edge.y)
+        guard depth >= -Stadium.rowDepth/2, d.x<22, d.y<30,
+              d.x>3, d.y>3, ground==Stadium.terrace(pos) else{return 0}
+        let slope=min(5,depth/Stadium.rowDepth+0.5)*Stadium.rowRise
+        return (slope-ground)*max(0,1-jumpHeight/Stadium.rowRise)
+    }
     func cameraDistance()->Float {
         if scoped && mode == .play {return 0}
         if underground {return Sewer.cameraDistance(from:pos,along:cameraDirection,feet:feet,climbing:ladder != nil)}
         let direction=cameraDirection
         // The lookout rail is below the lens even at the closest camera position.
-        let clearance:Float=ground==Lighthouse.top && Lighthouse.near(pos) ? 1.2:0.92
-        let eyeBase=feet-1.2*immersion
+        // Padded bounds overlap on curved seat backs. Sweep above them while
+        // climbing so a single corner cannot force a first-person frame.
+        let seatClearance:Float=Stadium.blocked(pos,0.6) ? 1.4:0.92
+        let clearance:Float=ground==Lighthouse.top && Lighthouse.near(pos) ? 1.2:seatClearance
+        let eyeBase=feet+cameraStepOffset-1.2*immersion
         var distance:Float=4.8
         let blocked=world.obstacles.contains(from:pos,to:pos+direction*distance,padding:0.23) { obstacle in
             guard obstacle.top>eyeBase+clearance && obstacle.bottom<eyeBase+4.1 else{return false}
-            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:eyeBase)
+            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:eyeBase,clearance:seatClearance)
             return distance<1.85
         }
         if blocked {return 0}

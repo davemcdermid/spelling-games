@@ -98,7 +98,7 @@ class Scene:MTKView {
         let zoom:Float=(g.underground ? 1.42-0.42*close:1.7)*(1-scopeMix)+scopeZoom*scopeMix
         let swimming=g.swimming,immersion=g.immersion
         let offset=g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+distance*0.35
-        var height=g.feet+offset*(1-scopeMix)+1.2*(1-immersion)*scopeMix
+        var height=g.feet+(offset+g.cameraStepOffset)*(1-scopeMix)+1.2*(1-immersion)*scopeMix
         if dead {
             let startHeight=g.feet+(g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+initialDistance*0.35)
             height=startHeight+(g.ground+limit.y-startHeight)*pan
