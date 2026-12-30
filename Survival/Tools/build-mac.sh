@@ -14,6 +14,11 @@ install -m 644 ZombieMoan.wav "$app/Resources/ZombieMoan.wav"
 
 cat > "$app/Info.plist" <<PLIST
 <plist version="1.0"><dict>
+<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+    <key>LSSupportsGameMode</key><true/>
+    <key>GCSupportsGameMode</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Find and play with teammates on this local network.</string>
+<key>NSBonjourServices</key><array><string>_spellcoop4._tcp</string></array>
 <key>CFBundleExecutable</key><string>Survival</string>
 <key>CFBundleIdentifier</key><string>local.spelltosurvive.game</string>
 <key>CFBundleIconFile</key><string>Survive.icns</string>

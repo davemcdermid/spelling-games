@@ -60,10 +60,11 @@ final class IslandController:UIViewController,MTKViewDelegate {
         hud.resize()
     }
     func suspend(){
+        UIApplication.shared.isIdleTimerDisabled=false
         scene?.isPaused=true
         hud?.resetTouches()
         hud?.stopVoice()
-        if game.mode == .play {game.mode = .pause}
+        if game.mode == .play {hud.handle("esc")}
         sounds.updateMoan(game)
     }
     func resume(){
@@ -74,11 +75,13 @@ final class IslandController:UIViewController,MTKViewDelegate {
     func draw(in view:MTKView){
         let now=CACurrentMediaTime()
         game.tick(Float(min(0.08,now-last)))
+        let awake=game.keepDisplayAwake && self.view.window?.windowScene?.activationState == .foregroundActive
+        if UIApplication.shared.isIdleTimerDisabled != awake {UIApplication.shared.isIdleTimerDisabled=awake}
         sounds.updateMoan(game)
         last=now
         scene.render()
         hud.aim=scene.aimPoint;hud.target=scene.targetIndex
-        if game.mode != .play {hud.resetTouches()}
+        if game.mode != .play || game.downed {hud.resetTouches()}
         hud.setNeedsDisplay()
     }
 }
@@ -217,11 +220,11 @@ final class TouchHUD:UIView,GameControls {
             case .primary:background=color(Panel.mint);foreground=color(0x102338)
             case .warning:background=color(g.keys.contains(" ") ? 0xffaa46:0xd53e4c)
             case .circle:background=foreground.withAlphaComponent(item.action.isEmpty ? 0.85:0.16)
-            case .marker:background=foreground
+            case .marker,.meter:background=foreground
             default:break
             }
             background.setFill();path.fill()
-            if style != .panel {
+            if style != .panel && style != .meter {
                 UIColor.white.withAlphaComponent(style == .marker ? 1:0.36).setStroke()
                 path.lineWidth=style == .marker ? 2:1;path.stroke()
             }

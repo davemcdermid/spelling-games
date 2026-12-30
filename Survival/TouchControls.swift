@@ -7,7 +7,7 @@ final class TouchControls {
     private var previous=CGPoint.zero
     static let radius:CGFloat=66
     func begin(_ id:Int,action:String,point:CGPoint,origin:CGPoint,game:Game){
-        guard game.mode == .play else{return}
+        guard !game.downed,game.mode == .play else{return}
         switch action {
         case "move" where moveID==nil:
             moveID=id;move(id,point:point,origin:origin,game:game)
@@ -18,7 +18,7 @@ final class TouchControls {
         }
     }
     func move(_ id:Int,point:CGPoint,origin:CGPoint,game:Game){
-        guard game.mode == .play else{return}
+        guard !game.downed,game.mode == .play else{return}
         if id==moveID {
             let delta=P(Float(point.x-origin.x),Float(origin.y-point.y))/Float(Self.radius)
             let magnitude=length(delta)
@@ -67,6 +67,10 @@ func testPanel(){
         g.mode=mode
         for tab in 0...2 {
             g.settingsOpen=(mode == .intro || mode == .pause) && tab==1
+            if mode == .spell || mode == .mystery,
+               let list=WordList.allCases.first(where:{$0.spanish == (tab==1)}) {
+                g.progress=ProgressLog(list:list)
+            }
             g.tab=tab
             panel.layout(g,review,aim:nil,target:nil)
             precondition(panel.acceptsTouches(for:g))
@@ -81,6 +85,18 @@ func testPanel(){
                 g.settingsOpen.toggle()
             }
             let buttons=panel.items.filter{!$0.action.isEmpty}
+            if mode == .spell || mode == .mystery {
+                precondition(buttons.contains{$0.action=="tab"} == g.spanish)
+                precondition(buttons.contains{$0.action=="ñ"} == g.spanish)
+                if g.spanish {
+                    let accent=buttons.first{$0.text=="Accent"}!.action
+                    g.answer="pu"
+                    for expected in ["pú","pü","pu"] {
+                        g.typeLetter(accent)
+                        precondition(g.answer==expected)
+                    }
+                }
+            }
             if g.settingsOpen {
                 for choice in Season.allCases {precondition(buttons.contains{$0.action==choice.action})}
             }

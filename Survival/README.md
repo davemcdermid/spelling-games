@@ -30,7 +30,7 @@ Gold platforms on the back corners of city roofs mark zip lines across the main 
 
 Open `Survival/Spell to Survive.xcodeproj` in Xcode with iOS platform support. Choose an iPad simulator and press Run. For a physical iPad, choose your team under Signing & Capabilities, select the connected iPad and press Run. The iPad target uses the same Metal renderer, gameplay and CSV files as the Mac. The leaderboard and spelling progress stay local to each device.
 
-Play in landscape. Move with the lower-left stick and drag the view to turn. Tap Scope for vertical aiming and Level aim to centre it. Hold Fire to shoot. Tap your current weapon to cycle unlocked guns. Spell and Shops pause play. Tap the list name on the title or pause screen to switch languages. The spelling keyboard includes Spanish accents. Tap Spelling progress to review results or share the CSV.
+Play in landscape. Move with the lower-left stick and drag the view to turn. Tap Scope for vertical aiming and Level aim to centre it. Hold Fire to shoot. Tap your current weapon to cycle unlocked guns. Spell and Shops pause play. Tap the list name on the title or pause screen to switch languages. On the Spanish keyboard, tap Accent after a vowel or N. Tap it twice after U for Ü. Ñ is also beside L. Tap Spelling progress to review results or share the CSV.
 
 ## Mac gameplay
 
@@ -140,3 +140,18 @@ Run `"./Spell to Survive.app/Contents/MacOS/Survival" --smoke` in a graphical se
 Edit `Constants.swift` and rebuild the game. Changes take effect in the new build. The Mac and iPad targets share the file. For example, increase `Tuning.Dog.approach` to let the dog join from farther away or reduce `Tuning.Enemies.easy.cap` to limit Easy mode. Keep the weapon and skin lists in their existing order because inventories use their indices. Some balance tests check the original values, so review those expectations when deliberately changing the defaults.
 
 For smoother edges, the renderer uses up to 4× multisample anti-aliasing (MSAA). Set `Tuning.antialiasingSamples` to 2 for lower GPU load or 1 to disable it. The renderer falls back to a supported sample count automatically.
+
+## Local co-op prototype
+
+Use the same build on two to four devices on a trusted local network. Allow Local Network access when prompted. Choose each player's word list before joining. On one device choose **Host LAN** (H on Mac). On the others choose **Join LAN** (J). Join connects to the first lobby it finds, so host one game at a time. When the player count is right, the host chooses **Start together** (Return). No internet service is needed.
+
+- P1 is mint, P2 sky blue, P3 gold and P4 pink. Match caps to radar markers and the team health display. Your row says **You**. Colours stay fixed when players disconnect. The host runs the zombie simulation. Everyone can damage the same zombies.
+- Shops, maps and progress reviews stay local and the game keeps running. You can be attacked while shopping.
+- Press Esc during play or tap Pause to freeze the whole team. Anyone can resume. **End Team Game** returns everyone to the title screen. **Leave Game** disconnects a guest. In solo play, **End Game** ends the current run and returns to the title screen. If you were shopping, you return to the shop.
+- Spell (T) starts a five-word round on every device. The first two seconds are a countdown. Letters, submit and skip are ignored until the first word plays. Each player uses their own list. Correct answers and skips (right arrow) count. Mistakes allow retries. After five words you wait until everyone finishes. Only the player who opens a mystery box spells its single word. The island stays live. If team spelling starts, the box prompt and typed letters return after the team finishes.
+- When someone falls, they lie down and their radar marker becomes a hollow ring. Zombies turn toward living players and ignore fallen teammates until they revive. Press **V** on Mac or tap **Revive** on iPad to spend 10 of your coins from anywhere on the island. If several teammates are down, the prompt shows the lowest player number first. Only the first successful rescuer pays. The revived player gets 5 HP and two seconds of protection.
+- Downed players can still pause and spell, but cannot move, shoot or shop. The run ends when everyone is down. Leaving as host or losing the last teammate ends the session. Remaining groups of two or more can continue after a guest disconnects. Keep the host app open.
+
+This prototype trusts other players on the LAN. It has no authentication, late joins, reconnects or host migration. Furniture, traffic, pets and supply drops are simulated locally. Single-player rules elsewhere in this guide still apply outside co-op.
+
+After building, run the Mac executable with `--test-coop` for in-memory checks or `--test-lan` for a two-peer Bonjour/TCP test on one Mac. Run the latter with no other open lobbies.

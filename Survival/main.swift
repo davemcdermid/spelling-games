@@ -114,27 +114,49 @@ class HUD:NSView,GameControls {
     }
     func stopVoice(){voice?.stopSpeaking()}
     var jumpButton:NSRect {NSRect(x:bounds.width-148,y:bounds.height-130,width:132,height:44)}
-    var resumeButton:NSRect {
-        NSRect(x:bounds.midX-208,y:max(300,bounds.midY)+119,width:228,height:46)
-    }
-    var restartButton:NSRect {
-        NSRect(x:resumeButton.maxX+16,y:resumeButton.minY,width:172,height:46)
-    }
     var menuPanel:Panel {
         let y=g.mode == .intro ? bounds.midY:max(300,bounds.midY)
         var panel=Panel(width:bounds.width,height:2*y)
+        let x=panel.x
         if g.settingsOpen {panel.settings(g)}
-        else {panel.add("Settings",bounds.midX,y-36,434,36,"settings",.button,mint,17)}
+        else if g.helpOpen {
+            panel.title("HELP",y-151,36,gold)
+            let lines=["WASD or arrows move    Mouse looks    Q/E turn",
+                       "I/K tilt    R centres the view    J jumps    M opens the map",
+                       "Tab switches weapons    Hold F to scope    Space fires",
+                       "T spells for coins    B opens shops    P shows progress",
+                       "Gold ? on radar    X opens a box for a weapon or coins",
+                       g.coop==nil ? "Esc pauses or resumes the game.":"Shops stay live. Esc pauses the whole team.",
+                       g.coop==nil ? "Press → to skip a word.":"Everyone must finish or skip five words to resume."]
+            for (i,line) in lines.enumerated(){panel.title(line,y-98+CGFloat(i)*30,16,i%2==0 ? mint:white)}
+            panel.add("ESC   Back to pause",x,y+142,310,46,"back",.primary)
+        } else if g.mode == .pause {
+            panel.add("ESC   Resume",x,y-65,434,46,"esc",.primary)
+            if g.coop != nil {
+                panel.add("Help",x,y-6,434,44,"help")
+                panel.add(g.endRunLabel,x,y+56,434,44,"endRun",.warning,0xff8399)
+            } else {
+                panel.add("Help",x-110,y-6,210,42,"help")
+                panel.add("Settings",x+110,y-6,210,42,"settings")
+                panel.add("L   Word list   •   "+g.progress.list.rawValue,x,y+49,434,42,"l",.button,mint,17)
+                panel.add(g.endRunLabel,x-110,y+123,210,44,"endRun",.warning,0xff8399)
+                panel.add("Restart",x+110,y+123,210,44,"restart",.button,gold)
+            }
+        } else if let team=g.coop {
+            panel.add("ESC   Cancel",x,y+72,220,42,"esc")
+            if team.host && team.count>1 {panel.add("↩   Start together",x,y+10,320,46,"return",.primary)}
+        } else {
+            panel.add("L   Change word list     •     "+g.progress.list.rawValue,x,y-83,434,36,"l",.button,mint,17)
+            panel.add("Settings",x,y-36,434,36,"settings",.button,mint,17)
+            panel.add("H   Host LAN",x-110,y+65,210,40,"h")
+            panel.add("J   Join LAN",x+110,y+65,210,40,"j")
+            panel.add("↩   Start Survival",x,y+142,404,46,"return",.primary)
+        }
         return panel
     }
     func pauseClick(_ point:NSPoint){
-        if g.mode == .intro || g.mode == .pause {
-            if let action=menuPanel.hit(point) {handle(action);return}
-            if g.settingsOpen {return}
-        }
-        guard g.mode == .pause else{return}
-        if restartButton.contains(point) {handle("restart")}
-        else if resumeButton.contains(point) {handle("esc")}
+        guard g.mode == .intro || g.mode == .pause,let action=menuPanel.hit(point) else{return}
+        handle(action)
         syncPointer()
     }
     override func mouseDown(with event:NSEvent){
@@ -159,6 +181,15 @@ class HUD:NSView,GameControls {
             a.draw(at:NSPoint(x:cx-a.size(withAttributes:attr).width/2,y:top),withAttributes:attr)
         }
         func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+        func teamHealth(_ team:Coop,top:CGFloat,horizontal:Bool=false){
+            var panel=Panel(width:w,height:h)
+            panel.teamHealth(team,top:top,horizontal:horizontal)
+            for item in panel.items {
+                let r=item.frame
+                if item.style == .text {label(item.text,r.midX,r.midY-item.size*0.61,item.size,item.color)}
+                else {rect(r.minX,r.minY,r.width,r.height,item.style == .meter ? item.color:navy)}
+            }
+        }
         func drawAnswer(_ centerY:CGFloat){
             let letters=g.answerDisplay
             let spacing=min(38,454/CGFloat(max(1,letters.count)))
@@ -173,15 +204,18 @@ class HUD:NSView,GameControls {
             label("ISLAND MAP",x,10,24,mint)
             g.drawIslandMap(NSGraphicsContext.current!.cgContext,in:bounds)
             label("N ↑",x,37,14,gold)
-            label("▲ You",x-164,h-59,15,mint)
+            label("▲ You",x-164,h-59,15,g.coop.map{$0.colour($0.player)} ?? mint)
+            if let team=g.coop {teamHealth(team,top:64)}
             label("? Supplies",x-64,h-59,15,gold)
             label("● Zombies",x+54,h-59,15,0xff6876)
             label("◆ Relics",x+164,h-59,15,0xd9a3ff)
-            label("Paused    •    M or Esc to return",x,h-30,14)
+            label(g.coop==nil ? "Paused    •    M or Esc to return":"Live    •    M or Esc to return",x,h-30,14)
             return
         }
         let clock=duration(Int(g.time))
-        if g.mode != .intro {
+        if let team=g.coop,team.running,g.mode != .play {
+            teamHealth(team,top:14,horizontal:true)
+        } else if g.mode != .intro {
             rect(16,16,222,48,navy,0.93)
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
             label("\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
@@ -223,7 +257,7 @@ class HUD:NSView,GameControls {
                 mask.fill()
                 ink(navy).setStroke();rim.lineWidth=9;rim.stroke()
                 ink(mint).setStroke();rim.lineWidth=1;rim.stroke()
-                if g.time<Tuning.instructionTime {
+                if g.coop==nil && g.time<Tuning.instructionTime {
                     rect(16,106,222,32,navy,0.90)
                     label("I/K  Aim up/down   •   R  Level",127,113,14,mint)
                 }
@@ -261,6 +295,17 @@ class HUD:NSView,GameControls {
             g.drawRadar(NSGraphicsContext.current!.cgContext,in:CGRect(x:w-142,y:80,width:126,height:126))
             rect(w-137,85,24,21,navy,0.92)
             label("M",w-125,87,14,mint)
+            if let team=g.coop {teamHealth(team,top:76)}
+            if g.downed {
+                rect(x-156,90,312,54,navy)
+                label("Down • Waiting for a revive",x,106,17,gold)
+                return
+            }
+            if let prompt=g.coop?.reviveLabel {
+                let key=g.bag.coins>=Coop.reviveCost ? "V   ":""
+                rect(x-154,184,308,42,navy)
+                label(key+prompt,x,194,17,gold)
+            }
             if g.fallingBox != nil {
                 rect(w-158,211,142,30,navy)
                 label("Box incoming!",w-87,217,14,gold)
@@ -284,8 +329,10 @@ class HUD:NSView,GameControls {
                 rect(jumpButton.minX,jumpButton.minY-42,132,36,navy)
                 rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
                 label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
-                rect(16,69,222,32,navy,0.90)
-                label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
+                if g.coop==nil {
+                    rect(16,69,222,32,navy,0.90)
+                    label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
+                }
             }
             if let building=g.world.house(g.pos) {
                 let floor=Int(g.ground/Building.rise)+1
@@ -317,23 +364,14 @@ class HUD:NSView,GameControls {
                 if item.style != .text {rect(r.minX,r.minY,r.width,r.height,active ? mint:0x203c56)}
                 label(item.text,r.midX,r.midY-item.size*0.61,item.size,active ? navy:item.color)
             }
-            if g.settingsOpen {return}
-            label(g.mode == .intro ? "SPELL TO SURVIVE":"PAUSED",x,y-164,46,gold)
-            rect(x-217,y-101,434,36,0x203c56)
-            label("L   Change word list     •     "+g.progress.list.rawValue,x,y-94,17,mint)
+            if g.settingsOpen || g.helpOpen {return}
+            label(g.mode == .intro ? "SPELL TO SURVIVE":g.coop==nil ? "PAUSED":"TEAM PAUSED",x,y-164,46,gold)
+            if g.mode == .pause {return}
+            if let team=g.coop {label(team.status,x,y-75,22,mint);return}
             label("WASD or arrows move    Mouse looks    I/K tilt    R centre    Q/E turn",x,y-6,15,mint)
-            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+23,16)
-            label("T   Spell for coins       B   Shops       P   Progress",x,y+52,16,mint)
-            label("Gold ? on radar    X Open a box for a weapon or coins",x,y+81,15)
+            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+20,16)
+            label(g.lanNote,x,y+91,15,gold)
             if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
-            if g.mode == .intro {
-                action("RETURN   Start survival")
-            } else {
-                for (button,text,color) in [(resumeButton,"ESC   Resume",mint),(restartButton,"Restart",gold)] {
-                    rect(button.minX,button.minY,button.width,button.height,color)
-                    label(text,button.midX,button.minY+12,18,navy)
-                }
-            }
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
             label("Spell it in one try for a new weapon or 10 coins.",x,y-105,19,mint)
@@ -349,6 +387,7 @@ class HUD:NSView,GameControls {
             label(g.lockedGuns.isEmpty ? "All weapons unlocked!" : "\(g.remainingBoxes.count) boxes left on the island",x,y+22,17)
             action("RETURN   Back to island")
         case .spell:
+            if let team=g.coop,team.waiting || team.countdown>0 {label(team.progress,x,y-15,24,mint);return}
             label("SPELL & EARN   •   "+g.progress.list.rawValue,x,y-171,28,mint)
             label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.reward==1 ? "COIN":"COINS")    •    "+g.streakLabel,x,y-117,16,gold)
             let clue=g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen, then type the word"
@@ -359,7 +398,7 @@ class HUD:NSView,GameControls {
             label(g.note.hasPrefix("Try") ? g.retryLabel:g.note,x,y+42,17,gold)
             label("SPACE Replay    1 Hint    → Skip    RETURN Check",x,y+(g.spanish ? 67:82),16)
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
-            action("ESC   Back to island")
+            action(g.coop?.progress ?? "ESC   Back to island")
         case .shop:
             label("←  "+["HEALTH SHOP","AMMO SHOP","SKIN SHOP"][g.tab]+"  →",x,y-174,30,mint)
             if g.tab==1 {
@@ -396,7 +435,7 @@ class HUD:NSView,GameControls {
             }
             let help=g.tab==1 ? "← → Switch shops    •    Press 2–9 to buy ammo":"← → Switch shops • Press a number to buy or equip"
             label(g.note.isEmpty ? help:g.note,x,y+85,15)
-            action("ESC   Back to island")
+            action(g.coop==nil ? "ESC   Back to island":"LIVE   •   \(g.hp) HP   •   ESC to return")
         case .dead:
             label("GAME OVER",x,y-181,36,gold)
             label("Survived "+clock+"    •    \(g.kills) zombies stopped",x,y-132,19)
@@ -433,7 +472,7 @@ func test(){
     }
     testSounds()
     testTouchControls()
-    testPanel()
+    testPanel();testCoop()
     final class MapControls:GameControls {
         let g=Game(),review=Review()
         func activate(_ list:WordList){}
@@ -442,6 +481,13 @@ func test(){
         func nextPrompt(){}
     }
     let controls=MapControls(),mapGame=controls.g
+    mapGame.testing=true;mapGame.start();mapGame.bag.coins=17;mapGame.time=32
+    controls.handle("esc")
+    var menu=Panel(width:940,height:680)
+    menu.layout(mapGame,controls.review,aim:nil,target:nil)
+    let button=menu.items.first{$0.action=="endRun"}!.frame
+    mapGame.tick(1);controls.handle(menu.hit(CGPoint(x:button.midX,y:button.midY))!)
+    precondition(mapGame.mode == .intro)
     mapGame.testing=true;mapGame.start()
     for close in ["m","esc"] {
         controls.handle("w");controls.handle("m")
@@ -774,6 +820,8 @@ func test(){
     print("Passed spelling history, review and CSV tests")
     print("Passed gameplay and inventory checks with",WordList.defaultList.words.count,"words")
 }
+if CommandLine.arguments.contains("--test-lan"){testCoop(live:true);exit(0)}
+if CommandLine.arguments.contains("--test-coop"){testCoop();exit(0)}
 if CommandLine.arguments.contains("--test"){test();exit(0)}
 let app=NSApplication.shared
 app.setActivationPolicy(.regular)
@@ -788,6 +836,8 @@ game.bestTimes=UserDefaults.standard.array(forKey:Game.scoreKey) as? [Int] ?? []
 game.start();game.mode = .intro
 let scene=Scene(game,gpu),hud=HUD(game)
 let window=NSWindow(contentRect:scene.bounds,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+window.collectionBehavior.insert(.fullScreenPrimary)
+var displayActivity:NSObjectProtocol?
 window.acceptsMouseMovedEvents=true
 window.title="Spell to Survive"
 window.contentMinSize=NSSize(width:780,height:540)
@@ -808,7 +858,7 @@ NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification
     guard !smoke else{return}
     hud.releasePointer()
     game.scoped=false
-    if game.mode == .play {game.mode = .pause;game.keys.removeAll()}
+    if game.mode == .play {game.keys.removeAll();if game.coop==nil {game.mode = .pause}}
     sounds.updateMoan(game)
 }
 NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:app,queue:nil){_ in hud.releasePointer()}
@@ -822,7 +872,14 @@ final class FrameDriver:NSObject,MTKViewDelegate {
 }
 func drawFrame(){
     let now=CACurrentMediaTime()
-    if !smoke && !window.isKeyWindow && game.mode == .play {game.mode = .pause;game.keys.removeAll()}
+    if !smoke && !window.isKeyWindow && game.coop==nil && game.mode == .play {game.mode = .pause;game.keys.removeAll()}
+    if game.keepDisplayAwake && window.isKeyWindow {
+        if displayActivity==nil {
+            displayActivity=ProcessInfo.processInfo.beginActivity(options:[.idleDisplaySleepDisabled,.userInitiated],reason:"Playing Spell to Survive")
+        }
+    } else if let activity=displayActivity {
+        ProcessInfo.processInfo.endActivity(activity);displayActivity=nil
+    }
     game.tick(smoke ? 1.0/30:Float(min(0.08,now-last)));last=now
     if smoke && (1...5).contains(frames) {
         let choice=Season.allCases[frames%5]
@@ -832,10 +889,14 @@ func drawFrame(){
         precondition(game.seasonChoice==choice)
         if frames==5 {hud.handle("settings")}
     }
+    func clickMenu(_ key:String){
+        let frame=hud.menuPanel.items.first{$0.action==key}!.frame
+        hud.pauseClick(NSPoint(x:frame.midX,y:frame.midY))
+    }
     if smoke && frames==15 {
         precondition(game.seasonChoice == .auto && game.season==Season.current)
         print("Automatic season",game.season.rawValue)
-        game.start();game.jump()
+        clickMenu("return");precondition(game.mode == .play);game.jump()
     }
     if smoke && frames==18 {hud.handle("9");game.shoot()}
     if smoke && frames==21 {
@@ -868,7 +929,11 @@ func drawFrame(){
     if smoke && frames==86 {precondition(!hud.captured)}
     if smoke && frames==87 {
         let list=game.progress.list, scores=game.bestTimes
-        hud.pauseClick(NSPoint(x:hud.restartButton.midX,y:hud.restartButton.midY))
+        clickMenu("help");precondition(game.helpOpen)
+        clickMenu("back");precondition(!game.helpOpen && game.mode == .pause)
+        clickMenu("endRun");precondition(game.mode == .intro)
+        clickMenu("return");hud.handle("esc")
+        clickMenu("restart")
         precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.isEmpty)
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
@@ -915,6 +980,17 @@ func drawFrame(){
     if smoke && frames==168 {
         game.pos=game.world.villages[0]+P(1,1);game.yaw=0
     }
+    if smoke && frames==160 {
+        let team=Coop(hud,host:true)
+        game.coop=team;team.running=true;team.members=[0,1,2];team.slots=[1:1,2:2]
+        game.pos=P(0,5);game.yaw=0;game.ground=0;game.foes=[]
+        let other=Game();other.pos=P(1,2);other.yaw=1.3;other.bag.gun=3
+        team.teammates[1]=Teammate(other)
+        other.pos=P(-1,2);other.bag.gun=2;team.teammates[2]=Teammate(other)
+        team.receive(.death,from:1);game.hp=1;game.takeHit()
+        team.update(1,game);game.deathTime=1
+    }
+    if smoke && frames==168 {game.coop=nil;game.hp=Tuning.Player.startingHP;game.hurt=0}
     if smoke && frames==170 {
         game.pos=game.world.churchCenter+Church.crossing+P(0,19)
         game.yaw=0;game.aimVertical(1)

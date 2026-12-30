@@ -4,17 +4,18 @@ import simd
 
 // Landscape design coordinates. The renderer and hit testing use the same rectangles.
 struct Panel {
-    enum Style {case text,button,primary,warning,panel,circle,marker}
+    enum Style {case text,button,primary,warning,panel,circle,marker,meter}
     struct Item {
         let frame:CGRect, text:String, action:String, style:Style, color:Int, size:CGFloat
     }
     var items=[Item]()
     private(set) var shownMode:Mode?
     private(set) var shownTab:Int?
+    private var shownHelp=false
     private(set) var shownSettings:Bool?
     // A second touch can arrive after a state change but before redraw.
     func acceptsTouches(for game:Game)->Bool {
-        shownMode==game.mode && shownSettings==game.settingsOpen &&
+        shownMode==game.mode && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
             (game.mode != .shop || shownTab==game.tab)
     }
     let width:CGFloat,height:CGFloat
@@ -49,48 +50,102 @@ struct Panel {
         add("Sound effects   "+(g.effects ? "On":"Off"),x+140,y+74,272,48,"effects",g.effects ? .primary:.button)
         add("Done",x,y+143,280,48,"settings",.primary)
     }
+    // Shared by the Mac and iPad HUDs. Keep the same slot order on every screen.
+    mutating func teamHealth(_ team:Coop,top:CGFloat,horizontal:Bool=false){
+        let slots=team.health.keys.sorted()
+        for (row,slot) in slots.enumerated(){
+            let cx:CGFloat=horizontal ? x+(CGFloat(row)-CGFloat(slots.count-1)/2)*178:102
+            let cy=top+19+(horizontal ? 0:CGFloat(row)*41)
+            let tint=team.colour(slot),hp=team.health[slot] ?? 0
+            let name="P"+String(slot+1)+(team.player==slot ? " • You":"")
+            add("",cx,cy,172,38,"",.panel)
+            add(name,cx-44,cy-4,80,22,"",.text,tint,15)
+            add(hp==0 ? "DOWN":"\(hp) HP",cx+44,cy-4,76,22,"",.text,hp==0 ? 0xff9090:0xffffff,15)
+            add("",cx,cy+10,148,5,"",.meter,0x40546a)
+            if hp>0 {
+                let fill=148*CGFloat(hp)/CGFloat(Tuning.Player.maxHP)
+                add("",cx-74+fill/2,cy+10,fill,5,"",.meter,tint)
+            }
+        }
+    }
     mutating func layout(_ g:Game,_ review:Review,aim:P?,target:Int?){
-        shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
+        shownHelp=g.helpOpen;shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
         if g.mode == .play {
             play(g,aim:aim,target:target)
+            if let team=g.coop {teamHealth(team,top:g.scoped ? 164:88)}
             return
         }
         if g.mode == .map {
+            if let team=g.coop {teamHealth(team,top:66)}
             title("ISLAND MAP    •    N ↑",26,22,mint)
             add("Back to island",x,height-31,200,48,"m",.primary)
             return
         }
         add("",x,y,790,626,"",.panel)
+        if let team=g.coop,team.running {teamHealth(team,top:6,horizontal:true)}
         if g.settingsOpen {settings(g);return}
+        if g.helpOpen {
+            title("HELP",y-245,40,gold)
+            let lines=["Move with the left stick. Drag the view to aim.",
+                       "Hold Fire to shoot. Tap your weapon to switch.",
+                       "Tap the radar to see the island map.",
+                       "Look for gold question marks to find mystery boxes.",
+                       "Spell for coins and spend them in Shops.",
+                       g.coop==nil ? "Spelling and shopping pause the game.":"Shops stay live. Pause stops the game for everyone.",
+                       g.coop==nil ? "Tap Skip to move to another word.":"Everyone must finish or skip five words to resume."]
+            for (i,line) in lines.enumerated(){title(line,y-164+CGFloat(i)*52,21,i>=4 ? mint:0xffffff)}
+            add("Back to pause",x,y+238,360,62,"back",.primary)
+            return
+        }
         switch g.mode {
         case .intro,.pause,.dead:
             let dead=g.mode == .dead,paused=g.mode == .pause
             title(dead ? "GAME OVER":paused ? "PAUSED":"SPELL TO SURVIVE",y-251,43,gold)
+            if let team=g.coop {
+                if paused {
+                    title("Paused for the team",y-150,24,mint)
+                    add("Resume",x,y-57,400,62,"esc",.primary)
+                    add("Help",x,y+27,400,62,"help")
+                    add(g.endRunLabel,x,y+111,400,62,"endRun",.warning)
+                } else {
+                    title(team.status,y-55,24,mint)
+                    if team.host && team.count>1 {add("Start together",x,y+70,400,62,"return",.primary)}
+                    add("Cancel",x,y+158,400,60,"esc")
+                }
+                return
+            }
             if dead {
                 title("Survived "+duration(Int(g.time))+"   •   \(g.kills) zombies stopped",y-193)
                 title("TOP 5 SURVIVAL TIMES",y-143,17,mint)
                 for (i,score) in g.bestTimes.enumerated(){
                     title("#\(i+1)     "+duration(score),y-102+CGFloat(i)*37,23,i==0 ? gold:0xffffff)
                 }
+            } else if paused {
+                add("Resume",x,y-146,588,68,"esc",.primary)
+                add("Help",x-151,y-52,286,60,"help")
+                add("Settings",x+151,y-52,286,60,"settings")
             } else {
                 title("Move with the left stick. Drag the view to aim.",y-177,22)
                 title("Hold Fire to shoot. Tap your weapon to switch.",y-135)
                 title("Spell for coins and spend them in Shops.",y-93,21,mint)
-                title("Gold boxes give weapons or coins. Ride zip lines downhill.",y-51)
-                title("Best time   "+duration(g.bestTimes.first ?? 0),y-7,20,gold)
+                title(g.lanNote,y-60,16,gold)
+                add("Host LAN",x-151,y-12,286,56,"h")
+                add("Join LAN",x+151,y-12,286,56,"j")
                 add("Settings",x,y+66,588,56,"settings")
             }
-            add("List   •   "+g.progress.list.rawValue,x-151,y+151,286,60,"l")
-            add("Spelling progress",x+151,y+151,286,60,"p")
+            let listY=y+(paused ? 36:151)
+            add("List   •   "+g.progress.list.rawValue,x-151,listY,286,60,"l")
+            add("Spelling progress",x+151,listY,286,60,"p")
             if paused {
-                add("Resume",x-151,y+238,286,68,"esc",.primary)
-                add("Restart",x+151,y+238,286,68,"restart",.warning)
+                add(g.endRunLabel,x-151,y+158,286,68,"endRun",.warning)
+                add("Restart",x+151,y+158,286,68,"restart",.warning)
             } else {
                 add(dead ? "Try again":"Start survival",x,y+238,588,68,"return",.primary)
             }
         case .spell,.mystery:
+            if let team=g.coop,team.waiting || team.countdown>0 {title(team.progress,y,26,mint);return}
             let box=g.mode == .mystery
             title(box ? "ONE TRY   •   WEAPON OR 10 COINS":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
             title(g.hint ? "Study   "+g.word.text.uppercased():g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and spell the word",y-205,22,mint)
@@ -101,28 +156,37 @@ struct Panel {
                 add(String(ch),x+offset*spacing,y-151,spacing,44,"",.text,0xffffff,min(32,spacing*0.84))
             }
             title(g.note.hasPrefix("Try") ? g.retryLabel:g.note,y-109,17,gold)
-            var rows=["qwertyuiop","asdfghjkl","zxcvbnm"]
-            if g.spanish {rows.append("áéíóúüñ")}
+            let rows=["qwertyuiop",g.spanish ? "asdfghjklñ":"asdfghjkl","zxcvbnm"]
+            let pitch:CGFloat=g.spanish ? 74:70
+            let keyHeight:CGFloat=g.spanish ? 62:54
+            let rowSpacing:CGFloat=g.spanish ? 70:60
             for (i,row) in rows.enumerated(){
                 for (j,letter) in row.enumerated(){
-                    let cx=x+(CGFloat(j)-CGFloat(row.count-1)/2)*70
-                    add(String(letter).uppercased(),cx,y-53+CGFloat(i)*60,64,54,String(letter))
+                    let cx=x+(CGFloat(j)-CGFloat(row.count-1)/2)*pitch
+                    add(String(letter).uppercased(),cx,y-53+CGFloat(i)*rowSpacing,pitch-6,keyHeight,String(letter))
                 }
             }
-            add("⌫",x+310,y+67,72,54,"delete")
+            if g.spanish {
+                add("Accent",x-314.5,y+87,105,62,"tab",.button,mint)
+                add("⌫",x+314.5,y+87,105,62,"delete",.button,0xffffff,24)
+                title("Tap Accent after a vowel or N   •   Tap twice for Ü",y+139,16,mint)
+            } else {
+                add("⌫",x+310,y+67,72,54,"delete")
+            }
             add("Replay",x-290,y+190,126,52," ")
             if !box {
                 add("Hint",x-149,y+190,126,52,"1")
                 add("Skip",x-8,y+190,126,52,"right")
             }
             add("Check",x+207,y+190,280,52,"return",.primary)
+            if !box,let team=g.coop {title(team.progress,y+259,21,mint);return}
             add(box ? "Give up this box":"Back to island",x,y+259,330,50,"esc")
         case .result:
             title("MYSTERY BOX",y-113,34,gold)
             title(g.note,y-23,23)
             add("Back to island",x,y+100,375,62,"return",.primary)
         case .shop:
-            title("SHOPS     •     \(g.bag.coins) coins     •     \(g.hp) HP",y-270,24,gold)
+            title((g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coins) coins     •     \(g.hp) HP",y-270,24,gold)
             for (i,label) in ["Health","Ammo","Skins"].enumerated(){
                 add(label,x+CGFloat(i-1)*238,y-212,230,48,"shop\(i)",g.tab==i ? .primary:.button)
             }
@@ -170,8 +234,16 @@ struct Panel {
         add("\(g.bag.coins) coins",300,46,148,56,"",.panel,gold)
         add(duration(Int(g.time)),x,46,130,56,"",.panel)
         add("Spell",width-287,46,104,56,"t",.primary)
-        add("Shops",width-173,46,104,56,"b")
         add("Pause",width-64,46,94,56,"esc")
+        if g.downed {
+            add("Down • Waiting for a teammate to revive you",x,130,510,62,"",.panel,gold,20)
+            return
+        }
+        add("Shops",width-173,46,104,56,"b")
+        if let label=g.coop?.reviveLabel {
+            let enabled=g.bag.coins>=Coop.reviveCost && g.coop?.buyingRevive==false
+            add(label,x,189,304,56,enabled ? "v":"",enabled ? .primary:.panel,gold)
+        }
         if g.fallingBox != nil {add("Box incoming!",width-86,250,144,34,"",.panel,gold,15)}
         if g.nearbyCover != nil {add(g.ladderAction,x,122,272,54,"z",.primary)}
         else if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
@@ -368,6 +440,14 @@ extension Game {
                 disc(CGPoint(x:p.x,y:p.y+1.6),0.46,ink(0xffcf42))
             }
         }
+        if let team=coop {
+            for (id,mate) in team.teammates where mate.underground==underground {
+                let p=screen(mate.pos)
+                let slot=team.slot(id)
+                disc(p,3.5,deep);disc(p,2.8,ink(team.colour(slot)))
+                if team.fallen[slot] != nil {disc(p,1.45,deep)}
+            }
+        }
         let red=ink(0xff4858)
         for z in foes where z.underground==underground {
             let p=screen(z.pos)
@@ -398,6 +478,7 @@ extension Game {
             ctx.closePath();ctx.fillPath()
             ctx.restoreGState()
         }
+        let ownColour=coop.map{ink($0.colour($0.player))} ?? door
         if overview {
             let player=screen(pos)
             ctx.translateBy(x:player.x,y:player.y)
@@ -407,15 +488,15 @@ extension Game {
             let radius=4.4+phase*3.8
             ctx.saveGState()
             ctx.setAlpha(0.9*(1-phase))
-            ctx.setStrokeColor(door);ctx.setLineWidth(0.65)
+            ctx.setStrokeColor(ownColour);ctx.setLineWidth(0.65)
             ctx.strokeEllipse(in:CGRect(x:-radius,y:-radius,width:2*radius,height:2*radius))
             ctx.restoreGState()
             disc(.zero,4.1,deep)
-            ctx.setStrokeColor(door);ctx.setLineWidth(0.38)
+            ctx.setStrokeColor(ownColour);ctx.setLineWidth(0.38)
             ctx.strokeEllipse(in:CGRect(x:-4,y:-4,width:8,height:8))
         }
         ctx.move(to:CGPoint(x:0,y:-3.25));ctx.addLine(to:CGPoint(x:2.72,y:2.45))
         ctx.addLine(to:CGPoint(x:0,y:1.54));ctx.addLine(to:CGPoint(x:-2.72,y:2.45));ctx.closePath()
-        ctx.setStrokeColor(deep);ctx.setFillColor(door);ctx.setLineWidth(0.64);ctx.drawPath(using:.fillStroke)
+        ctx.setStrokeColor(deep);ctx.setFillColor(ownColour);ctx.setLineWidth(0.64);ctx.drawPath(using:.fillStroke)
     }
 }

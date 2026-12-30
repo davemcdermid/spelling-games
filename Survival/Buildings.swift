@@ -410,7 +410,7 @@ extension Island {
 extension Game {
     var feet:Float {ground+jumpHeight}
     func jump(){
-        guard mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
+        guard !downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
         pierJump=world.onPier(pos) && pos.y>Island.pierEnd-2 && forward.y>0.5
         verticalSpeed=Tuning.Player.jumpSpeed
     }
@@ -549,7 +549,9 @@ extension Game {
         }
     }
     // Finish crossing the parapet even if the player leaves during the climb.
-    func advanceClimb(_ zombie:inout Zombie,_ travel:Float)->Bool {
+    func advanceClimb(_ zombie:inout Zombie,_ travel:Float,toward target:Teammate?=nil)->Bool {
+        let pos=target?.pos ?? self.pos,ground=target?.ground ?? self.ground
+        let riding=target?.riding ?? (ride != nil)
         if zombie.lighthouseWall != nil {
             Lighthouse.scaleWall(&zombie,travel)
             return true
@@ -580,7 +582,7 @@ extension Game {
             }
             return true
         }
-        guard world.bridgeTarget(from:zombie.pos,to:pos,fromHeight:zombie.height,toHeight:ground)==nil,ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
+        guard world.bridgeTarget(from:zombie.pos,to:pos,fromHeight:zombie.height,toHeight:ground)==nil,ground>=Building.rise,!riding,zombie.height==0,zombie.recoil==0,
               let building=world.house(pos),building.roofAccessible,!building.contains(zombie.pos) else{return false}
         let d=zombie.pos-building.center
         let side=abs(d.x)>abs(d.y)
@@ -601,8 +603,9 @@ extension Game {
         return true
     }
 
-    func pursuit(_ zombie:Zombie,pushing:Bool=false)->P {
-        let pos=underground ? sewerAccess:self.pos
+    func pursuit(_ zombie:Zombie,pushing:Bool=false,toward targetPlayer:Teammate?=nil)->P {
+        let player=targetPlayer ?? Teammate(self)
+        let pos=player.surfaceGoal,ground=player.ground
         if let target=Lighthouse.chase(zombie,to:pos,height:ground) {return target}
         let goal=world.house(pos)
         let current=world.house(zombie.pos)

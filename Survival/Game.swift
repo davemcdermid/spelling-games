@@ -91,6 +91,10 @@ struct ZombieLook:Equatable {
 }
 
 struct Zombie {
+    var focus:Teammate?
+    var focusSlot:Int?
+    var remoteFocus:P?
+    var id=UUID()
     let look=ZombieLook()
     static let maxHP=Tuning.Enemies.hp
     var pos:P
@@ -102,7 +106,7 @@ struct Zombie {
     var hp=Zombie.maxHP
     var height:Float=0, recoil:Float=0,detourUntil:Float=0
     static let emergenceDuration:Float=1.8
-    private let spawnedAt:Float
+    let spawnedAt:Float
     func emergence(_ time:Float)->Float {
         min(1,max(0,(time-spawnedAt)/Self.emergenceDuration))
     }
@@ -172,6 +176,17 @@ extension Island {
 }
 
 class Game {
+    var coop:Coop?
+    var lanNote=""
+    var keepDisplayAwake:Bool {
+        [.play,.spell,.mystery,.shop,.result,.map].contains(mode) || (mode == .review && coop?.running==true)
+    }
+    var downed:Bool {coop != nil && hp==0}
+    var guest:Bool {coop?.host == false}
+    func damageEnemy(_ i:Int,_ damage:Int){
+        if guest {coop?.send(.hit(foes[i].id,damage))}
+        else {foes[i].hp-=damage}
+    }
     var nearbyGuide:Guide? {
         guard !underground,feet<2, !scoped else{return nil}
         return world.guides.first{length(pos-$0.pos)<3.2}
@@ -186,9 +201,20 @@ class Game {
     private(set) var season=Season.current
     var streak=0
     var streakLabel:String {"Streak \(streak)/\(Tuning.Spelling.streakLength)   •   +\(Tuning.Spelling.bonus) bonus coins"}
-    var bag=Bag(), mode=Mode.intro, keys=Set<String>()
+    var bag=Bag(), keys=Set<String>()
+    var helpOpen=false
+    var mode=Mode.intro {
+        didSet {if mode != .pause {helpOpen=false}}
+    }
+    var endRunLabel:String {
+        guard let team=coop else{return "End Game"}
+        return team.host ? "End Team Game":"Leave Game"
+    }
     let maxHP=Tuning.Player.maxHP
-    var pos=P(0,6), yaw:Float=0, hp=Tuning.Player.startingHP, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
+    var hp=Tuning.Player.startingHP {
+        didSet {if oldValue != hp {coop?.healthChanged(hp)}}
+    }
+    var pos=P(0,6), yaw:Float=0, time:Float=0, hurt:Float=0, cooldown:Float=0, spawn:Float=0
     var waterMotion:WaterMotion?
     var splash:Splash?
     var swimming:Bool {ground==0 && jumpHeight==0 && ride==nil && world.water(pos)}
@@ -234,6 +260,7 @@ class Game {
     }
     var sensitivity:Float {scoped ? (sniper ? 0.18:0.36):1}
     func swipe(_ points:Float,vertical:Float=0){
+        guard !downed else{return}
         aimVertical(vertical*Tuning.Player.mouseSensitivity)
         if mode == .play {yaw += points*Tuning.Player.mouseSensitivity*sensitivity}
     }
@@ -307,14 +334,14 @@ class Game {
             if bag.guns & (1<<next) != 0 {equip(next);return}
         }
     }
-    func start(){
+    func start(seed:UInt64=UInt64.random(in:1...UInt64.max)){
         settingsOpen=false
         wordSessions.removeAll()
         if seasonChoice == .auto {season=Season.current}
         streak=0
         bag=Bag();tab=0;stick = .zero
         answer="";hint=false;retry=false;note=""
-        world=Island();dog=Companion()
+        world=Island(seed:seed);dog=Companion()
         explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
         ladder=nil;ride=nil;rideTime=0;parachute=false
@@ -329,7 +356,7 @@ class Game {
         shotTarget(excluding:hits)?.index
     }
     func beginFire(){
-        guard mode == .play,keys.insert(" ").inserted else{return}
+        guard !downed,mode == .play,keys.insert(" ").inserted else{return}
         shoot()
     }
     func shoot(overshoot:Float=0){
@@ -348,7 +375,7 @@ class Game {
         for _ in 0..<weapon.targets{
             guard let i=target(excluding:hits) else {break}
             hits.append(i)
-            foes[i].hp-=weapon.damage
+            damageEnemy(i,weapon.damage)
         }
         let previousKills=kills
         for i in hits.sorted(by: >) where foes[i].hp<=0 {
@@ -366,9 +393,13 @@ class Game {
             let shaft=other.ladder != nil && height<Tuning.Enemies.bodyHeight
             if !shaft && abs(other.height-height)>=Tuning.Enemies.bodyHeight {continue}
             // Leave the ladder landing free for the first zombie in line.
-            if let i=index,foes[i].underground != underground,
-               length_squared(point-sewerAccess)<gap*gap,
-               length_squared(other.pos-sewerAccess)<gap*gap {return false}
+            if let i=index {
+                let goal=foes[i].focus
+                let access=goal?.sewerAccess ?? sewerAccess
+                if foes[i].underground != (goal?.underground ?? underground),
+                   length_squared(point-access)<gap*gap,
+                   length_squared(other.pos-access)<gap*gap {return false}
+            }
             let distance=length_squared(other.pos-point)
             if distance>=gap*gap {continue}
             // Let an already overlapping pair separate without pushing either through a wall.
@@ -405,11 +436,14 @@ class Game {
     }
 
     func tick(_ dt:Float){
+        if mode == .spell {coop?.tickCountdown(dt);return}
         if showingDeath {
             deathTime=min(Self.deathDuration,deathTime+dt)
             return
         }
-        guard mode == .play else{return}
+        guard mode == .play || (coop?.running == true && [.shop,.map,.review,.result,.mystery].contains(mode)) else{return}
+        if downed {deathTime=min(Self.deathDuration,deathTime+dt)}
+        coop?.update(dt,self)
         let wasCooling=cooldown>0
         let previousTime=time
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
@@ -453,21 +487,32 @@ class Game {
             if riding || swimming || parachute || v == .zero || before==pos {pace.movingTime=0}
         }
         if keys.contains(" "){shoot(overshoot:wasCooling ? max(0,-cooldown):0)}
+        // All routing, including indoor and tunnel routes, uses a living player.
+        var living=[(slot:Int,pose:Teammate)]()
+        if !guest {
+            if !downed {living.append((0,Teammate(self)))}
+            if let team=coop {
+                for (id,pose) in team.teammates where team.fallen[team.slot(id)]==nil {
+                    living.append((team.slot(id),pose))
+                }
+            }
+            living.sort{$0.slot<$1.slot}
+        }
         // Delay only the opening zombie. Later waves keep their existing schedule.
         let opening=Tuning.Enemies.firstSpawnTime
-        if previousTime<opening && time>=opening && foes.isEmpty && kills==0 {
+        if let first=living.first,previousTime<opening && time>=opening && foes.isEmpty && kills==0 {
             let start=P(0,-14)
-            let point=length(pos-start)<4 ? P(0,-22):start
+            let point=length(first.pose.pos-start)<4 ? P(0,-22):start
             foes.append(Zombie(point,spawnedAt:opening))
         }
-        if spawn<=0 {
-            let player=underground ? sewerAccess:pos
-            foes.removeAll { !$0.underground && length($0.pos-player)>56 }
+        if spawn<=0,let centre=living.randomElement()?.pose {
+            let player=centre.surfaceGoal
+            foes.removeAll { z in !z.underground && living.allSatisfy{length(z.pos-$0.pose.surfaceGoal)>56} }
             spawn=spawnInterval
             if foes.count<zombieLimit {
                 for _ in 0..<30 {
                     let a=Float.random(in:0...6.28), p=player+P(sin(a),cos(a))*19
-                    if underground && !Sewer.contains(p) {continue}
+                    if centre.underground && !Sewer.contains(p) {continue}
                     if !world.inRiver(p) && !world.onBridge(p) && zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p,spawnedAt:time));break}
                 }
             }
@@ -475,6 +520,30 @@ class Game {
         searchedThisTick=false
         for i in foes.indices {
             if foes[i].emergence(time)<1 {continue}
+            if guest {
+                let z=foes[i]
+                if !downed && z.focusSlot==coop?.player && hurt<=0 && ladder==nil && z.underground==underground && abs(z.height-feet)<1.35 &&
+                    length(z.pos-pos)<Tuning.Enemies.attackRange &&
+                    (underground ? Sewer.clear(pos,z.pos):world.clear(pos,z.pos,ground)) {
+                    takeHit()
+                    if hp==0 {return}
+                }
+                continue
+            }
+            let current=foes[i]
+            guard let chosen=living.min(by:{$0.pose.distanceSquared(to:current)<$1.pose.distanceSquared(to:current)}) else{
+                foes[i].focus=nil;foes[i].focusSlot=nil
+                continue
+            }
+            if let old=current.focusSlot,old != chosen.slot {
+                foes[i].navigation=ChaseRoute()
+                foes[i].recoil=0
+                foes[i].detourUntil=0
+            }
+            let goal=chosen.pose
+            foes[i].focusSlot=chosen.slot;foes[i].focus=goal
+            let pos=goal.pos,feet=goal.feet,ground=goal.ground
+            let underground=goal.underground,sewerAccess=goal.sewerAccess
             foes[i].recoil=max(0,foes[i].recoil-dt)
             if var trip=foes[i].ladder {
                 foes[i].height=trip.advance(dt)
@@ -484,7 +553,7 @@ class Game {
             let below=foes[i].underground
             if !below {
                 var climber=foes[i]
-                if advanceClimb(&climber,zombieSpeed*dt) {
+                if advanceClimb(&climber,zombieSpeed*dt,toward:goal) {
                     if zombieSpace(climber.pos,climber.height,excluding:i) {foes[i]=climber}
                     continue
                 }
@@ -498,18 +567,15 @@ class Game {
                 continue
             }
             let d=pos-foes[i].pos, r=length(d)
-            let closeInHeight=below==underground && ladder==nil && abs(foes[i].height-feet)<1.35
+            let closeInHeight=below==underground && !goal.climbing && abs(foes[i].height-feet)<1.35
             let inReach=r<Tuning.Enemies.attackRange && closeInHeight &&
                 (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground))
             let gate=inReach && !below && (world.house(pos)?.liftBlocks(from:pos,height:feet+1.2,
                 to:foes[i].pos,height:foes[i].height+1.2,time:time) ?? false)
-            if inReach && !gate && hurt<=0 {
-                hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown;foes[i].recoil=Tuning.Enemies.recoilTime
-                if hp==0 {
-                    mode = .dead; deathTime=0; keys.removeAll()
-                    recordTime(Int(time),defaults:testing ? nil : .standard)
-                    return
-                }
+            if chosen.slot==0 && inReach && !gate && hurt<=0 {
+                foes[i].recoil=Tuning.Enemies.recoilTime
+                takeHit()
+                if hp==0 {return}
             }
             if r>1 || !inReach || gate || foes[i].recoil>0 {
                 let zombie=foes[i]
@@ -520,7 +586,7 @@ class Game {
                 } else if underground && Sewer.contains(zombie.pos) && zombie.height==0 {
                     target=accessRoutes.waypoint(from:zombie.pos,to:sewerAccess)
                 } else {
-                    target=pursuit(zombie,pushing:time>=zombie.detourUntil)
+                    target=pursuit(zombie,pushing:time>=zombie.detourUntil,toward:goal)
                 }
                 let waypoint=recoil ? target:chaseWaypoint(i,toward:target)
                 let path=recoil ? -d:waypoint-zombie.pos
@@ -531,6 +597,17 @@ class Game {
                 moveZombie(i,by:step)
             }
         }
+    }
+    func takeHit(){
+        hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown
+        guard hp==0 else{return}
+        if let team=coop {
+            if let box=activeBox {remainingBoxes.insert(box);activeBox=nil;team.controls?.stopVoice()}
+            keys.removeAll();stick = .zero;scoped=false;mode = .play;deathTime=0
+            team.request(.death);return
+        }
+        mode = .dead; deathTime=0; keys.removeAll()
+        recordTime(Int(time),defaults:testing ? nil : .standard)
     }
     func skipWord()->Bool {
         guard mode == .spell else{return false}

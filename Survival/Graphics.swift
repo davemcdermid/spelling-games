@@ -86,7 +86,7 @@ class Scene:MTKView {
             pitch=initialPitch
             distance*=1-scopeMix
         }
-        let dead=g.mode == .dead
+        let dead=g.mode == .dead || g.downed
         let pan=dead ? smoothProgress(g.deathTime/3.2):0
         let limit=dead ? g.deathCameraLimit():P.zero
         let initialDistance=distance
@@ -129,9 +129,10 @@ class Scene:MTKView {
             g.drawCrates(&boxes)
         }
         if let grenade=g.grenade,(grenade.height<0)==g.underground {grenade.draw(into:&boxes)}
-        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil){
+        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil,mate:Teammate?=nil,teamColour:Int?=nil,fallenFor:Float?=nil){
             let skin=look?.skin ?? 0xffbb80
-            let shirt=guide?.color ?? look?.shirt ?? Skin.catalog[g.bag.suit].color
+            let suit=mate?.suit ?? g.bag.suit
+            let shirt=guide?.color ?? look?.shirt ?? Skin.catalog[suit].color
             let dark=0x192744
             let stride=g.strideDistance/1.45+(g.leftFoot ? 0:1)
             let phase:Float
@@ -139,10 +140,11 @@ class Scene:MTKView {
             else if let guide {phase=guide.direction == .zero ? 0:g.time*6}
             else {phase=stride*Float.pi}
             let swing:Float=sin(phase)*smoothProgress((rise-0.84)/0.16)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
-            let player = !enemy && guide==nil && g.ride==nil
-            let falling=dead && player
-            let fall=falling ? smoothProgress((g.deathTime-0.13)/0.84):0
-            let buckle=falling ? sin(Float.pi*smoothProgress(g.deathTime/0.82)):0
+            let player = mate==nil && !enemy && guide==nil && g.ride==nil
+            let falling=fallenFor != nil
+            let elapsed=fallenFor ?? 0
+            let fall=smoothProgress((elapsed-0.13)/0.84)
+            let buckle=sin(Float.pi*smoothProgress(elapsed/0.82))
             let roll=fall*1.61-0.17*buckle
             let hip=P(0.8-0.31*fall-0.24*buckle,0.16*buckle-0.36*fall)
             let exiting=player && g.climbingOut && !dead
@@ -171,14 +173,15 @@ class Scene:MTKView {
                 let step=side*swing, x=side*0.205
                 if falling {
                     // Keep the feet planted as the knees buckle, then slide them out.
+                    let right=P(cos(a),sin(a)),forward=P(sin(a),-cos(a))
                     let knee=P(0.45-0.21*fall,-0.34*buckle-0.68*fall)
                     let foot=P(0.14+0.06*fall,-(1+side*0.07)*fall)
                     func segment(_ from:P,_ to:P){
                         let mid=(from+to)*0.5,d=to-from
-                        boxes.append(Box(p+g.right*x-g.forward*mid.y,bob+mid.x,0.37,length(d)+0.1,0.36,0x294878,a,radius:0.08,pitch:atan2(d.y,d.x)))
+                        boxes.append(Box(p+right*x-forward*mid.y,bob+mid.x,0.37,length(d)+0.1,0.36,0x294878,a,radius:0.08,pitch:atan2(d.y,d.x)))
                     }
                     segment(hip,knee);segment(knee,foot)
-                    boxes.append(Box(p+g.right*x-g.forward*(foot.y-0.06),bob+foot.x,0.4,0.26,0.51,dark,a,radius:0.07,pitch:0.25*fall))
+                    boxes.append(Box(p+right*x-forward*(foot.y-0.06),bob+foot.x,0.4,0.26,0.51,dark,a,radius:0.07,pitch:0.25*fall))
                 } else if rise<1 {
                     let tuck=sin(Float.pi*smoothProgress((rise-(side>0 ? 0.4:0.55))/0.6))
                     let knee=P(0.45+0.25*tuck,-0.5*tuck)
@@ -300,8 +303,8 @@ class Scene:MTKView {
                 }
             } else {
                 part(0,1.94,0.25,0.78,0.38,0.32,0x462b27,0.115)
-                part(0,2.12,0,0.87,0.39,0.84,shirt,0.19)
-                part(0,2.01,-0.26,0.9,0.105,0.88,dark)
+                part(0,2.12,0,0.87,0.39,0.84,teamColour ?? shirt,0.19)
+                part(0,2.01,-0.26,0.9,0.105,0.88,teamColour ?? dark)
                 part(0,2.33,0,0.15,0.075,0.15,0xffce37)
                 part(0,2.095,0.407,0.32,0.086,0.046,dark)
                 if guide != nil {
@@ -315,7 +318,7 @@ class Scene:MTKView {
                 // Headtorch sits above the brim on every player outfit.
                 part(0,2.15,-0.44,0.34,0.23,0.21,dark,0.06)
                 part(0,2.15,-0.56,0.23,0.16,0.06,0xffdb86,0.03,0,7)
-                switch g.bag.suit {
+                switch suit {
                 case 3:
                     for side:Float in [-1,1] {
                         let tilt=side*0.23+0.12*sin(phase)
@@ -363,7 +366,9 @@ class Scene:MTKView {
                     part(0,1.32,0.583,0.19,0.16,0.04,0xfff3cf)
                     part(0,1.32,0.61,0.09,0.09,0.025,shirt)
                 }
-                if !dead && !swimming && !exiting && g.ladder==nil {g.drawWeapon(at:p,elevation:bob,into:&boxes)}
+                if !falling && !(mate?.swimming ?? swimming) && !exiting && !(mate?.climbing ?? (g.ladder != nil)) {
+                    g.drawWeapon(at:p,elevation:bob,mate:mate,into:&boxes)
+                }
             }
         }
         if dead || distance>1.7 || (g.underground && !aiming) {
@@ -371,7 +376,7 @@ class Scene:MTKView {
             let facing=bank.map{atan2($0.x,-$0.y)} ?? g.yaw
             let position=g.pos-(bank ?? .zero)*(0.57*immersion)
             let base=g.feet-(dead ? g.jumpHeight*smoothProgress(g.deathTime/0.48):0)
-            person(dead ? g.pos:position,dead ? g.yaw:facing,false,false,0,base+immersion*Island.swimBase(g.time),climbing:g.ladder != nil)
+            person(dead ? g.pos:position,dead ? g.yaw:facing,false,false,0,base+immersion*Island.swimBase(g.time),climbing:g.ladder != nil,teamColour:g.coop.map{$0.colour($0.player)},fallenFor:dead ? g.deathTime:nil)
             if !dead {g.drawGear(into:&boxes)}
         }
         let shot=g.shotTarget()
@@ -391,6 +396,14 @@ class Scene:MTKView {
         if g.underground {
             for rat in Sewer.rats(at:g.time) {rat.draw(at:g.time,into:&boxes)}
         }
+        if let team=g.coop {
+            for (id,mate) in team.teammates where mate.underground==g.underground {
+                let elapsed=team.fallTime[team.slot(id)]
+                let settle=smoothProgress((elapsed ?? 0)/0.48)
+                let base=mate.feet+(mate.ground-mate.feet)*settle
+                person(mate.pos,mate.yaw,false,false,0,base,climbing:mate.climbing,mate:mate,teamColour:team.colour(team.slot(id)),fallenFor:elapsed)
+            }
+        }
         for (i,zombie) in g.foes.enumerated() where zombie.underground==g.underground {
             let rise=zombie.emergence(g.time)
             if rise<1 {
@@ -407,7 +420,7 @@ class Scene:MTKView {
                     boxes.append(Box(zombie.pos+radial*distance,y,size,size*0.8,size,j%2==0 ? 0x704129:0xb37845,angle,pitch:angle+t*5))
                 }
             }
-            person(zombie.pos,zombie.facing(g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
+            person(zombie.pos,zombie.facing(zombie.focus?.pos ?? zombie.remoteFocus ?? g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
         }
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count

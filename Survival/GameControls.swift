@@ -10,6 +10,64 @@ protocol GameControls:AnyObject {
 
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
+        if g.mode == .pause && !g.settingsOpen {
+            if g.helpOpen {
+                if ["esc","return","back"].contains(k) {g.helpOpen=false}
+                return
+            }
+            if k=="help" {g.helpOpen=true;return}
+            if k=="endRun" {
+                if let team=g.coop {
+                    if team.host {team.send(.wipe)}
+                    team.leave()
+                } else {
+                    stopVoice();g.keys.removeAll();g.stick = .zero;g.mode = .intro;g.lanNote=""
+                }
+                return
+            }
+        }
+        if g.mode == .intro && !g.settingsOpen {
+            if let team=g.coop {
+                if k=="esc" {team.leave()}
+                if k=="return" {team.launch()}
+                return
+            }
+            if k=="h" || k=="j" {
+                g.lanNote=""
+                let team=Coop(self,host:k=="h")
+                g.coop=team;team.connect();return
+            }
+        }
+        if let team=g.coop,team.running {
+            if g.mode == .pause {
+                if k=="esc" {team.request(.pause(false))}
+                return
+            }
+            if g.mode == .spell {
+                if team.countdown>0 || team.waiting || k=="esc" {return}
+                if k=="right" {
+                    stopVoice();g.streak=0;team.advance()
+                    if team.spelling && !team.waiting {g.nextWord();say()}
+                    return
+                }
+                if k=="return" {
+                    guard !g.answer.isEmpty else{return}
+                    stopVoice()
+                    let correct=g.answer==g.word.text
+                    g.check()
+                    if correct {
+                        team.advance()
+                        if team.spelling && !team.waiting {nextPrompt()}
+                    }
+                    return
+                }
+            }
+            if g.mode == .play && k=="esc" {team.request(.pause(true));return}
+            if (g.mode == .play || g.mode == .shop) && k=="t" {team.request(.spell);return}
+            if g.mode == .play && g.downed {return}
+            if g.mode == .play && k=="v" {team.revive();return}
+            if k=="b" && team.buyingRevive {return}
+        }
         if g.mode == .map {
             if k=="m" || k=="esc" {g.mode = .play}
             return

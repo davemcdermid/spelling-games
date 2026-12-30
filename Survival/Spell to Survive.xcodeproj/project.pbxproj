@@ -14,6 +14,7 @@
 		A00000000000000000000026 /* Game.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000005 /* Game.swift */; };
 		A000000000000000000000E1 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000000E2 /* Constants.swift */; };
 		A00000000000000000000027 /* GameControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000006 /* GameControls.swift */; };
+		B00000000000000000000027 /* Coop.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* Coop.swift */; };
 		A00000000000000000000028 /* Generation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000007 /* Generation.swift */; };
 		A00000000000000000000029 /* Graphics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000008 /* Graphics.swift */; };
 		A0000000000000000000002A /* Landmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000009 /* Landmarks.swift */; };
@@ -42,6 +43,7 @@
 		A00000000000000000000005 /* Game.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game.swift; sourceTree = SOURCE_ROOT; };
 		A000000000000000000000E2 /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000006 /* GameControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameControls.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000006 /* Coop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Coop.swift; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000007 /* Generation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Generation.swift; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000008 /* Graphics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Graphics.swift; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000009 /* Landmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmarks.swift; sourceTree = SOURCE_ROOT; };
@@ -86,6 +88,7 @@
 				A00000000000000000000005 /* Game.swift */,
 				A000000000000000000000E2 /* Constants.swift */,
 				A00000000000000000000006 /* GameControls.swift */,
+				B00000000000000000000006 /* Coop.swift */,
 				A00000000000000000000007 /* Generation.swift */,
 				A00000000000000000000008 /* Graphics.swift */,
 				A00000000000000000000009 /* Landmarks.swift */,
@@ -221,6 +224,7 @@
 				A00000000000000000000026 /* Game.swift in Sources */,
 				A000000000000000000000E1 /* Constants.swift in Sources */,
 				A00000000000000000000027 /* GameControls.swift in Sources */,
+				B00000000000000000000027 /* Coop.swift in Sources */,
 				A00000000000000000000028 /* Generation.swift in Sources */,
 				A00000000000000000000029 /* Graphics.swift in Sources */,
 				A0000000000000000000002A /* Landmarks.swift in Sources */,

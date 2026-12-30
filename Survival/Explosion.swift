@@ -118,7 +118,7 @@ extension Game {
             guard abs(dy-1.1)<2.6,distance<Grenade.radius,
                   foe.underground==(height<0),
                   (height<0 ? Sewer.clear(p,foe.pos):world.clear(p,foe.pos,min(height,foe.height+1))) else{continue}
-            foes[i].hp-=min(10,Int(ceil((Grenade.radius-distance)*3)))
+            damageEnemy(i,min(10,Int(ceil((Grenade.radius-distance)*3))))
             if foes[i].hp<=0 {
                 explosions.append(Explosion(foes.remove(at:i),at:time))
                 kills+=1

@@ -151,9 +151,13 @@ struct WeaponArt {
 }
 
 extension Game {
-    func drawWeapon(at p:P, elevation:Float, into boxes:inout [Box]){
-        let model=WeaponArt.models[bag.gun]
-        let held=keys.contains(" ")
+    func drawWeapon(at p:P, elevation:Float, mate:Teammate?=nil, into boxes:inout [Box]){
+        let gun=mate?.gun ?? bag.gun, suit=mate?.suit ?? bag.suit
+        let yaw=mate?.yaw ?? self.yaw, scoped=mate?.scoped ?? self.scoped
+        let right=P(cos(yaw),sin(yaw)),forward=P(sin(yaw),-cos(yaw))
+        let model=WeaponArt.models[gun],weapon=Weapon.catalog[gun]
+        let cooldown=mate?.cooldown ?? self.cooldown
+        let held=mate?.firing ?? keys.contains(" ")
         let age=weapon.delay-cooldown
         let kick:Float=held && age>=0 ? max(0,1-age/0.13):0
         let angle=yaw+(held || scoped ? 0:0.29)
@@ -170,18 +174,18 @@ extension Game {
         // Bend the free arm towards the supporting hand on longer models.
         let shoulder=p-right*0.51+forward*0.17
         let elbow=p-right*0.29+forward*0.67
-        let reach:Float=bag.gun==0 || bag.gun==Weapon.grenadeIndex ? 0.025 : bag.gun==3 ? 0.29:0.46
+        let reach:Float=gun==0 || gun==Weapon.grenadeIndex ? 0.025 : gun==3 ? 0.29:0.46
         let palm:P=grip+axis*reach-side*0.15
         func limb(_ a:P,_ b:P,_ height:Float,_ color:Int){
             let d=b-a
             boxes.append(Box((a+b)*0.5,height,0.265,0.265,length(d)+0.1,color,atan2(d.x,-d.y),radius:0.078))
         }
-        limb(shoulder,elbow,elevation+1.14,Skin.catalog[bag.suit].color)
+        limb(shoulder,elbow,elevation+1.14,Skin.catalog[suit].color)
         limb(elbow,palm,elevation+1.17,0xffbb80)
         boxes.append(Box(palm,base-0.215,0.28,0.3,0.31,0x192744,angle,radius:0.088))
-        if bag.gun != Weapon.grenadeIndex && kick>0.53 {
+        if gun != Weapon.grenadeIndex && kick>0.53 {
             let muzzle=grip+axis*(model.tip+0.14)
-            let flash=bag.gun==6 ? weapon.tint:0xffdc40
+            let flash=gun==6 ? weapon.tint:0xffdc40
             boxes.append(Box(muzzle,base,0.24,0.24,0.37,flash,angle,radius:0.09,material:4))
         }
     }
