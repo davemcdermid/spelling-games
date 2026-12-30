@@ -856,6 +856,26 @@ func testExploration(){
         for stand in Stadium.stands {
             precondition(g.world.blocked(Stadium.center+stand.offset,0.45))
         }
+        for sign:Float in [-1,1] {
+            for (start,direction) in [(P(16,10),P(1,0)),(P(10,24),P(0,1)),(P(16,24),normalize(P(1,1)))] {
+                let edge=Stadium.center+start*sign
+                let step=direction*sign
+                var point=edge-step*0.6,level:Float=0
+                for row in 1...5 {
+                    (point,level)=g.walk(point,step*1.2,level,player:true)
+                    precondition(abs(level-Float(row)*Stadium.rowRise)<0.001)
+                }
+                let down=g.walk(point,-step*6,level,player:true)
+                precondition(down.1==0 && length(down.0-edge+step*0.6)<0.01)
+            }
+        }
+        let fan=Game()
+        fan.mode = .play
+        fan.pos=Stadium.center+P(15.8,10)
+        fan.jump()
+        for _ in 0..<60 {fan.advancePlayer(P(0.02,0),1/60)}
+        precondition(fan.ground==Stadium.rowRise && fan.jumpHeight==0)
+        precondition(g.walk(Stadium.center+P(23,10),P(-2,0),0,player:true).0.x>=Stadium.center.x+22)
         let city=g.world.buildings.filter{$0.floors>1}
         precondition(city.count==48)
         precondition(g.world.buildings.filter{$0.use == .warehouse}.count==6)

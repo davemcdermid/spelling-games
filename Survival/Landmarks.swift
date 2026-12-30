@@ -1054,6 +1054,18 @@ enum Stadium {
         let d=simd_abs(p-center)
         return d.x<28 && d.y<36
     }
+    static let rowDepth:Float=1.2,rowRise:Float=0.93
+    static func terrace(_ p:P)->Float {
+        guard blocked(p,0) else{return 0}
+        let d=simd_abs(p-center)-P(16,24)
+        // Match the centres of the 30 cm strips used to build each curved corner.
+        var depth=max(d.x,d.y)
+        if d.x>0 && d.y>0 {
+            let x=(floor(d.x/0.3)+0.5)*0.3
+            depth=length(P(x,d.y))
+        }
+        return Float(min(5,1+Int(depth/rowDepth)))*rowRise
+    }
     static func blocked(_ p:P,_ pad:Float)->Bool {
         let d=simd_abs(p-center)
         guard d.x<22+pad && d.y<30+pad else{return false}
@@ -1130,8 +1142,8 @@ extension Island {
             let count=long ? 21:13
             let middle=long ? P(offset.x,offset.y>0 ? 13.5:-13.5):offset
             for row in 0..<5 {
-                let p=c+middle+outward*(Float(row)*1.2-2.4)
-                let h=Float(row+1)*0.93
+                let p=c+middle+outward*(Float(row)*Stadium.rowDepth-2.4)
+                let h=Float(row+1)*Stadium.rowRise
                 blocks.append(Box(p,h/2,long ? 1.2:size.x,h,long ? Float(count):1.2,0x8393a8))
                 for i in 0..<count where i != count/2 {
                     let seat=p+along*Float(i-count/2)
@@ -1148,7 +1160,7 @@ extension Island {
     mutating func stadiumCorner(_ signs:P){
         let origin=Stadium.center+signs*P(16,24)
         for row in 0..<5 {
-            let inner=Float(row)*1.2,h=Float(row+1)*0.93
+            let inner=Float(row)*Stadium.rowDepth,h=Float(row+1)*Stadium.rowRise
             // Stack quarter-circle terraces, leaving the outer corner for the mast.
             for strip in 0...row*4 {
                 let x=Float(strip)*0.3

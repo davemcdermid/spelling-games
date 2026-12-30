@@ -429,6 +429,17 @@ extension Game {
                     p=next
                     continue
                 }
+                if player && Stadium.blocked(next,0.45) {
+                    let mast=simd_abs(next-Stadium.center)-Stadium.mastOffset
+                    if abs(mast.x)<0.66 && abs(mast.y)<0.66 {continue}
+                    let terrace=Stadium.terrace(next)
+                    // Climb one row on foot. In flight, clear the riser before crossing it.
+                    let reach=lift>0 ? base+lift : floorY+Stadium.rowRise
+                    guard terrace<=reach+0.001 else{continue}
+                    floorY=terrace
+                    p=next
+                    continue
+                }
                 // Keep parachutes outside the closed cottage roof and its overhang.
                 if player && lift>2,let home=world.house(next,margin:0.95),!home.roofAccessible {continue}
                 let swimmer=(player || avoidingFurniture) && (abs(next.y-20)<11 || length_squared(next)>90*90)
@@ -481,6 +492,12 @@ extension Game {
         var step=displacement
         if pierJump {step.y=max(step.y,4*dt)}
         (pos,ground)=walk(pos,step,ground,jumpHeight,player:true)
+        if previous != ground && (Stadium.terrace(origin)>0 || Stadium.terrace(pos)>0) {
+            // Changing the supporting row must not add height to a jump.
+            if jumpHeight>0 || previous-ground>Stadium.rowRise+0.001 {
+                jumpHeight=max(0,previous+jumpHeight-ground)
+            }
+        }
         if wasSwimming && !swimming && pos != origin {
             waterMotion=WaterMotion(exitDirection:normalize(pos-origin))
             return
