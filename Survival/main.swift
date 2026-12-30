@@ -453,7 +453,17 @@ func test(){
     }
     controls.handle("t");controls.handle("m")
     precondition(mapGame.mode == .spell && mapGame.answer=="m")
-    print("Passed island map controls and pause checks")
+    // The water between bridges must stay solid even with fractional tile widths.
+    for size in [421,637] {
+        let ctx=CGContext(data:nil,width:size,height:size,bitsPerComponent:8,bytesPerRow:size*4,
+                          space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        mapGame.drawRadar(ctx,in:CGRect(x:0,y:0,width:size,height:size),overview:true)
+        let pixels=ctx.data!.assumingMemoryBound(to:UInt32.self)
+        let row=size-1-Int(Double(size)*300/560)
+        let samples=(300*size/560...400*size/560).map{pixels[row*size+$0]}
+        precondition(Set(samples).count==1,"River seams on island map")
+    }
+    print("Passed island map controls, river rendering and pause checks")
     testExploration()
     testGrenades()
     let pacing=Game()
@@ -598,11 +608,12 @@ func test(){
     let cam=Game()
     cam.testing=true;cam.start()
     precondition(cam.cameraDistance()==4.8)
-    let house=cam.world.buildings[0]
+    // Use a detached cottage so both samples are outside neighbouring buildings.
+    let house=cam.world.buildings.first{$0.center==P(-60,-98)}!
     cam.yaw=atan2(-house.front.x,house.front.y)
-    cam.pos=house.point(P(0,-6.75))
+    cam.pos=house.point(P(0,-house.halfDepth-0.75))
     precondition(cam.cameraDistance()==0)
-    cam.pos=house.point(P(0,-8.8))
+    cam.pos=house.point(P(0,-house.halfDepth-2.8))
     precondition(cam.cameraDistance()>1.85 && cam.cameraDistance()<3.5)
     cam.pos=P(0,233)
     precondition(!cam.world.blocked(cam.pos,0.45) && cam.world.blocked(P(3,233),0.45))
@@ -767,6 +778,7 @@ if CommandLine.arguments.contains("--test"){test();exit(0)}
 let app=NSApplication.shared
 app.setActivationPolicy(.regular)
 guard let gpu=MTLCreateSystemDefaultDevice() else {let alert=NSAlert();alert.messageText="This game requires a Metal GPU.";alert.runModal();exit(1)}
+let smoke=CommandLine.arguments.contains("--smoke")
 let game=Game()
 let sounds=GameSounds()
 if !CommandLine.arguments.contains("--smoke") {game.loadSettings(.standard)}
@@ -793,6 +805,7 @@ sub.addItem(withTitle:"Quit Spell to Survive",action:#selector(NSApplication.ter
 hud.installWordMenu(menu)
 app.mainMenu=menu
 NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:nil){_ in
+    guard !smoke else{return}
     hud.releasePointer()
     game.scoped=false
     if game.mode == .play {game.mode = .pause;game.keys.removeAll()}
@@ -801,7 +814,6 @@ NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification
 NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:app,queue:nil){_ in hud.releasePointer()}
 NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:nil){_ in hud.releasePointer();app.terminate(nil)}
 var last=CACurrentMediaTime()
-let smoke=CommandLine.arguments.contains("--smoke")
 var frames=0,completedFrames=0
 // Let MetalKit pace simulation and presentation together on the display refresh.
 final class FrameDriver:NSObject,MTKViewDelegate {
@@ -897,10 +909,39 @@ func drawFrame(){
         game.foes[0].height=9
     }
     if smoke && frames>144 && frames<200 {game.time+=0.16}
+    if smoke && frames==155 {
+        game.pos=P(-152,-48);game.yaw=0;game.levelView()
+    }
+    if smoke && frames==168 {
+        game.pos=game.world.villages[0]+P(1,1);game.yaw=0
+    }
+    if smoke && frames==170 {
+        game.pos=game.world.churchCenter+Church.crossing+P(0,19)
+        game.yaw=0;game.aimVertical(1)
+    }
+    if smoke && frames==171 {
+        game.pos=game.world.churchCenter+Church.south+P(0,5);game.yaw=0;game.levelView()
+    }
+    if smoke && frames==174 {
+        game.pos=P(0,20);game.ground=0;game.yaw = .pi/2
+    }
+    if smoke && frames==177 {game.ground=Island.bridgeRise}
     if smoke && frames==180 {
         game.pos=Stadium.center;game.ground=0;game.yaw=0.63;game.levelView()
     }
-    if smoke && frames==188 {
+    if smoke && frames==184 {
+        let office=game.world.buildings.first{$0.office}!
+        game.time=224;game.pos=office.point(P(4,OfficeLift.halfDepth))
+        game.ground=OfficeLift(office,game.time,OfficeLift.halfDepth).height
+        game.yaw=atan2(-office.across.x,office.across.y)
+    }
+    if smoke && (187...190).contains(frames) {
+        let office=game.world.buildings.first{$0.office}!
+        game.time=[Float(0),0.25,1.5,2.75][frames-187]
+        game.foes=[];game.pos=office.point(P(-0.5,OfficeLift.halfDepth));game.ground=0
+        game.yaw=atan2(office.across.x,-office.across.y);game.levelView()
+    }
+    if smoke && frames==191 {
         game.time=225;game.foes=[];game.pos=P(0,-21);game.ground=0;game.yaw=0;game.levelView()
     }
     if smoke && (frames==192 || frames==196) {

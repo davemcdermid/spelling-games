@@ -82,12 +82,20 @@ extension Game {
                 detonate(shot.pos,shot.height);return
             }
             let house=below ? nil:world.house(next)
-            let floor=below ? Sewer.floor:(house?.surface(next,below:shot.height) ?? 0)
-            if y<=floor+0.2 {
-                detonate(next,floor+0.2);return
+            if let b=house,b.liftBlocks(from:shot.pos,height:shot.height,to:next,height:y,time:time) {
+                detonate(shot.pos,shot.height);return
             }
-            if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
-                detonate(next,shot.height);return
+            if let b=house,b.inLift(b.local(next)) {
+                let lift=OfficeLift(b,time,OfficeLift.lane(b.local(next).y))
+                if y<=lift.height+0.2 || y>=b.roof+4.1 {detonate(shot.pos,shot.height);return}
+            } else {
+                let floor=below ? Sewer.floor:(house?.surface(next,below:shot.height) ?? 0)
+                if y<=floor+0.2 {
+                    detonate(next,floor+0.2);return
+                }
+                if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
+                    detonate(next,shot.height);return
+                }
             }
             if foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.bodyBase(in:world,time:time)+2.4}) {
                 detonate(next,y);return

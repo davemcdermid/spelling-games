@@ -228,7 +228,7 @@ func testExploration(){
         }
         // A blocked zombie stays in place while a follower tries to pass.
         let room=crowd.world.buildings[0]
-        let door=room.point(P(0,5.85))
+        let door=room.point(P(0,room.halfDepth-0.15))
         crowd.foes=[Zombie(door),Zombie(door+room.front*2)]
         crowd.moveZombie(1,by: -room.front*3)
         separated()
@@ -307,9 +307,9 @@ func testExploration(){
         precondition(swimmer.climbingOut && swimmer.immersion>0 && swimmer.immersion<1)
         for _ in 0..<36 {swimmer.advancePlayer(.zero,0.02)}
         precondition(swimmer.immersion==0 && !swimmer.climbingOut && swimmer.splash==nil)
-        swimmer.pos=P(0,12)
-        for _ in 0..<160 {swimmer.advancePlayer(P(0,0.1),0.02)}
-        precondition(swimmer.pos.y>27 && swimmer.feet==0 && cues == [.splash])
+        swimmer.pos=P(0,8)
+        for _ in 0..<240 {swimmer.advancePlayer(P(0,0.1),0.02)}
+        precondition(swimmer.pos.y>31 && swimmer.feet==0 && cues == [.splash])
         swimmer.pos=P(0,Island.pierEnd-0.4);swimmer.yaw = .pi
         swimmer.advancePlayer(P(0,1),0.02)
         precondition(swimmer.pos.y<Island.pierEnd)
@@ -489,7 +489,14 @@ func testExploration(){
     }
     let fixtures=menu.world.blocks.filter{$0.style.y==7}
     for house in menu.world.buildings {
-        let cell=nightGrid.cells[LightGrid.index(house.center+P(5.6,-5.6))]
+        let sample=house.use == .church ? house.center+P(5,0):house.center+P(5.6,-5.6)
+        let cell=nightGrid.cells[LightGrid.index(sample)]
+        if house.use == .church {
+            for bay in house.lightingCenters {
+                let light=nightGrid.cells[LightGrid.index(bay)].ceiling
+                precondition(P(light.x,light.z)==bay+house.vector(Building.lightOffset))
+            }
+        }
         precondition(cell.room.z==house.roof)
         for level in 0..<house.floors {
             let y=Float(level)*Building.rise+cell.ceiling.y
@@ -690,7 +697,7 @@ func testExploration(){
         g.pos=P(16,20)
         let hunter=Zombie(P(16,12))
         precondition(g.pursuit(hunter)==g.pos)
-        precondition(g.world.bridgeTarget(from:P(6,20),to:P(0,20))==P(6,27))
+        precondition(g.world.bridgeTarget(from:P(6,20),to:P(0,20),fromHeight:0,toHeight:Island.bridgeRise)==P(6,31))
         let hulls=g.world.blocks.filter{$0.center.y == -0.62 || $0.center.y == -0.58 || $0.center.y == -0.63}
         precondition(hulls.count==12)
         for block in hulls {
@@ -763,9 +770,43 @@ func testExploration(){
         }
         for x in Island.bridgeX {
             for side:Float in [-1,1] {
-                let start=P(x,20+side*12),finish=P(x,20-side*12)
-                precondition(length(g.walk(start,finish-start,0,player:true).0-finish)<0.01)
-                precondition(!g.world.water(P(x,20)))
+                let approach=Island.bridgeHalfSpan(x)+2
+                let start=P(x,20+side*approach),finish=P(x,20-side*approach)
+                var point=start,level:Float=0
+                for _ in 0..<Int(approach*8) {
+                    let next=g.walk(point,P(0,-side*0.25),level,player:true)
+                    precondition(abs(next.1-level)<0.11 && !g.world.water(next.0,height:next.1))
+                    (point,level)=next
+                }
+                precondition(length(point-finish)<0.01 && level==0)
+                let inland=P(x,start.y-side*4)
+                precondition(!g.world.inRiver(inland) && g.world.onBridge(inland))
+                precondition(Island.deckHeight(x,inland.y)>0)
+                if x != 0 {
+                    let bend=P(x<0 ? -156:156,start.y)
+                    precondition(length(g.walk(bend,start-bend,0,player:true).0-start)<0.01)
+                }
+                let middle=P(x,20)
+                let top=g.walk(start,middle-start,0,player:true)
+                precondition(abs(top.1-Island.bridgeRise)<0.01 && !g.world.water(middle,height:top.1))
+                precondition(abs(g.walk(middle,P(6,0),top.1,player:true).0.x-x)<2.7)
+                let dive=middle+P(6*side,0)
+                g.pos=dive;g.ground=0;g.jumpHeight=0;g.verticalSpeed=0;g.waterMotion=nil
+                g.yaw=side>0 ? -.pi/2:.pi/2
+                for _ in 0..<60 {g.advancePlayer(P(-side*0.1,0),0.02)}
+                precondition(length(g.pos-middle)<0.01 && g.swimming && !g.climbingOut)
+                precondition(Zombie(middle).bodyBase(in:g.world,time:0)<0)
+                precondition(g.cameraDistance()>2)
+                let bank=g.walk(middle,P(0,side*12),0,player:true)
+                precondition(abs(bank.0.y-20)<=Island.channelHalfWidth(x)+0.01 && bank.1==0)
+                for _ in 0..<60 {g.advancePlayer(P(-side*0.1,0),0.02)}
+                precondition(g.swimming && length(g.pos-(middle-P(6*side,0)))<0.01)
+                var swimmer=Zombie(dive)
+                for _ in 0..<80 {
+                    let delta=g.pursuit(swimmer)-swimmer.pos
+                    (swimmer.pos,swimmer.height)=g.walk(swimmer.pos,delta/max(1,length(delta)/0.2),swimmer.height,avoidingFurniture:true)
+                }
+                precondition(length(swimmer.pos-g.pos)<0.3 && swimmer.height==0)
                 var z=Zombie(start+P(6,0))
                 g.pos=finish+P(6,0)
                 for _ in 0..<260 {
@@ -799,6 +840,10 @@ func testExploration(){
         precondition(g.world.buildings.filter{$0.use == .church}.count==1)
         let church=g.world.buildings.first{$0.use == .church}!
         precondition(church.center==g.world.churchCenter && church.front==P(1,0))
+        let crossing=church.center+Church.crossing
+        let bell=g.world.blocks.first{$0.size.w==Float(0xe7a930) && $0.center.y==10.83}!
+        precondition(P(bell.center.x,bell.center.z)==crossing)
+        precondition(!g.world.blocked(crossing,0.45))
         precondition(!g.world.walls.contains{g.world.inChurchyard($0.0)})
         precondition(!g.world.crates.contains(where:g.world.inChurchyard))
         precondition(!g.world.buildings.contains{$0.use != .church && g.world.inChurchyard($0.center)})
@@ -849,7 +894,7 @@ func testExploration(){
             let tile=P(round(street.x/4),round(street.y/4))*4
             if b.floors>1 {
                 for side in [P(0,1),P(0,-1),P(1,0),P(-1,0)] {
-                    precondition(!g.world.nearStreet(b.center+side*6,5.99))
+                    precondition(!g.world.nearStreet(b.center+side*b.halfWidth,11.99-b.halfWidth))
                 }
             }
             precondition(connected.contains(tile),"Disconnected door at \(street) seed \(seed)")
@@ -909,7 +954,7 @@ func testExploration(){
         precondition(g.feet==0 && !g.parachute)
         for home in g.world.buildings where home.use != .warehouse {
             let p=home.center
-            g.pos=home.point(P(0,7));g.ground=0
+            g.pos=home.point(P(0,home.halfDepth+1));g.ground=0
             func go(_ x:Float,_ z:Float){
                 let target=home.point(P(x,z))
                 g.advancePlayer(target-g.pos,0.02)
@@ -917,7 +962,19 @@ func testExploration(){
             }
             go(0,4)
             if home.use == .church {
-                go(0,-4);go(0,7)
+                go(0,-8);go(0,-2);go(8,-2);go(0,-2)
+                go(-11,-2);go(0,-2);go(0,12)
+                precondition(!home.contains(home.center+P(6,7)))
+                precondition(g.world.blocked(home.center+P(-2,-9),0.45))
+                precondition(g.world.blocked(home.center+P(1,9),0.45))
+                let south=home.center+Church.south+P(0,2)
+                g.pos=home.center+P(0,0)
+                var visitor=Zombie(south)
+                for _ in 0..<90 {
+                    let delta=g.pursuit(visitor)-visitor.pos
+                    visitor.pos=g.walk(visitor.pos,delta/max(1,length(delta)/0.18),0,avoidingFurniture:true).0
+                }
+                precondition(length(visitor.pos-g.pos)<0.3)
                 precondition(!home.roofAccessible)
                 continue
             }
@@ -927,6 +984,37 @@ func testExploration(){
                 go(4,4);go(0,4);go(0,7)
                 let drop=g.walk(home.point(P(0,8)),home.vector(P(0,-8)),0,10,player:true)
                 precondition(!home.contains(drop.0) && drop.1==0)
+                continue
+            }
+            if home.office {
+                let savedTime=g.time
+                precondition(home.halfWidth==7 && home.halfDepth==7 && !home.stair(P(4,0)))
+                for lane in OfficeLift.lanes {
+                    g.time=(lane>0 ? 0:Float(home.floors)*OfficeLift.stopTime)+OfficeLift.slideTime
+                    go(0,lane);go(4,lane)
+                    for leg in 0..<(2*home.floors) {
+                        let level=Float(min(leg,2*home.floors-leg))*Building.rise
+                        let car=OfficeLift(home,g.time,lane),other=OfficeLift(home,g.time,-lane)
+                        precondition(g.ground==level && car.open(at:level))
+                        precondition(car.up != other.up && car.height+other.height==home.roof)
+                        go(0,lane);go(4,lane)
+                        g.time+=OfficeLift.dwell-OfficeLift.slideTime+OfficeLift.travel/2
+                        g.carryLiftPassengers()
+                        precondition(abs(abs(g.ground-level)-Building.rise/2)<0.001)
+                        precondition(g.ground+OfficeLift(home,g.time,-lane).height==home.roof)
+                        let locked=g.walk(g.pos,home.vector(P(-4,0)),g.ground,player:true)
+                        precondition(home.inLift(home.local(locked.0)) && locked.1==g.ground)
+                        let divider=g.walk(g.pos,home.vector(P(0,-2*lane)),g.ground,player:true)
+                        precondition(home.local(divider.0).y*lane>0)
+                        let empty=g.walk(home.point(P(0,lane)),home.vector(P(4,0)),level,player:true)
+                        precondition(!home.inLift(home.local(empty.0)) && empty.1==level)
+                        g.time+=OfficeLift.travel/2+OfficeLift.slideTime
+                        g.carryLiftPassengers()
+                    }
+                    precondition(g.ground==0)
+                    go(0,lane);go(0,home.halfDepth+1)
+                }
+                g.time=savedTime
                 continue
             }
             for floor in 1...home.floors {
@@ -981,6 +1069,74 @@ func testExploration(){
         }
         precondition(length(point-goal)<0.2,"Furniture detour failed at "+String(describing:tower.local(point)))
         print("Passed furnished floor, chair movement and zombie detour checks")
+    }
+    do {
+        let office=g.world.buildings.first{$0.office}!
+        // Panels remain in the scene throughout the cycle, including at full travel.
+        for lane in OfficeLift.lanes {
+            let level:Float=lane>0 ? 0:office.roof
+            for phase:Float in [0,0.125,0.25,0.375,0.5] {
+                let opening=OfficeLift(office,phase,lane)
+                let closing=OfficeLift(office,OfficeLift.dwell-phase,lane)
+                let gap=opening.gap(at:level)
+                precondition(gap==closing.gap(at:level))
+                let threshold=P(OfficeLift.entry,lane)
+                for t in [phase,OfficeLift.dwell-phase] {
+                    let step=office.liftStep(from:threshold-P(0.1,0),to:threshold,level:level,time:t)
+                    precondition((step != nil)==(gap>0.45))
+                    let edge=threshold+P(0,0.8)
+                    precondition(office.liftStep(from:edge-P(0.1,0),to:edge,level:level,time:t)==nil)
+                }
+                precondition(opening.open(at:level)==(gap>0.45))
+                precondition(!opening.open(at:level,offset:0.8))
+                var panels=[Box]()
+                office.drawLift(at:phase,into:&panels)
+                let doors=panels.filter{abs($0.center.y-level-1.48)<0.001 && abs($0.size.y-2.86)<0.001}
+                precondition(doors.count==16)
+                let platform=panels.first{abs($0.size.y-0.26)<0.001}!
+                let front=office.local(P(platform.center.x,platform.center.z)).x-platform.size.x/2
+                for (i,a) in doors.enumerated() {
+                    let p=office.local(P(a.center.x,a.center.z))
+                    precondition(p.x+a.size.x/2<front)
+                    for b in doors.dropFirst(i+1) {
+                        let delta=p-office.local(P(b.center.x,b.center.z))
+                        let extent=(a.size+b.size)/2
+                        precondition(abs(delta.x)+0.001>=extent.x || abs(delta.y)+0.001>=extent.z)
+                    }
+                }
+                let edges=doors.filter{$0.size.w==Float(0x34495e)}
+                precondition(edges.count==4)
+                for panel in edges {
+                    let z=office.local(P(panel.center.x,panel.center.z)).y
+                    if OfficeLift.lane(z)==lane {precondition(abs(abs(z-lane)-0.035-gap)<0.001)}
+                }
+            }
+        }
+        let rider=Game()
+        rider.testing=true;rider.start();rider.world=g.world;rider.spawn=999
+        rider.pos=office.point(P(4,OfficeLift.halfDepth));rider.time=OfficeLift.dwell
+        for _ in 0..<20 {rider.tick(0.05)}
+        precondition(abs(rider.ground-Building.rise/2)<0.01)
+        precondition(!rider.clearShot(to:office.center,height:1.2))
+        rider.mode = .pause
+        let paused=rider.ground
+        rider.tick(3)
+        precondition(rider.ground==paused)
+        rider.mode = .play
+        for _ in 0..<31 {rider.tick(0.05)}
+        precondition(rider.ground==Building.rise)
+        precondition(rider.clearShot(to:office.center,height:Building.rise+1.2))
+        g.time=0;g.pos=office.center;g.ground=Building.rise
+        g.foes=[Zombie(office.point(P(0,4)))]
+        for _ in 0..<170 {
+            g.time+=0.05
+            g.carryLiftPassengers()
+            let path=g.pursuit(g.foes[0])-g.foes[0].pos
+            g.moveZombie(0,by:path/max(1,length(path)/0.19))
+        }
+        precondition(length(g.foes[0].pos-g.pos)<0.4 && g.foes[0].height==g.ground)
+        g.foes=[]
+        print("Passed automatic office lift cycles, gates and zombie boarding")
     }
     // Drift over the stair opening, then walk back up to the roof.
     for x:Float in [4,5.95] {

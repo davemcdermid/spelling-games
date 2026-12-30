@@ -8,26 +8,9 @@ mkdir -p build
 words=${1:-}
 case "$words" in "") ;; /*) ;; *) words="$PWD/$words" ;; esac
 bundle="../Spell to Survive.app"
-app="$bundle/Contents"
-mkdir -p "$app/MacOS"
-work=$(mktemp -d)
-trap 'rm -f "$work/Words.swift"; rmdir "$work"' EXIT
-python3 Tools/words.py "Word Lists" "$words" > "$work/Words.swift"
-mkdir -p "$app/Resources"
-install -m 644 Woof.wav "$app/Resources/Woof.wav"
-install -m 644 ZombieMoan.wav "$app/Resources/ZombieMoan.wav"
+sh Tools/build-mac.sh "$bundle" "$words"
 sh Tools/package-icon.sh
-cat > "$app/Info.plist" <<PLIST
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Survival</string>
-<key>CFBundleIdentifier</key><string>local.spelltosurvive.game</string>
-<key>CFBundleIconFile</key><string>Survive.icns</string>
-<key>CFBundleName</key><string>Spell to Survive</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>
-PLIST
-swiftc -O -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"
+app="$bundle/Contents"
 "$app/MacOS/Survival" --test
 echo "Building signed iPad release..."
 xcodebuild -quiet -project "Spell to Survive.xcodeproj" -scheme "Spell to Survive" \

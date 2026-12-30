@@ -412,6 +412,9 @@ class Scene:MTKView {
         // Water, active lamps and explosion fragments use the plain cube path.
         let roundedCount=boxes.count
         if !g.underground {
+            for office in g.world.buildings where office.office && length_squared(office.center-g.pos)<80*80 {
+                office.drawLift(at:g.time,into:&boxes)
+            }
             g.splash?.draw(into:&boxes)
             g.animatePlaza(into:&boxes)
             g.drawSeason(into:&boxes)

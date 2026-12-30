@@ -27,21 +27,34 @@ struct Building {
     func local(_ p:P)->P {let d=p-center;return P(dot(d,across),dot(d,front))}
     static let rise:Float=4.5
     static let lightOffset=P(-1,0),lightInset:Float=0.24
-    var halfDepth:Float {use == .warehouse ? 16:6}
+    static let officeScale:Float=7.0/6
+    var scale:Float {office ? Self.officeScale:1}
+    var halfWidth:Float {6*scale}
+    var halfDepth:Float {use == .church ? 10:use == .warehouse ? 16:halfWidth}
     var doorEnds:[Float] {use == .warehouse ? [-1,1]:[1]}
-    var lightBays:[Float] {use == .warehouse ? [-10,0,10]:[0]}
+    var lightBays:[Float] {use == .church ? [-5,5]:use == .warehouse ? [-10,0,10]:[0]}
+    var lightingCenters:[P] {
+        var centers=lightBays.map{point(P(0,$0))}
+        if use == .church {
+            centers.append(center+P(-2,-6))
+            centers.append(center+P(-2,6))
+        }
+        return centers
+    }
     var roof:Float {Float(floors)*Self.rise}
     func contains(_ p:P,margin:Float=0)->Bool {
+        if use == .church {return Church.contains(p-center,margin)}
         let d=local(p)
-        return abs(d.x)<6+margin && abs(d.y)<halfDepth+margin
+        return abs(d.x)<halfWidth+margin && abs(d.y)<halfDepth+margin
     }
     var roofAccessible:Bool {floors>1}
-    func stair(_ local:P)->Bool {roofAccessible && local.x>=2.4 && local.x<=5.8 && abs(local.y)<3}
+    func stair(_ local:P)->Bool {roofAccessible && !office && local.x>=2.4 && local.x<=5.8 && abs(local.y)<3}
     func solid(_ p:P,_ pad:Float,_ height:Float)->Bool {
+        if use == .church {return Church.solid(p-center,pad,height)}
         let d=local(p)
         if height>=roof+0.72 {return false}
-        if abs(d.x)<5.7-pad && abs(d.y)<halfDepth-0.3-pad {return false}
-        let door=height<1.1 && (use == .warehouse ? abs(d.y):d.y)>halfDepth-2 && abs(d.x)<1.65-pad
+        if abs(d.x)<5.7*scale-pad && abs(d.y)<halfDepth-0.3*scale-pad {return false}
+        let door=height<1.1 && (use == .warehouse ? abs(d.y):d.y)>halfDepth-2 && abs(d.x)<1.65*scale-pad
         return !door
     }
     // Run a continuous slope through the centres of the visible treads.
@@ -79,16 +92,19 @@ extension Island {
                 furniture.append(Furnishing(room:house,offset:offset,kind:kind,base:Float(level)*Building.rise,back:offset.y>0 ? 1:-1))
             }
         }
+        if use == .church {buildChurch(house,stone:c);return}
         let trimColor=c==0xffda96 ? 0x157a72:c==0x8ae3cb ? 0xb53e54:c==0xff9981 ? 0x3755a2:0x9b4429
-        let dark=0x243b59, ivory=0xffeed1, accent=use == .church ? 0x365168:n==1 ? trimColor:towerTrim(c)
+        let dark=0x243b59, ivory=0xffeed1, accent=n==1 ? trimColor:towerTrim(c)
         func block(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ material:Float=0)->Box {
-            Box(house.point(P(x,z)),y,front.x==0 ? w:d,h,front.x==0 ? d:w,color,material:material,landscape:color==0x687692 ? .roof:.fixed)
+            let k=house.scale
+            return Box(house.point(P(x,z)*k),y,(front.x==0 ? w:d)*k,h,(front.x==0 ? d:w)*k,color,material:material,landscape:color==0x687692 ? .roof:.fixed)
         }
         if use == .warehouse {
             let depth=house.halfDepth, lengthZ=depth*2
             let steel=0x41576a, yellow=0xf7ac23
-            blocks.append(block(0,0.008,0,11.6,0.016,lengthZ,0x9da4ab))
-            blocks.append(block(0,4.4,0,11.8,0.2,lengthZ,steel))
+            blocks.append(block(0,0.008,0,11.6,0.016,lengthZ-0.24,0x9da4ab))
+            // Keep the ceiling ends buried in both gables, away from the facade.
+            blocks.append(block(0,4.4,0,11.6,0.2,lengthZ-0.4,steel))
             for bay in house.lightBays {
                 blocks.append(block(-1,Building.rise-Building.lightInset,bay,2.6,0.08,0.68,0xfff5ba,7))
             }
@@ -118,13 +134,16 @@ extension Island {
                 let pitch=side*atan2(Float(3),6.5)
                 let yaw=atan2(-house.across.x,house.across.y)
                 let mid=house.point(P(side*3.25,0))
-                blocks.append(Box(mid,6,lengthZ+1.2,0.34,length(P(6.5,3)),steel,yaw,pitch:pitch,landscape:.roof))
+                let slope=length(P(6.5,3))
+                blocks.append(Box(mid,6,lengthZ+1.2,0.34,slope,steel,yaw,pitch:pitch,landscape:.roof))
+                // Raise ribs along the panel normal and stop short of the eaves and ridge.
+                let rib=mid+house.across*(0.2*sin(pitch))
                 for i in -8...8 {
-                    let seam=mid+house.front*Float(i*2)
-                    blocks.append(Box(seam,6.17,0.12,0.12,7.15,0x8196a3,yaw,pitch:pitch,landscape:.roof))
+                    let seam=rib+house.front*Float(i*2)
+                    blocks.append(Box(seam,6+0.2*cos(pitch),0.12,0.14,slope-0.44,0x8196a3,yaw,pitch:pitch,landscape:.roof))
                 }
             }
-            blocks.append(block(0,7.55,0,0.54,0.34,lengthZ+1.3,dark))
+            blocks.append(block(0,7.59,0,0.64,0.4,lengthZ+1.4,dark))
             return
         }
         blocks.append(block(0,0.008,0,11.6,0.016,11.6,0xe7c596))
@@ -144,7 +163,7 @@ extension Island {
             let y=Float(floor)*Building.rise
             let top=y+Building.rise
             let deck=floor==n-1 ? 0x687692:0xe7c596
-            // A continuous floor except for the stairwell.
+            // A continuous floor except for the stairwell or lift shaft.
             // Overlap the inside of the wall by 0.05 without reaching its outer face.
             if house.roofAccessible {
                 blocks.append(block(-1.675,top-0.1,0,8.15,0.2,11.5,deck))
@@ -152,7 +171,11 @@ extension Island {
                 blocks.append(block(0,top-0.1,0,11.5,0.2,11.5,ivory))
             }
             for sign:Float in [-1,1] {
-                if house.roofAccessible {blocks.append(block(4.075,top-0.1,sign*4.375,3.35,0.2,2.75,deck))}
+                if house.roofAccessible {
+                    let opening:Float=3
+                    let depth=5.75-opening
+                    blocks.append(block(4.075,top-0.1,sign*(opening+depth/2),3.35,0.2,depth,deck))
+                }
                 blocks.append(block(0,top-0.1,sign*6,trimEnd*2,0.28,0.12,ivory))
                 blocks.append(block(sign*6,top-0.1,0,0.12,0.28,trimEnd*2,ivory))
                 for pane:Float in [-3.6,3.6] {
@@ -162,19 +185,13 @@ extension Island {
                     blocks.append(block(sign*5.86,y+2.2,pane,0.43,1.94,2.31,0x3fa3cd,5))
                 }
             }
-            for i in 0..<18 where house.roofAccessible {
+            for i in 0..<18 where house.roofAccessible && !house.office {
                 let z=3-(Float(i)+0.5)/3
                 let tread=y+(Float(i)+0.5)*0.25
                 blocks.append(block(4.05,tread-0.125,z,3.3,0.25,1/3,0x995433))
-                blocks.append(block(4.05,tread-0.022,z+0.143,3.3,0.048,0.05,0xffca51,4))
+                blocks.append(block(4.05,tread-0.022,z+0.143,3.24,0.048,0.05,0xffca51,4))
             }
-            blocks.append(block(Building.lightOffset.x,top-Building.lightInset,Building.lightOffset.y,2.6,0.08,0.68,0xfff5ba,7))
-            if use == .church {
-                blocks.append(block(0,0.035,0,2.5,0.04,11.3,0x963747))
-                blocks.append(block(0,2.55,-5.59,0.31,2.6,0.2,0xe6b454))
-                blocks.append(block(0,3,-5.59,1.6,0.31,0.2,0xe6b454))
-                continue
-            }
+            blocks.append(block(Building.lightOffset.x/house.scale,top-Building.lightInset,Building.lightOffset.y,2.6,0.08,0.68,0xfff5ba,7))
             // Match each landing to a colour and a count of illuminated floor markers.
             let trim=[0x007f83,0xe06439,0x425cbc,0x9a4cb3,0x278158,0xc24763][floor%6]
             blocks.append(block(-1,y+0.025,0,2.9,0.024,8.6,trim))
@@ -195,7 +212,7 @@ extension Island {
             blocks.append(block(-4.48,y+2.54,-5.48,0.56,0.56,0.05,0xffd15a,4))
             blocks.append(block(-3.27,y+1.89,-5.43,1.36,0.33,0.06,0x287859))
             // Bright arrows on the landing point towards the stairs.
-            for j in -2...2 where house.roofAccessible {
+            for j in -2...2 where house.roofAccessible && !house.office {
                 blocks.append(block(1.6-abs(Float(j))*0.25,y+0.035,4+Float(j)*0.27,0.3,0.03,0.28,0x008964))
             }
         }
@@ -205,7 +222,7 @@ extension Island {
             blocks.append(block(side*(trimEnd+1.8)/2,0.31,6.06,trimEnd-1.8,0.62,0.14,stone))
             blocks.append(block(side*6.06,0.31,0,0.14,0.62,trimEnd*2,stone))
             blocks.append(block(side*1.76,1.78,6.08,0.22,3.54,0.16,ivory))
-            blocks.append(block(side*1.76,0.28,6.11,0.32,0.56,0.24,accent))
+            blocks.append(block(side*1.76,0.28,6.14,0.32,0.56,0.24,accent))
             for end:Float in [-1,1] {
                 blocks.append(block(side*postCenter,wallHeight/2,end*postCenter,postWidth,wallHeight,postWidth,ivory))
             }
@@ -226,6 +243,26 @@ extension Island {
             blocks.append(block(0,4.8,6.41,1.18,0.91,0.1,0xffcd42))
         }
         if house.office {
+            let shaft=house.roof+4.1
+            for divider:Float in [-3,0,3] {
+                blocks.append(block(4.05,shaft/2,divider,3.3,shaft,0.16,0x607791))
+                blocks.append(block(2.39,shaft/2,divider,0.22,shaft,0.24,dark))
+            }
+            blocks.append(block(5.63,shaft/2,0,0.12,shaft,5.96,dark))
+            blocks.append(block(4.04,shaft+0.08,0,3.56,0.16,6.34,dark))
+            for floor in 0...n {
+                let y=Float(floor)*Building.rise
+                let header:Float=floor==n ? 1.16:1.4
+                blocks.append(block(2.42,y+2.92+header/2,0,0.19,header,5.94,dark))
+                for lane in OfficeLift.lanes {
+                    let z=lane/house.scale
+                    blocks.append(block(2.47,y-0.045,z,0.18,0.14,2.7,0x607791))
+                    blocks.append(block(1.94,y+0.032,z,0.49,0.05,2.72,0xffc442))
+                    for i in -2...2 {
+                        blocks.append(block(1.32-Float(abs(i))*0.16,y+0.035,z+Float(i)*0.2,0.21,0.04,0.22,0x008964))
+                    }
+                }
+            }
             // A brass briefcase on a navy plaque above the striped canopy.
             blocks.append(block(0,4.38,6.18,1.65,1.03,0.16,dark))
             blocks.append(block(0,4.34,6.3,1.12,0.58,0.1,0xffbd40))
@@ -306,15 +343,6 @@ extension Island {
                     blocks.append(block(at.x,y,at.y,face.x==0 ? w:d,h,face.x==0 ? d:w,color))
                 }
                 for pane:Float in [-3.6,3.6] {
-                    if use == .church {
-                        for i in -1...1 {
-                            let paint=[0x3482cc,0xf7c553,0xc94462][i+1]
-                            detail(pane+Float(i)*0.69,2.19,6.11,0.61,1.86,0.1,paint)
-                            detail(pane+Float(i)*0.69,2.19,5.59,0.61,1.86,0.1,paint)
-                        }
-                        detail(pane,2.2,6.19,2.25,0.1,0.1,dark)
-                        continue
-                    }
                     for edge:Float in [-1,1] {
                         let shutter=pane+edge*1.58
                         detail(shutter,2.2,6.08,0.52,2.09,0.14,accent)
@@ -324,15 +352,16 @@ extension Island {
                     detail(pane,2.2,6.11,0.085,1.92,0.1,ivory)
                     detail(pane,1.03,6.21,2.56,0.37,0.47,0x944929)
                     detail(pane,1.21,6.21,2.64,0.1,0.54,0xe99057)
-                    detail(pane,1.33,6.21,2.37,0.19,0.42,0x31804c)
+                    // Recess foliage behind the blooms on every face of the house.
+                    detail(pane,1.33,6.18,2.37,0.19,0.36,0x31804c)
                     for j in -2...2 {
                         let color=[0xff6482,0xffd049,0xfff7db,0xff8042,0xff6494][j+2]
-                        detail(pane+Float(j)*0.46,j%2==0 ? 1.52:1.43,6.29,0.24,0.22,0.26,color)
+                        detail(pane+Float(j)*0.46,j%2==0 ? 1.52:1.43,6.32,0.24,0.22,0.26,color)
                     }
                 }
             }
             for side:Float in [-1,1] {
-                blocks.append(block(side*1.94,2.92,6.27,0.36,0.62,0.4,dark))
+                blocks.append(block(side*1.94,2.92,6.27,0.32,0.62,0.4,dark))
                 blocks.append(block(side*1.94,2.93,6.31,0.38,0.4,0.43,0xffdf88,7))
                 blocks.append(block(0,4.14,side*6.14,12.46,0.18,0.36,ivory))
                 blocks.append(block(side*6.14,4.14,0,0.36,0.18,12.12,ivory))
@@ -359,25 +388,6 @@ extension Island {
                 }
             }
             blocks.append(block(0,eave+rise+0.1,0,0.52,0.3,13.5,dark))
-            if use == .church {
-                // Bell tower above the entrance, with an open lantern and slate spire.
-                blocks.append(block(0,6.85,4.6,3.7,4.7,3.7,c))
-                blocks.append(block(0,9.2,4.6,4.2,0.36,4.2,ivory))
-                for x:Float in [-1.58,1.58] {
-                    for z:Float in [3.02,6.18] {blocks.append(block(x,10.49,z,0.48,2.3,0.48,c))}
-                }
-                blocks.append(block(0,10.83,4.6,1.09,1.48,1.09,0xe7a930))
-                blocks.append(block(0,10.07,4.6,1.59,0.32,1.59,0xffcf52))
-                blocks.append(block(0,9.79,4.6,0.33,0.38,0.33,dark))
-                for i in 0..<15 {
-                    let w=4.5-Float(i)*0.29
-                    blocks.append(block(0,11.75+Float(i)*0.3,4.6,w,0.32,w,accent))
-                }
-                blocks.append(block(0,16.92,4.6,0.24,2,0.24,0xffcd51))
-                blocks.append(block(0,17.25,4.6,1.25,0.23,0.23,0xffcd51))
-                blocks.append(block(0,3.87,6.52,4.5,0.32,1.4,accent))
-                return
-            }
             blocks.append(block(-3.75,6.38,-4.3,0.95,2.3,0.78,0xa84b34))
             for y:Float in [6.6,7,7.4] {
                 blocks.append(block(-3.75,y,-4.3,0.98,0.065,0.82,0xe5b783))
@@ -429,17 +439,26 @@ extension Game {
                           home.solid(p,0.45,home.roof),
                           length(next-home.center)<length(p-home.center) else {continue}
                 }
-                if let house=world.house(next) {
+                if abs(next.y-20)<Island.bridgeReach && (player || avoidingFurniture) {
+                    guard let deck=world.bridgeSurface(from:p,to:next,height:floorY) else{continue}
+                    floorY=deck
+                } else if let house=world.house(next) {
                     if avoidingFurniture && !pushing && world.furnitureBlocks(house,p,next,floorY) {continue}
                     // Above the parapet, a falling player is clear of every flight.
                     if floorY==0 && lift>=house.roof+0.72 {
                         p=next
                         continue
                     }
-                    let y=house.surface(next,below:floorY+0.32)
+                    let local=house.local(next)
+                    let y:Float
+                    if house.office {
+                        guard let level=house.liftStep(from:house.local(p),to:local,level:floorY,time:time) else{continue}
+                        y=level
+                    } else {
+                        y=house.surface(next,below:floorY+0.32)
+                    }
                     if floorY-y>0.34 {continue}
                     // No entry underneath a flight from its high end.
-                    let local=house.local(next)
                     if house.stair(local) && local.y<2.66 && y==0 {continue}
                     if player && lift<0.5 && !world.bumpFurniture(next,from:p,height:y,foes:foes,time:time) {continue}
                     floorY=y
@@ -490,8 +509,12 @@ extension Game {
             if parachute {
                 if let roof=world.house(pos,margin:0.45),roof.roofAccessible,jumpHeight<=roof.roof+0.72 {
                     // Land inside the parapet so the wall cannot pin us against the stairwell.
-                    let inset=P(repeating:5.2)
+                    let inset=P(repeating:roof.halfWidth-0.8)
                     pos=roof.center+clamp(pos-roof.center,min: -inset,max:inset)
+                    let landing=roof.local(pos)
+                    if roof.office && landing.x>1.9 && abs(landing.y)<4.1 {
+                        pos=roof.point(P(1.6,landing.y))
+                    }
                     ground=roof.surface(pos,below:roof.roof)
                     jumpHeight=0
                 }
@@ -527,7 +550,7 @@ extension Game {
         }
         if let (building,normal)=zombie.climb {
             let clearance=building.roof+0.8
-            let remaining=dot(zombie.pos-building.center,normal)-5
+            let remaining=dot(zombie.pos-building.center,normal)-(building.halfWidth-1)
             if remaining>0.001 {
                 if zombie.height<clearance {
                     zombie.height=min(clearance,zombie.height+travel)
@@ -540,14 +563,15 @@ extension Game {
             }
             return true
         }
-        guard world.bridgeTarget(from:zombie.pos,to:pos)==nil,ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
+        guard world.bridgeTarget(from:zombie.pos,to:pos,fromHeight:zombie.height,toHeight:ground)==nil,ground>=Building.rise,ride==nil,zombie.height==0,zombie.recoil==0,
               let building=world.house(pos),building.roofAccessible,!building.contains(zombie.pos) else{return false}
         let d=zombie.pos-building.center
         let side=abs(d.x)>abs(d.y)
         let normal=side ? P(d.x<0 ? -1:1,0):P(0,d.y<0 ? -1:1)
         // Keep the landing clear of the stairwell and the front door.
-        let offset=side ? P(0,d.y<0 ? -4:4):P(d.x<0 ? -4:4,0)
-        let target=building.center+normal*6.5+offset
+        let corner:Float=building.office ? 5:4
+        let offset=side ? P(0,d.y<0 ? -corner:corner):P(d.x<0 ? -corner:corner,0)
+        let target=building.center+normal*(building.halfWidth+0.5)+offset
         let delta=target-zombie.pos
         let distance=length(delta)
         if distance<0.05 {
@@ -564,8 +588,22 @@ extension Game {
         let pos=underground ? sewerAccess:self.pos
         if let target=Lighthouse.chase(zombie,to:pos,height:ground) {return target}
         let goal=world.house(pos)
-        guard let b=world.house(zombie.pos) else {
-            if let crossing=world.bridgeTarget(from:zombie.pos,to:pos) {return crossing}
+        let current=world.house(zombie.pos)
+        if let church=current ?? goal,church.use == .church,!world.inRiver(zombie.pos) {
+            let a=zombie.pos-church.center,b=pos-church.center
+            let pews=world.furniture[church.items(at:0)]
+            func clear(_ from:P,_ to:P)->Bool {
+                for (wall,size) in Church.walls {
+                    if Furnishing.intersects(from-wall,to-wall,size/2+P(repeating:0.46)) {return false}
+                }
+                let u=church.local(church.center+from),v=church.local(church.center+to)
+                return !pews.contains{$0.blocks(u,v)}
+            }
+            if clear(a,b) {return pos}
+            return church.center+visibleWaypoint([a,b]+Church.waypoints,clear:clear)
+        }
+        guard let b=current else {
+            if let crossing=world.bridgeTarget(from:zombie.pos,to:pos,fromHeight:zombie.height,toHeight:ground) {return crossing}
             if let b=goal {
                 let local=b.local(zombie.pos)
                 if b.use == .warehouse {
@@ -575,12 +613,13 @@ extension Game {
                     }
                     return b.point(P(0,end*(b.halfDepth+(abs(local.x)>0.65 ? 1.4:-1.7))))
                 }
-                if local.y<7 && abs(local.x)>5 {
-                    return b.point(P(local.x<0 ? -7:7,7.4))
+                let edge=b.halfWidth+1
+                if local.y<edge && abs(local.x)>b.halfWidth-1 {
+                    return b.point(P(local.x<0 ? -edge:edge,edge+0.4))
                 }
-                if local.y < -6 {return b.point(P(7,-7))}
-                if abs(local.x)>0.65 {return b.point(P(0,7))}
-                return b.point(P(0,4.3))
+                if local.y < -b.halfDepth {return b.point(P(edge,-edge))}
+                if abs(local.x)>0.65 {return b.point(P(0,edge))}
+                return b.point(P(0,b.halfDepth-1.7))
             }
             return pos
         }
@@ -592,6 +631,25 @@ extension Game {
         let inside=goal?.center==b.center
         let exitEnd:Float=b.use == .warehouse && here.y<0 ? -1:1
         let target=inside ? b.local(pos):P(0,exitEnd*(b.halfDepth-1.7))
+        if b.office {
+            let riding=b.inLift(here),goalRiding=inside && b.inLift(target)
+            let destination=inside ? ground:0
+            if riding {
+                let lane=OfficeLift.lane(here.y)
+                let lift=OfficeLift(b,time,lane)
+                if goalRiding && lane==OfficeLift.lane(target.y) {return pos}
+                if !lift.open(at:destination) {return b.point(P(4.6,lane))}
+                return b.point(P(1.6,lane))
+            }
+            if goalRiding || abs(destination-zombie.height)>0.01 {
+                let lane=goalRiding ? OfficeLift.lane(target.y):OfficeLift.nextLane(b,time,zombie.height)
+                if here.x>2.2 && abs(here.y-lane)>0.4 {return b.point(P(1.6,here.y))}
+                if abs(here.y-lane)>0.25 || !OfficeLift(b,time,lane).open(at:zombie.height) {
+                    return approach(P(1.6,lane))
+                }
+                return b.point(P(4.6,lane))
+            }
+        }
         let level=b.routeLevel(here,zombie.height)
         let destination=inside ? b.routeLevel(target,ground):0
         if level%2==1 {
@@ -639,8 +697,8 @@ struct Furnishing {
     var offset:P
     enum Kind {case table,chair,sofa,bookcase,bed,desk,swivelChair,files,printer,cargo,counter,pew}
     static let churchLayout:[(Kind,P)]=[
-        (.pew,P(-3,2.5)),(.pew,P(3,2.5)),(.pew,P(-3,0)),
-        (.pew,P(3,0)),(.pew,P(-3,-2.5)),(.pew,P(3,-2.5))
+        (.pew,P(-2.85,2)),(.pew,P(2.85,2)),(.pew,P(-2.85,4.5)),
+        (.pew,P(2.85,4.5)),(.pew,P(-2.85,7)),(.pew,P(2.85,7))
     ]
     static let shopLayout:[(Kind,P)]=[
         (.counter,P(-3,2)),(.table,P(2.4,2)),(.table,P(2.4,-1)),
@@ -688,8 +746,11 @@ struct Furnishing {
     }
     // Clip a movement segment against the footprint plus zombie clearance.
     func blocks(_ a:P,_ b:P)->Bool {
+        Self.intersects(a-offset,b-offset,half+P(repeating:0.42))
+    }
+    static func intersects(_ start:P,_ end:P,_ extent:P)->Bool {
         var lo:Float=0,hi:Float=1
-        let extent=half+P(repeating:0.42),start=a-offset,v=b-a
+        let v=end-start
         for axis in 0...1 {
             if abs(v[axis])<0.00001 {
                 if abs(start[axis])>extent[axis] {return false}
@@ -862,7 +923,7 @@ extension Island {
             let push=edge/gap*min(length(motion),0.45-gap)
             func fits(_ moved:Furnishing)->Bool {
                 let c=moved.offset,r=moved.half
-                guard abs(c.y)+r.y<room.halfDepth-0.4 && c.x-r.x > -5.6 && c.x+r.x<(room.use == .warehouse ? 5.6:2.2) else{return false}
+                guard abs(c.y)+r.y<room.halfDepth-0.4 && c.x-r.x > 0.4-room.halfWidth && c.x+r.x<(room.use == .warehouse ? 5.6:2.2) else{return false}
                 if (room.use == .warehouse ? abs(c.y):c.y)+r.y>room.halfDepth-2 && abs(c.x)<1.65+r.x {return false}
                 if indices.contains(where:{ j in
                     let other=changes.first(where:{$0.0==j})?.1 ?? furniture[j],d=c-other.offset,bounds=r+other.half
@@ -923,7 +984,7 @@ extension Island {
         for piece in pieces {
             for sign in [P(1,1),P(-1,1),P(1,-1),P(-1,-1)] {
                 let q=piece.offset+sign*(piece.half+P(repeating:0.53))
-                if abs(q.x)<5.2 && abs(q.y)<room.halfDepth-0.8 && clear(q,q) {nodes.append(q)}
+                if abs(q.x)<room.halfWidth-0.8 && abs(q.y)<room.halfDepth-0.8 && clear(q,q) {nodes.append(q)}
             }
         }
         return room.point(visibleWaypoint(nodes,clear:clear))
@@ -948,4 +1009,277 @@ func visibleWaypoint(_ nodes:[P],clear:(P,P)->Bool)->P {
         }
     }
     return nodes[1]
+}
+
+
+// Derive the platform and every landing gate from the same paused game clock.
+struct OfficeLift {
+    static let dwell:Float=3,travel:Float=2
+    static let stopTime=dwell+travel
+    static let slideTime:Float=0.5,doorHalfWidth:Float=1.06
+    let opening:Float
+    static let entry:Float=2.4*Building.officeScale,halfDepth:Float=1.5*Building.officeScale
+    static let lanes=[halfDepth,-halfDepth]
+    static func lane(_ z:Float)->Float {z>=0 ? halfDepth:-halfDepth}
+    // Pick the next arriving platform while waiting, keeping a rider in their lane.
+    static func nextLane(_ b:Building,_ time:Float,_ floor:Float)->Float {
+        let leg=Int(time/stopTime)
+        for ahead in 0...b.floors {
+            let start=Float(leg+ahead)*stopTime
+            let arrival=max(time,start+slideTime)
+            for lane in lanes where OfficeLift(b,arrival,lane).open(at:floor) {return lane}
+        }
+        return halfDepth
+    }
+    let height:Float,stopped:Bool,up:Bool
+    init(_ building:Building,_ time:Float,_ lane:Float){
+        let count=building.floors
+        let cycle=time.truncatingRemainder(dividingBy:Float(2*count)*Self.stopTime)
+        let leg=Int(cycle/Self.stopTime)
+        let phase=cycle-Float(leg)*Self.stopTime
+        up=(leg<count) == (lane>0)
+        stopped=phase<Self.dwell
+        opening=smoothProgress(min(phase,Self.dwell-phase)/Self.slideTime)
+        let step=min(leg,2*count-leg)
+        let level=Float(lane>0 ? step:count-step)
+        let progress=smoothProgress((phase-Self.dwell)/Self.travel)
+        height=(level+(up ? progress:-progress))*Building.rise
+    }
+    func gap(at floor:Float)->Float {
+        stopped && abs(height-floor)<0.01 ? Self.doorHalfWidth*opening:0
+    }
+    func open(at floor:Float,offset:Float=0)->Bool {
+        gap(at:floor)>abs(offset)+0.45
+    }
+}
+
+extension Building {
+    func inLift(_ d:P)->Bool {office && d.x>=OfficeLift.entry && d.x<5.7*scale && abs(d.y)<2*OfficeLift.halfDepth}
+    func liftStep(from a:P,to b:P,level:Float,time:Float)->Float? {
+        let aboard=inLift(a)
+        let lift=OfficeLift(self,time,OfficeLift.lane(b.y))
+        // The side walls and their ends stay solid even on the roof.
+        if b.x>OfficeLift.entry-0.45 && (abs(b.y)<0.55 || abs(abs(b.y)-2*OfficeLift.halfDepth)<0.55) {return nil}
+        if aboard && b.x>6.02 {return nil}
+        if !lift.open(at:level,offset:b.y-OfficeLift.lane(b.y)) && abs(b.y)<2*OfficeLift.halfDepth {
+            let limit=OfficeLift.entry+(aboard ? 0.45:-0.45)
+            if (aboard && b.x<limit) || (!aboard && b.x>limit) {return nil}
+        }
+        return inLift(b) ? lift.height:level
+    }
+    // Static scenery covers the shaft walls. The gate and moving floor need
+    // the current simulation time for shots and the shoulder camera.
+    func liftBlocks(from a:P,height h:Float,to b:P,height k:Float,time:Float)->Bool {
+        guard office else{return false}
+        let start=local(a),end=local(b),delta=end-start
+        if delta.x != 0 {
+            let t=(OfficeLift.entry-start.x)/delta.x
+            let z=start.y+t*delta.y
+            if (0...1).contains(t) && abs(z)<2*OfficeLift.halfDepth {
+                let lift=OfficeLift(self,time,OfficeLift.lane(z))
+                let y=h+t*(k-h)
+                let clear=lift.stopped && y>=lift.height && y<lift.height+2.92 &&
+                    abs(z-OfficeLift.lane(z))<lift.gap(at:lift.height)
+                if y>=0 && y<roof+4.1 && !clear {return true}
+            }
+        }
+        if k != h {
+            for lane in OfficeLift.lanes {
+                let t=(OfficeLift(self,time,lane).height-h)/(k-h)
+                let d=start+delta*t
+                if (0...1).contains(t) && inLift(d) && OfficeLift.lane(d.y)==lane {return true}
+            }
+        }
+        return false
+    }
+    func drawLift(at time:Float,into boxes:inout [Box]){
+        for lane in OfficeLift.lanes {drawCar(OfficeLift(self,time,lane),lane,into:&boxes)}
+    }
+    private func drawCar(_ lift:OfficeLift,_ lane:Float,into boxes:inout [Box]){
+        func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ paint:Int,_ glow:Float=0){
+            let k=OfficeLift.halfDepth/2
+            boxes.append(Box(point(P(x*scale,lane+z*k)),y,w*scale,h,d*k,paint,atan2(across.y,across.x),material:glow))
+        }
+        let steel=0x324560,yellow=0xffc442
+        // Keep the moving deck behind the sill and both sliding tracks.
+        part(4.05,lift.height-0.13,0,2.94,0.26,3.66,steel)
+        part(4.05,lift.height+0.02,0,2.90,0.04,3.60,0x7393ad)
+        part(2.72,lift.height+0.054,0,0.18,0.028,3.5,yellow)
+        part(5.48,lift.height+1.05,0,0.09,0.13,3.68,yellow)
+        for side:Float in [-1,1] {
+            part(5.48,lift.height+0.52,side*1.72,0.09,1.04,0.09,steel)
+        }
+        for floor in 0...floors {
+            let y=Float(floor)*Self.rise
+            let open=lift.open(at:y)
+            // Two leaves on each side slide on separate tracks into a fixed jamb.
+            // Use world widths so the rendered centre gap matches collision exactly.
+            let gap=lift.gap(at:y),leaf=OfficeLift.doorHalfWidth/2
+            for sign:Float in [-1,1] {
+                func panel(_ x:Float,_ z:Float,_ width:Float,_ depth:Float,_ color:Int){
+                    let p=point(P(OfficeLift.entry+x,lane+sign*z))
+                    boxes.append(Box(p,y+1.48,depth,2.86,width,color,atan2(across.y,across.x)))
+                }
+                panel(-0.16,leaf*2.5+0.03,leaf+0.06,0.09,steel)
+                panel(0.09,leaf*1.5+gap/2-0.01,leaf+0.06,0.085,0x829bb0)
+                // Inset the trim into the leaf so their leading faces never coincide.
+                let trim:Float=0.07
+                panel(-0.02,gap+(leaf+trim)/2,leaf-trim,0.095,0xb3c8d8)
+                panel(-0.02,gap+trim/2,trim,0.115,0x34495e)
+            }
+            part(2.28,y+3.14,0,0.08,0.18,2.9,open ? 0x32f398:0xff7531,4)
+            for i in -2...2 {
+                let h=Float(2-abs(i))*0.13*(lift.up ? 1:-1)
+                part(2.27,y+3.64+h,Float(i)*0.16,0.08,0.16,0.17,0xfff7db,4)
+            }
+        }
+    }
+}
+
+extension Game {
+    // Carry stationary passengers too. A closing gate settles anyone straddling
+    // the threshold on the side occupied by their centre.
+    func carryLiftPassengers(){
+        func carry(_ p:P,_ level:Float)->(P,Float){
+            guard level>=0,let b=world.house(p),b.office else{return (p,level)}
+            var d=b.local(p)
+            guard abs(d.y)<2*OfficeLift.halfDepth else{return (p,level)}
+            let lift=OfficeLift(b,time,OfficeLift.lane(d.y))
+            let clear=lift.open(at:level,offset:d.y-OfficeLift.lane(d.y))
+            if b.inLift(d) {
+                if !clear {d.x=max(d.x,OfficeLift.entry+0.46)}
+                return (b.point(d),lift.height)
+            }
+            if !clear && d.x>OfficeLift.entry-0.45 && d.x<OfficeLift.entry {
+                d.x=OfficeLift.entry-0.46
+                return (b.point(d),level)
+            }
+            return (p,level)
+        }
+        if ride==nil && !underground && !parachute {
+            (pos,ground)=carry(pos,ground)
+        }
+        for i in foes.indices where foes[i].climb==nil && !foes[i].underground {
+            let next=carry(foes[i].pos,foes[i].height)
+            foes[i].pos=next.0
+            foes[i].height=next.1
+        }
+    }
+}
+
+
+// World offsets from the church centre. The nave runs west to east, and the
+// transept crosses it two units west of centre. Positive map Y is south.
+enum Church {
+    static let crossing=P(-2,0)
+    static let east=P(10,0),south=crossing+P(0,9)
+    static let walls:[(P,P)] = {
+        var runs:[(P,P)]=[(P(-9.85,0),P(0.3,10)),(P(-2,-8.85),P(8,0.3))]
+        for side:Float in [-1,1] {
+            runs.append((P(9.85,side*3.325),P(0.3,3.35)))
+            runs.append((P(-2+side*2.825,8.85),P(2.35,0.3)))
+            runs.append((P(-7.925,side*4.85),P(4.15,0.3)))
+            runs.append((P(5.925,side*4.85),P(8.15,0.3)))
+            for x:Float in [-5.85,1.85] {runs.append((P(x,side*7),P(0.3,4)))}
+        }
+        return runs
+    }()
+    static func contains(_ d:P,_ margin:Float)->Bool {
+        (abs(d.x)<10+margin && abs(d.y)<5+margin) ||
+        (abs(d.x+2)<4+margin && abs(d.y)<9+margin)
+    }
+    static func solid(_ d:P,_ pad:Float,_ height:Float)->Bool {
+        if height>=Building.rise+0.72 {return false}
+        if height>=1.1 && ((abs(d.x-9.85)<0.15+pad && abs(d.y)<1.65) ||
+            (abs(d.y-8.85)<0.15+pad && abs(d.x+2)<1.65)) {return true}
+        return walls.contains { p,size in
+            abs(d.x-p.x)<size.x/2+pad && abs(d.y-p.y)<size.y/2+pad
+        }
+    }
+    // Include the outside corners so pursuers can go around either wing.
+    static let waypoints:[P]=[
+        P(11,0),P(8.8,0),P(-2,10),P(-2,7.8),P(-2,0),P(1,0),P(-7,0),
+        P(-11,-6),P(-11,6),P(11,-6),P(11,6),
+        P(-7,-10),P(-7,10),P(3,-10),P(3,10)
+    ]
+}
+
+extension Island {
+    mutating func buildChurch(_ church:Building,stone:Int){
+        let slate=0x365168,cream=0xffeed1,dark=0x243b59,gold=0xffcd51
+        func part(_ p:P,_ y:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ glow:Float=0){
+            blocks.append(Box(church.center+p,y,w,h,d,color,material:glow))
+        }
+        for (point,size) in Church.walls {part(point,2.25,size.x,4.5,size.y,stone)}
+        part(P(9.85,0),4.1,0.3,0.8,3.3,stone)
+        part(P(-2,8.85),4.1,3.3,0.8,0.3,stone)
+        part(.zero,0.01,19.6,0.02,9.6,0xe7c596)
+        part(.zero,4.4,19.6,0.2,9.6,cream)
+        part(.zero,0.036,19.4,0.032,2.5,0x963747)
+        part(Church.crossing,0.068,2.5,0.028,17.5,0x963747)
+        part(P(-9.6,0),2.55,0.18,2.6,0.31,0xe6b454)
+        part(P(-9.6,0),3,0.18,0.31,1.6,0xe6b454)
+        for bay in church.lightingCenters {
+            part(bay-church.center+church.vector(Building.lightOffset),Building.rise-Building.lightInset,2.6,0.08,0.68,0xfff5ba,7)
+        }
+        for side:Float in [-1,1] {
+            part(P(-2,side*6.8),0.01,7.6,0.02,4,0xe7c596)
+            part(P(-2,side*6.8),4.4,7.6,0.2,4,cream)
+            part(P(10.03,side*1.77),1.82,0.36,3.64,0.24,cream)
+            part(P(-2+side*1.77,9.03),1.82,0.24,3.64,0.36,cream)
+            for x:Float in [-8,3.6,6,8.4] {
+                part(P(x,side*4.85),2.35,1.82,2.66,0.43,dark)
+                for j in -1...1 {
+                    let paint=[0x3482cc,0xf7c553,0xc94462][j+1]
+                    part(P(x+Float(j)*0.53,side*4.85),2.35,0.46,2.36,0.49,paint)
+                }
+                part(P(x,side*4.85),2.54,1.71,0.11,0.54,dark)
+            }
+            for x:Float in [-5.85,1.85] {
+                part(P(x,side*6.93),2.35,0.44,2.66,1.96,dark)
+                for j in -1...1 {
+                    let paint=[0x3482cc,0xf7c553,0xc94462][j+1]
+                    part(P(x,side*6.93+Float(j)*0.56),2.35,0.49,2.36,0.48,paint)
+                }
+            }
+            // The lower north-south roof tucks into the taller nave.
+            for transverse in [false,true] {
+                let run:Float=transverse ? 4.45:5.45
+                let rise:Float=transverse ? 2.35:3.15
+                let origin=transverse ? Church.crossing:P.zero
+                let axis=transverse ? P(1,0):P(0,1)
+                let along=transverse ? P(0,1):P(1,0)
+                let half:Float=transverse ? 9:10
+                let mid=church.center+origin+axis*(side*run/2)
+                let yaw:Float=transverse ? -.pi/2:0
+                blocks.append(Box(mid,4.5+rise/2,half*2+1,0.29,length(P(run,rise)),slate,yaw,
+                                  pitch:side*atan2(rise,run),landscape:.roof))
+                for row in 0..<16 {
+                    let width=2*(run-0.45)*(1-Float(row)/16)
+                    let p=origin+along*(side*(half-0.15))
+                    part(p,4.5+rise*(Float(row)+0.5)/16,transverse ? width:0.3,rise/16,transverse ? 0.3:width,stone)
+                }
+            }
+        }
+        part(.zero,7.73,21.15,0.29,0.43,dark)
+        part(Church.crossing,6.92,0.43,0.27,19.15,dark)
+        part(P(-2,9.36),3.84,4.5,0.3,1.4,slate)
+        part(P(10.36,0),3.84,1.4,0.3,4.5,slate)
+        // The belfry sits above the intersection of the two roof ridges.
+        let tower=Church.crossing
+        part(tower,6.85,3.7,4.7,3.7,stone)
+        part(tower,9.2,4.2,0.36,4.2,cream)
+        for x:Float in [-1.58,1.58] {
+            for z:Float in [-1.58,1.58] {part(tower+P(x,z),10.49,0.48,2.3,0.48,stone)}
+        }
+        part(tower,10.83,1.09,1.48,1.09,0xe7a930)
+        part(tower,10.07,1.59,0.32,1.59,0xffcf52)
+        part(tower,9.79,0.33,0.38,0.33,dark)
+        for i in 0..<15 {
+            let w=4.5-Float(i)*0.29
+            part(tower,11.75+Float(i)*0.3,w,0.32,w,slate)
+        }
+        part(tower,16.92,0.24,2,0.24,gold)
+        part(tower,17.25,1.25,0.23,0.23,gold)
+    }
 }

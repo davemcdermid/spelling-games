@@ -669,7 +669,7 @@ extension Game {
         }
         let (location,axis)=dog.pose(time)
         let gap=length(pos-location)
-        guard !swimming && world.house(pos)==nil && ride==nil && !parachute && ground<0.1 && gap<=Tuning.Dog.separation else {
+        guard !swimming && world.house(pos)==nil && ride==nil && !parachute && (ground<0.1 || world.onBridge(pos)) && gap<=Tuning.Dog.separation else {
             if dog.following {dog.waitOutside()}
             return
         }
@@ -809,7 +809,7 @@ extension Island {
             }
         }
         for s:Float in [-1,1] {part(P(s*1.34,3.43),1.23,0.12,2.46,0.18,navy)}
-        part(P(0,3.43),2.49,2.8,0.18,0.18,navy)
+        part(P(0,3.43),2.47,2.8,0.18,0.18,navy)
         part(P(0,3.5),2.82,0.58,0.24,0.2,gold,0,4)
         part(.zero,top/2,1.65,top,1.65,navy)
         let count=Lighthouse.steps*3,rise=top/Float(count)
@@ -1067,7 +1067,7 @@ extension Island {
         func stripe(_ p:P,_ w:Float,_ d:Float){
             blocks.append(Box(c+p,0.084,w,0.018,d,white))
         }
-        blocks.append(Box(c,0.018,44,0.036,60,0xb3bdc9))
+        blocks.append(Box(c,0.018,43.9,0.036,59.9,0xb3bdc9))
         for row in 0..<12 {
             blocks.append(Box(c+P(0,Float(row)*4-22),0.053,32,0.034,4,row%2==0 ? 0x279956:0x38ae61))
         }

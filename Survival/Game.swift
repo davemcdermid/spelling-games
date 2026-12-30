@@ -413,6 +413,7 @@ class Game {
         let wasCooling=cooldown>0
         let previousTime=time
         time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
+        carryLiftPassengers()
         updateDrops()
         advanceGrenade(dt)
         let cutoff=time-Explosion.lifetime
@@ -467,7 +468,7 @@ class Game {
                 for _ in 0..<30 {
                     let a=Float.random(in:0...6.28), p=player+P(sin(a),cos(a))*19
                     if underground && !Sewer.contains(p) {continue}
-                    if zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p,spawnedAt:time));break}
+                    if !world.inRiver(p) && !world.onBridge(p) && zombieSpace(p,0) && world.house(p)==nil && !world.blocked(p,0.6) && !world.traffic.contains(where:{$0.overlaps(p)}) {foes.append(Zombie(p,spawnedAt:time));break}
                 }
             }
         }
@@ -500,7 +501,9 @@ class Game {
             let closeInHeight=below==underground && ladder==nil && abs(foes[i].height-feet)<1.35
             let inReach=r<Tuning.Enemies.attackRange && closeInHeight &&
                 (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground))
-            if inReach && hurt<=0 {
+            let gate=inReach && !below && (world.house(pos)?.liftBlocks(from:pos,height:feet+1.2,
+                to:foes[i].pos,height:foes[i].height+1.2,time:time) ?? false)
+            if inReach && !gate && hurt<=0 {
                 hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown;foes[i].recoil=Tuning.Enemies.recoilTime
                 if hp==0 {
                     mode = .dead; deathTime=0; keys.removeAll()
@@ -508,7 +511,7 @@ class Game {
                     return
                 }
             }
-            if r>1 || !inReach || foes[i].recoil>0 {
+            if r>1 || !inReach || gate || foes[i].recoil>0 {
                 let zombie=foes[i]
                 let recoil=zombie.recoil>0
                 let target:P
@@ -522,7 +525,7 @@ class Game {
                 let waypoint=recoil ? target:chaseWaypoint(i,toward:target)
                 let path=recoil ? -d:waypoint-zombie.pos
                 let distance=length(path)
-                let speed=zombieSpeed*(world.water(zombie.pos) ? 0.65:1)
+                let speed=zombieSpeed*(world.water(zombie.pos,height:zombie.height) ? 0.65:1)
                 let travel=recoil ? 6*dt:min(distance,speed*dt)
                 let step=path/max(0.01,distance)*travel
                 moveZombie(i,by:step)

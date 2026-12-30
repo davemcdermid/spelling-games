@@ -40,15 +40,20 @@ struct LightGrid {
     }
     init(_ world:Island){
         for house in world.buildings {
-            for bay in house.lightBays {
-                let center=house.point(P(0,bay))
+            for center in house.lightingCenters {
                 let light=center+house.vector(Building.lightOffset)
                 // Village centres can fall halfway between tile centres.
-                let corner=P(repeating:5.76)
+                let corner=P(repeating:house.office ? 6.72:5.76)
                 let first=Self.index(center-corner),last=Self.index(center+corner)
                 for row in (first/Self.width)...(last/Self.width) {
                     for column in (first%Self.width)...(last%Self.width) {
                         let i=row*Self.width+column
+                        if house.use == .church {
+                            let tile=P(Float(column-Self.half),Float(row-Self.half))*Island.tileSize
+                            guard house.contains(tile,margin:1.9) else{continue}
+                            let old=cells[i].room
+                            if old.z>0 && length_squared(tile-P(old.x,old.y))<=length_squared(tile-center) {continue}
+                        }
                         cells[i].room=V(center.x,center.y,house.roof,house.office ? 1:0)
                         cells[i].ceiling=V(light.x,Building.rise-Building.lightInset,light.y,Building.rise)
                     }
@@ -198,7 +203,7 @@ float3 localLighting(device const LightCell *grid,float3 p,float3 n,float3 col){
     int index=(tile.y+\(LightGrid.half))*\(LightGrid.width)+tile.x+\(LightGrid.half);
     device const LightCell &cell=grid[index];
     float4 room=cell.room;
-    if(p.y>=0 && p.y<room.z && all(abs(p.xz-room.xy)<5.76)){
+    if(p.y>=0 && p.y<room.z && all(abs(p.xz-room.xy)<(room.w>0.5 ? 6.72:5.76))){
         // Use the ceiling of the current storey, never a light across a slab.
         float4 lamp=cell.ceiling;
         float3 delta=lamp.xyz-p;

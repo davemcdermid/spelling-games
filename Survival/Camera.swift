@@ -104,13 +104,16 @@ extension Game {
         let direction=cameraDirection
         // The lookout rail is below the lens even at the closest camera position.
         let clearance:Float=ground==Lighthouse.top && Lighthouse.near(pos) ? 1.2:0.92
+        let eyeBase=feet-1.2*immersion
         var distance:Float=4.8
         let blocked=world.obstacles.contains(from:pos,to:pos+direction*distance,padding:0.23) { obstacle in
-            guard obstacle.top>feet+clearance && obstacle.bottom<feet+4.1 else{return false}
-            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:feet)
+            guard obstacle.top>eyeBase+clearance && obstacle.bottom<eyeBase+4.1 else{return false}
+            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:eyeBase)
             return distance<1.85
         }
         if blocked {return 0}
+        if let room=world.house(pos),room.liftBlocks(from:pos,height:feet+1.2,
+            to:pos+direction*distance,height:feet+1.75+distance*0.35,time:time) {return 0}
         // Keep pursuing zombies from filling the lens when they approach from behind.
         for foe in foes where abs(foe.height-feet)<2.4 {
             let d=foe.pos-pos, behind=dot(d,direction)
@@ -179,6 +182,8 @@ extension Game {
     }
     func clearShot(to point:P,height:Float)->Bool {
         if underground {return Sewer.clear(pos,point)}
+        if let room=world.house(pos) ?? world.house(point),
+           room.liftBlocks(from:pos,height:scopeEye,to:point,height:height,time:time) {return false}
         let start=SIMD3<Float>(pos.x,scopeEye,pos.y)
         let end=SIMD3<Float>(point.x,height,point.y)
         let ray=end-start

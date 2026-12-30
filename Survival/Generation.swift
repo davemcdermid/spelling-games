@@ -76,7 +76,9 @@ extension Island {
             }
         }
         building(churchCenter,1,0xe4d6bb,front:P(1,0),use:.church)
-        blocks.append(Box(churchCenter+P(7.5,0),0.012,3,0.024,3,0xd2a067))
+        // The south footpath turns east to meet the village road.
+        blocks.append(Box(churchCenter+P(-2,12),0.012,2.6,0.024,6,0xd2a067))
+        blocks.append(Box(churchCenter+P(9.35,16.3),0.012,25.3,0.024,2.6,0xd2a067))
         // Low-rise homes face south onto the northernmost city street.
         for (x,paint) in [(Float(-60),0x8ae3cb),(-20,0xffda96),(20,0xff9981),(60,0xfbeaab)] {
             building(P(x,-98),1,paint,front:P(0,1))
@@ -135,7 +137,7 @@ extension Island {
                 if Lighthouse.near(p) {continue}
                 let cityLamp=[-80,-68,-56,-40,-28,-16].contains(j*4)
                 if (-88 ... -8).contains(p.y) ? cityLamp : abs(j)%4==2 {
-                    let foot=p+P(side*0.54,0)
+                    let foot=p+P(side*0.49,0)
                     walls.append((foot,0.16))
                     blocks.append(Box(foot,1.9,0.14,3.8,0.14,0x203452))
                     blocks.append(Box(foot,0.31,0.32,0.62,0.32,0x304766))
@@ -191,7 +193,9 @@ extension Island {
         let treeStart=walls.count
         for i in 0..<6400 {
             let p=i<3600 ? groves[i%groves.count]+P(rng.between(-19,19),rng.between(-19,19)) : P(rng.between(-232,232),rng.between(-232,232))
-            if inChurchyard(p) || Stadium.near(p) || abs(p.y-20)<14 || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
+            // Keep the riverbanks and both sides of the ramp landings clear.
+            if abs(p.y-20)<14 || Self.bridgeX.contains(where:{abs(p.x-$0)<10 && abs(p.y-20)<Self.bridgeHalfSpan($0)+6}) {continue}
+            if inChurchyard(p) || Stadium.near(p) || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
             if crates.contains(where:{length(p-$0)<3}) {continue}
             walls.append((p,0.7))
         }
@@ -452,9 +456,9 @@ extension Island {
                 blocks.append(Box(center+P(t*edge/4,offset),0.012,edge/4,0.024,width,color))
                 blocks.append(Box(center+P(offset,t*3.5),0.012,width,0.024,3.5,color))
             }
-            let kerb=(edge-0.11)*side
-            blocks.append(Box(center+P(0,kerb),0.036,edge*2,0.072,0.22,0xe5ebed))
-            blocks.append(Box(center+P(kerb,0),0.036,0.22,0.072,edge*2-0.44,0xe5ebed))
+            let kerb=(edge-0.09)*side
+            blocks.append(Box(center+P(0,kerb),0.036,edge*2+0.04,0.072,0.22,0xe5ebed))
+            blocks.append(Box(center+P(kerb,0),0.036,0.22,0.072,edge*2-0.4,0xe5ebed))
         }
     }
     // Keep paved alleys inside blocks distinct from through streets.
@@ -477,8 +481,16 @@ extension Island {
         }
         road(P(0,-216),P(0,220))
         for x in Self.bridgeX where x != 0 {
-            road(P(x,8),P(x,32))
-            for y:Float in [8,32] {road(P(0,y),P(x,y))}
+            // Turn inland before the outer railings, then join the ramp on flat ground.
+            let bend:Float=x<0 ? -156:156
+            let approach=Self.bridgeHalfSpan(x)+2
+            road(P(x,20-approach),P(x,20+approach))
+            for side:Float in [-1,1] {
+                let bank=20+side*12,level=20+side*approach
+                road(P(0,bank),P(bend,bank))
+                road(P(bend,bank),P(bend,level))
+                road(P(bend,level),P(x,level))
+            }
             let cityEdge:Float=x<0 ? -120:120
             road(P(cityEdge,-8),P(cityEdge,8))
         }
@@ -516,7 +528,14 @@ extension Island {
         return false
     }
     static let bridgeX:[Float]=[-168,0,168]
-    static func bridgeHalfSpan(_ x:Float)->Float {x==0 ? 6:10}
+    static let rampExtension:Float=4
+    static func bridgeHalfSpan(_ x:Float)->Float {(x==0 ? 6:10)+rampExtension}
+    static let bridgeReach:Float=bridgeX.map(bridgeHalfSpan).max()!+0.5
+    func onBridge(_ p:P)->Bool {
+        abs(p.y-20)<Self.bridgeReach && Self.bridgeX.contains{
+            abs(p.x-$0)<3.1 && abs(p.y-20)<Self.bridgeHalfSpan($0)
+        }
+    }
     // The channel widens into tidal pools beyond the built-up waterfront.
     func inRiver(_ p:P,pad:Float=0)->Bool {
         if abs(p.y-20)<6+pad {return true}
@@ -535,10 +554,7 @@ extension Island {
             for side:Float in [-1,1] {
                 let bank=P(x,20+side*width)
                 guard length(bank)<shore(bank)-3 else{continue}
-                if Self.bridgeX.contains(x) {
-                    blocks.append(Box(bank+P(0,side*1.96),0.018,6.9,0.036,3.92,0x9b856c))
-                    continue
-                }
+                if Self.bridgeX.contains(x) {continue}
                 // Capped stone embankments in town, rushes and cobbles downstream.
                 if abs(x)<=32 {
                     let edge=bank+P(0,side*0.15)
@@ -557,26 +573,60 @@ extension Island {
             }
         }
     }
+    static let bridgeRise:Float=3.4
+    static func channelHalfWidth(_ x:Float)->Float {x==0 ? 2:4}
+    static func deckHeight(_ x:Float,_ z:Float)->Float {
+        let half=bridgeHalfSpan(x)
+        return bridgeRise*min(1,max(0,(half-abs(z-20))/(half-channelHalfWidth(x))))
+    }
+    // Arriving from the bank takes the ramp. River traffic stays below the deck.
+    func bridgeSurface(from p:P,to q:P,height:Float)->Float? {
+        guard abs(q.y-20)<Self.bridgeReach,let x=Self.bridgeX.first(where:{abs(q.x-$0)<4}) else{return 0}
+        let d=abs(q.y-20),half=Self.bridgeHalfSpan(x)
+        if height==0 && inRiver(p) {
+            return d<=Self.channelHalfWidth(x) ? 0:nil
+        }
+        if d<half+0.45 && abs(q.x-x)>2.65 {return nil}
+        return Self.deckHeight(x,q.y)
+    }
     mutating func riverBridges(){
         for x in Self.bridgeX {
             let paint=x==0 ? 0xb33e32:x<0 ? 0x5744a6:0x187b89
             let half=Self.bridgeHalfSpan(x),posts=Int(half/2)
             let center=P(x,20)
-            blocks.append(Box(center,-0.28,7,0.56,2*half,0x384861))
-            for i in 0..<Int(4*half) {
-                let point=P(x,20.25-half+Float(i)*0.5)
-                blocks.append(Box(point,0.025,6.8,0.05,0.485,i%2==0 ? 0xc98953:0xe2aa69))
+            let channel=Self.channelHalfWidth(x)
+            for (start,finish) in [(-half,-channel),(-channel,channel),(channel,half)] {
+                let low=Self.deckHeight(x,20+start),high=Self.deckHeight(x,20+finish)
+                let span=finish-start,rise=high-low
+                let pitch=atan2(-rise,span),run=length(P(span,rise))
+                let mid=center+P(0,(start+finish)/2),level=(low+high)/2
+                // Short sections keep the camera bounds close to the sloping deck.
+                let beams=rise==0 ? 1:Int(span*2)
+                for i in 0..<beams {
+                    let t=(Float(i)+0.5)/Float(beams)
+                    let point=center+P(0,start+t*span)
+                    blocks.append(Box(point,low+t*rise-0.27,7,0.4,run/Float(beams),0x384861,pitch:pitch))
+                }
+                let count=Int(span*2)
+                for i in 0..<count {
+                    let t=(Float(i)+0.5)/Float(count)
+                    let point=center+P(0,start+t*span)
+                    blocks.append(Box(point,low+t*rise-0.05,6.8,0.12,run/Float(count)-0.014,
+                                      i%2==0 ? 0xc98953:0xe2aa69,pitch:pitch))
+                }
+                for side:Float in [-1,1] {
+                    let edge=mid+P(side*3.26,0)
+                    for h:Float in [0.38,1.04] {
+                        blocks.append(Box(edge,level+h,0.19,0.17,run,paint,pitch:pitch))
+                    }
+                    blocks.append(Box(edge,level+1.16,0.27,0.09,run,0xffc153,pitch:pitch))
+                }
             }
             for side:Float in [-1,1] {
-                let edge=center+P(side*3.26,0)
-                for h:Float in [0.38,1.04] {
-                    blocks.append(Box(edge,h,0.19,0.17,2*half,paint))
-                }
-                blocks.append(Box(edge,1.16,0.27,0.09,2*half,0xffc153))
                 for i in -posts...posts {
-                    let foot=edge+P(0,Float(i)*2)
+                    let foot=center+P(side*3.26,Float(i)*2)
                     let end=abs(i)==posts
-                    blocks.append(Box(foot,0.5,0.32,end ? 3:1.7,0.32,paint))
+                    blocks.append(Box(foot,Self.deckHeight(x,foot.y)+0.5,0.32,end ? 3:1.7,0.32,paint))
                     if end {
                         blocks.append(Box(foot,2.16,0.48,0.55,0.48,0xffdd82,radius:0.08,material:4))
                         blocks.append(Box(foot,2.5,0.64,0.14,0.64,0x263d55))
@@ -588,17 +638,21 @@ extension Island {
 }
 
 extension Island {
-    func bridgeTarget(from a:P,to b:P)->P? {
+    func bridgeTarget(from a:P,to b:P,fromHeight:Float,toHeight:Float)->P? {
         // Only detour around bridge railings. Open water is a direct route.
         for x in Self.bridgeX {
-            let onDeck=inRiver(a) && abs(a.x-x)<3.1
-            let goalDeck=inRiver(b) && abs(b.x-x)<3.1
             let half=Self.bridgeHalfSpan(x)
+            let onDeck=fromHeight>0 && abs(a.y-20)<half && abs(a.x-x)<3.1
+            let goalDeck=toHeight>0 && abs(b.y-20)<half && abs(b.x-x)<3.1
             let bank:Float=20+(a.y<20 ? -1:1)*(half+1)
             let exit:Float=20+(b.y<20 ? -1:1)*(half+1)
             if onDeck {
                 if goalDeck {return b}
                 return P(x,exit)
+            }
+            if fromHeight==0 && inRiver(a) && abs(a.x-x)<4 {
+                if !goalDeck && abs(b.y-20)<=Self.channelHalfWidth(x) {return b}
+                return P(x+(b.x<x ? -5:5),20)
             }
             if goalDeck {
                 if abs(a.x-x)<2.5 {return b}
@@ -606,7 +660,11 @@ extension Island {
                 return P(x,bank)
             }
             if abs(a.y-20)<half+0.6 && (a.x-x)*(b.x-x)<0 {
-                return P(x+(a.x<x ? -4:4),exit)
+                if inRiver(b) || inRiver(a) {
+                    if abs(a.y-20)>Self.channelHalfWidth(x) {return P(x+(a.x<x ? -5:5),20)}
+                    return P(x+(a.x<x ? 5:-5),20)
+                }
+                return P(x+(a.x<x ? -5:5),exit)
             }
         }
         return nil
@@ -629,8 +687,9 @@ extension Island {
         return length(p-P(0,along))<=Self.swimLimit
     }
     func tileCenter(_ p:P)->P {P(round(p.x/4),round(p.y/4))*4}
+    // A point on a ramp can round to a missing river tile at the bank.
     func ocean(_ p:P)->Bool {
-        length_squared(p)>90*90 && !onPier(p) && !landTiles.contains(tileCenter(p)) && !inRiver(p)
+        length_squared(p)>90*90 && !onPier(p) && !landTiles.contains(tileCenter(p)) && !inRiver(p) && !onBridge(p)
     }
     // Measure from the edge of the actual rendered square, including its corners.
     func tileDistance(_ p:P,_ center:P)->Float {
@@ -646,11 +705,10 @@ extension Island {
         }
         return false
     }
-    func water(_ p:P)->Bool {
-        riverBarrier(p,pad:0) || ocean(p)
+    func water(_ p:P,height:Float=0)->Bool {
+        height==0 && (inRiver(p) || ocean(p))
     }
     func canSwimStep(from:P,to:P,jumping:Bool=false)->Bool {
-        if Self.bridgeX.contains(where:{abs(to.y-20)<Self.bridgeHalfSpan($0)+0.45 && abs(abs(to.x-$0)-3.26)<0.61}) {return false}
         if inRiver(to) {
             // The river mask extends past both mouths. Keep the offshore limit.
             return length_squared(to)<90*90 || length(to)<=shore(to) || nearBeach(to)

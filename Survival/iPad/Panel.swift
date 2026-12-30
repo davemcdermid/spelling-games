@@ -252,10 +252,21 @@ extension Game {
         ctx.setFillColor(ink(0x43596a));ctx.addPath(roads);ctx.fillPath()
         ctx.setFillColor(water)
         if overview || abs(pos.y-20)<52 {
-            for i in -66...66 {
-                let p=P(Float(i)*4,20)
-                ctx.fill(square(p,4.05,world.inRiver(p+P(0,8)) ? 20:12))
+            // Fill one continuous channel. Separate antialiased tiles leave seams
+            // at fractional map scales, especially when the radar rotates.
+            let river=CGMutablePath()
+            river.addRect(square(P(0,20),532,12))
+            var start:Float?
+            for i in -66...67 {
+                let x=Float(i)*4
+                if i<=66 && world.inRiver(P(x,28)) {
+                    if start==nil {start=x-2}
+                } else if let left=start {
+                    river.addRect(CGRect(x:CGFloat(left),y:10,width:CGFloat(x-2-left),height:20))
+                    start=nil
+                }
             }
+            ctx.addPath(river);ctx.fillPath()
         }
         ctx.restoreGState()
         for x in Island.bridgeX {
@@ -279,20 +290,27 @@ extension Game {
         }
         let tower=ink(0x7994ad),cottage=ink(0xc28e6b),door=ink(0x9affd4)
         for b in world.buildings where overview || length_squared(b.center-pos)<49*49 {
-            let rect=square(b.center,12,2*b.halfDepth)
+            if b.use == .church {
+                ctx.setFillColor(ink(0x365168))
+                ctx.fill(square(b.center,20,10))
+                let tower=b.center+Church.crossing
+                ctx.fill(square(tower,8,18))
+                ctx.setFillColor(cream)
+                ctx.fill(square(tower,1.5,8))
+                ctx.fill(square(tower-P(0,1.5),6,1.5))
+                ctx.setFillColor(door)
+                ctx.fill(square(b.center+Church.east,1.2,3.6))
+                ctx.fill(square(b.center+Church.south,3.6,1.2))
+                continue
+            }
+            let rect=square(b.center,2*b.halfWidth,2*b.halfDepth)
             switch b.use {
-            case .church:ctx.setFillColor(ink(0x365168))
             case .warehouse:ctx.setFillColor(ink(0xeaa32b))
             case .shop:ctx.setFillColor(ink(0x137668))
             default:ctx.setFillColor(b.floors==1 ? cottage:tower)
             }
             ctx.fill(rect)
             ctx.setStrokeColor(deep);ctx.setLineWidth(0.55);ctx.stroke(rect)
-            if b.use == .church {
-                ctx.setFillColor(cream)
-                ctx.fill(square(b.center,1.5,8))
-                ctx.fill(square(b.center-P(0,1.5),6,1.5))
-            }
             ctx.setFillColor(door)
             for end in b.doorEnds {
                 ctx.fill(square(b.point(P(0,end*b.halfDepth)),b.front.x==0 ? 3.6:1.2,b.front.x==0 ? 1.2:3.6))

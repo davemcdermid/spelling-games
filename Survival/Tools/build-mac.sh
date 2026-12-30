@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+bundle=${1:?Missing output bundle}
+words=${2:-}
+app="$bundle/Contents"
+mkdir -p "$app/MacOS"
+work=$(mktemp -d)
+trap 'rm -f "$work/Words.swift"; rmdir "$work"' EXIT
+python3 Tools/words.py "Word Lists" "$words" > "$work/Words.swift"
+mkdir -p "$app/Resources"
+install -m 644 Woof.wav "$app/Resources/Woof.wav"
+install -m 644 ZombieMoan.wav "$app/Resources/ZombieMoan.wav"
+
+cat > "$app/Info.plist" <<PLIST
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Survival</string>
+<key>CFBundleIdentifier</key><string>local.spelltosurvive.game</string>
+<key>CFBundleIconFile</key><string>Survive.icns</string>
+<key>CFBundleName</key><string>Spell to Survive</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+swiftc -O -j 8 -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"
