@@ -25,7 +25,7 @@ class HUD:NSView,GameControls {
     private(set) var captured=false
     private var savedPointer:CGPoint?
     func syncPointer(){
-        let active=g.mode == .play && window?.isKeyWindow==true && NSApp.isActive
+        let active=g.coop?.reconnecting != true && g.mode == .play && window?.isKeyWindow==true && NSApp.isActive
         if active {capturePointer()} else {
             g.scoped=false
             releasePointer()
@@ -146,11 +146,11 @@ class HUD:NSView,GameControls {
             panel.add("ESC   Cancel",x,y+72,220,42,"esc")
             if team.host && team.count>1 {panel.add("↩   Start together",x,y+10,320,46,"return",.primary)}
         } else {
-            panel.add("L   Change word list     •     "+g.progress.list.rawValue,x,y-83,434,36,"l",.button,mint,17)
-            panel.add("Settings",x,y-36,434,36,"settings",.button,mint,17)
-            panel.add("H   Host LAN",x-110,y+65,210,40,"h")
-            panel.add("J   Join LAN",x+110,y+65,210,40,"j")
-            panel.add("↩   Start Survival",x,y+142,404,46,"return",.primary)
+            panel.add("L   Change word list     •     "+g.progress.list.rawValue,x,y-76,434,44,"l",.button,mint,17)
+            panel.add("Settings",x,y-18,434,44,"settings",.button,mint,17)
+            panel.add("H   Host LAN",x-110,y+40,210,44,"h")
+            panel.add("J   Join LAN",x+110,y+40,210,44,"j")
+            panel.add("↩   Start Survival",x,y+122,434,50,"return",.primary)
         }
         return panel
     }
@@ -166,7 +166,7 @@ class HUD:NSView,GameControls {
     override func draw(_ dirtyRect:NSRect){
         NSGraphicsContext.current!.cgContext.clear(bounds)
         if g.showingDeath {return}
-        if g.mode == .review {drawReview();return}
+        if g.mode == .review && g.coop?.reconnecting != true {drawReview();return}
         let w=bounds.width,h=bounds.height,x=w/2
         let y=g.mode == .play || g.mode == .intro ? h/2:max(300,h/2)
         func rect(_ left:CGFloat,_ top:CGFloat,_ width:CGFloat,_ height:CGFloat,_ c:Int,_ alpha:CGFloat=1){
@@ -179,6 +179,13 @@ class HUD:NSView,GameControls {
             let attr:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:size,weight:size>25 ? .black:.bold),.foregroundColor:ink(color)]
             let a=s as NSString
             a.draw(at:NSPoint(x:cx-a.size(withAttributes:attr).width/2,y:top),withAttributes:attr)
+        }
+        if g.coop?.reconnecting==true {
+            rect(x-260,y-90,520,180,navy)
+            label("Reconnecting…",x,y-67,30,gold)
+            label("The game will continue when everyone is back.",x,y-9,17,mint)
+            label("ESC   "+g.endRunLabel,x,y+40,16)
+            return
         }
         func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
         func teamHealth(_ team:Coop,top:CGFloat,horizontal:Bool=false){
@@ -368,10 +375,8 @@ class HUD:NSView,GameControls {
             label(g.mode == .intro ? "SPELL TO SURVIVE":g.coop==nil ? "PAUSED":"TEAM PAUSED",x,y-164,46,gold)
             if g.mode == .pause {return}
             if let team=g.coop {label(team.status,x,y-75,22,mint);return}
-            label("WASD or arrows move    Mouse looks    I/K tilt    R centre    Q/E turn",x,y-6,15,mint)
-            label("J Jump    Tab Switch weapon    Hold F to scope    Space Fire",x,y+20,16)
-            label(g.lanNote,x,y+91,15,gold)
-            if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+169,15,gold)}
+            label(g.lanNote,x,y+70,15,gold)
+            if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+157,15,gold)}
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
             label("Spell it in one try for a new weapon or 10 coins.",x,y-105,19,mint)
@@ -820,6 +825,7 @@ func test(){
     print("Passed spelling history, review and CSV tests")
     print("Passed gameplay and inventory checks with",WordList.defaultList.words.count,"words")
 }
+if CommandLine.arguments.contains("--test-reconnect"){testCoop(live:true,loopback:true);exit(0)}
 if CommandLine.arguments.contains("--test-lan"){testCoop(live:true);exit(0)}
 if CommandLine.arguments.contains("--test-coop"){testCoop();exit(0)}
 if CommandLine.arguments.contains("--test"){test();exit(0)}

@@ -10,6 +10,10 @@ protocol GameControls:AnyObject {
 
 extension GameControls {
     func handle(_ k:String,backwards:Bool=false){
+        if let team=g.coop,team.reconnecting {
+            if k=="esc" || k=="endRun" {team.leave()}
+            return
+        }
         if g.mode == .pause && !g.settingsOpen {
             if g.helpOpen {
                 if ["esc","return","back"].contains(k) {g.helpOpen=false}

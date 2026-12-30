@@ -81,7 +81,7 @@ final class IslandController:UIViewController,MTKViewDelegate {
         last=now
         scene.render()
         hud.aim=scene.aimPoint;hud.target=scene.targetIndex
-        if game.mode != .play || game.downed {hud.resetTouches()}
+        if game.mode != .play || game.downed || game.coop?.reconnecting==true {hud.resetTouches()}
         hud.setNeedsDisplay()
     }
 }
@@ -160,7 +160,7 @@ final class TouchHUD:UIView,GameControls {
         for touch in touches {
             guard panel.acceptsTouches(for:g) else{break}
             let p=point(touch)
-            let action=g.mode == .play && panel.radarFrame.contains(p) ? "m":(panel.hit(p) ?? "look")
+            let action=g.coop?.reconnecting != true && g.mode == .play && panel.radarFrame.contains(p) ? "m":(panel.hit(p) ?? "look")
             switch action {
             case "fire","move","look":
                 controls.begin(ObjectIdentifier(touch).hashValue,action:action,point:p,origin:panel.joystick,game:g)

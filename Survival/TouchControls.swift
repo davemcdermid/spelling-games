@@ -7,7 +7,7 @@ final class TouchControls {
     private var previous=CGPoint.zero
     static let radius:CGFloat=66
     func begin(_ id:Int,action:String,point:CGPoint,origin:CGPoint,game:Game){
-        guard !game.downed,game.mode == .play else{return}
+        guard game.coop?.reconnecting != true,!game.downed,game.mode == .play else{return}
         switch action {
         case "move" where moveID==nil:
             moveID=id;move(id,point:point,origin:origin,game:game)
@@ -18,7 +18,7 @@ final class TouchControls {
         }
     }
     func move(_ id:Int,point:CGPoint,origin:CGPoint,game:Game){
-        guard !game.downed,game.mode == .play else{return}
+        guard game.coop?.reconnecting != true,!game.downed,game.mode == .play else{return}
         if id==moveID {
             let delta=P(Float(point.x-origin.x),Float(origin.y-point.y))/Float(Self.radius)
             let magnitude=length(delta)

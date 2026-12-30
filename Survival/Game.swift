@@ -260,7 +260,7 @@ class Game {
     }
     var sensitivity:Float {scoped ? (sniper ? 0.18:0.36):1}
     func swipe(_ points:Float,vertical:Float=0){
-        guard !downed else{return}
+        guard !downed,coop?.reconnecting != true else{return}
         aimVertical(vertical*Tuning.Player.mouseSensitivity)
         if mode == .play {yaw += points*Tuning.Player.mouseSensitivity*sensitivity}
     }
@@ -436,6 +436,7 @@ class Game {
     }
 
     func tick(_ dt:Float){
+        if coop?.reconnecting==true {return}
         if mode == .spell {coop?.tickCountdown(dt);return}
         if showingDeath {
             deathTime=min(Self.deathDuration,deathTime+dt)

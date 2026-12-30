@@ -109,7 +109,8 @@ final class Coop {
         return waiting ? "5/5   •   Waiting for teammates…":"Team spelling   •   Word \(completed+1) of 5"}
     private var previous=Mode.play
     private var elapsed:Float=0
-    private var network:LAN?
+    fileprivate var network:LAN?
+    var reconnecting:Bool {network?.reconnecting==true}
     var transmit:((Int,CoopMessage)->Void)?
     var status:String {
         if host {return count==1 ? "Hosting • Waiting for players":"Hosting • \(count) players ready"}
@@ -118,12 +119,15 @@ final class Coop {
     init(_ controls:GameControls,host:Bool){
         self.controls=controls;self.host=host
     }
-    func connect(){
-        let lan=LAN()
+    func connect(_ lan:LAN=LAN()){
         network=lan
         transmit={ [weak lan] in lan?.send($0,$1) }
         lan.receive={ [weak self] in self?.receive($0,from:$1) }
         lan.lost={ [weak self] in self?.lost($0) }
+        lan.interrupted={ [weak self] in
+            guard let g=self?.controls?.g else{return}
+            g.keys.removeAll();g.stick = .zero;g.scoped=false
+        }
         lan.open(host:host)
     }
     func send(_ message:CoopMessage){
@@ -154,8 +158,8 @@ final class Coop {
         releaseIfReady()
     }
     func launch(){
-        guard host,!running,count>1 else{return}
-        network?.stopListening()
+        guard host,!running,!reconnecting,count>1 else{return}
+        network?.lockLobby()
         let seed=UInt64.random(in:1...UInt64.max)
         for (slot,id) in members.sorted().enumerated() where id != 0 {slots[id]=slot;transmit?(id,.start(seed,slot))}
         begin(seed,0)
@@ -298,105 +302,283 @@ final class Coop {
     }
 }
 
-// Newline-delimited JSON over a reliable, ordered local TCP stream.
+// A seat survives its TCP stream. Sequence numbers belong to the seat so losing
+// an acknowledgement cannot repeat a hit, purchase or spelling transition.
 final class LAN {
-    private let service="_spellcoop4._tcp"
+    private enum Wire:Codable {
+        case identify(UUID,Int), accepted(Int), event(Int,CoopMessage), pulse(Int,Bool), goodbye
+    }
+    private final class Seat {
+        let token:UUID
+        var received=0,sent=0
+        var outbox=[(Int,CoopMessage)]()
+        var deadline:TimeInterval?
+        init(_ token:UUID){self.token=token}
+        func acknowledge(_ n:Int){outbox.removeAll{$0.0<=n}}
+    }
+    private final class Stream {
+        let link:NWConnection
+        var data=Data(),last=ProcessInfo.processInfo.systemUptime
+        var id:Int?
+        var sendingFrame=false
+        init(_ link:NWConnection){self.link=link}
+    }
+    private let service="_spellcoop5._tcp"
+    private var gameID=UUID().uuidString
     private var listener:NWListener?,browser:NWBrowser?
-    private var links=[Int:NWConnection]()
-    private var buffers=[Int:Data]()
+    private var timer:DispatchSourceTimer?
+    private var seats=[Int:Seat](),streams=[Int:Stream]()
+    private var handshakes=[ObjectIdentifier:Stream]()
     private var nextID=1
-    private var pendingFrames=Set<Int>()
-    var receive:((CoopMessage,Int)->Void)?,lost:((Int)->Void)?
-    func open(host:Bool){
+    private var hosting=false,started=false,closed=false,teamWaiting=false
+    private var retryAt:TimeInterval=0
+    fileprivate var gracePeriod:TimeInterval=30
+    private var now:TimeInterval {ProcessInfo.processInfo.systemUptime}
+    private var parameters:NWParameters {
         let tcp=NWProtocolTCP.Options()
-        tcp.enableKeepalive=true
-        tcp.keepaliveIdle=10
-        tcp.keepaliveInterval=3
-        tcp.keepaliveCount=3
-        let parameters=NWParameters(tls:nil,tcp:tcp)
-        parameters.prohibitedInterfaceTypes=[.cellular]
-        if host {
-            do {
-                let server=try NWListener(using:parameters)
-                listener=server
-                server.service=NWListener.Service(type:service)
-                server.stateUpdateHandler={ [weak self] state in
-                    if case .failed=state {self?.lost?(0)}
+        tcp.noDelay=true
+        let p=NWParameters(tls:nil,tcp:tcp)
+        p.prohibitedInterfaceTypes=[.cellular]
+        return p
+    }
+    var receive:((CoopMessage,Int)->Void)?,lost:((Int)->Void)?
+    var interrupted:(()->Void)?
+    var reconnecting:Bool {teamWaiting || seats.values.contains{$0.deadline != nil}}
+    private var sessionName:String {(started ? "Run-":"Join-")+gameID}
+    #if os(macOS)
+    // Exercise real TCP without requiring Bonjour in the local regression test.
+    var localTest=false
+    var testPort:NWEndpoint.Port?
+    func disconnectForTest(_ id:Int){streams[id]?.link.cancel()}
+    #endif
+    func open(host:Bool){
+        hosting=host
+        let clock=DispatchSource.makeTimerSource(queue:.main)
+        timer=clock
+        clock.schedule(deadline:.now()+1,repeating:1)
+        clock.setEventHandler{[weak self] in self?.poll()}
+        clock.resume()
+        if host {listen()} else {browse()}
+    }
+    func lockLobby(){
+        started=true
+        #if os(macOS)
+        if localTest {return}
+        #endif
+        // Keep publishing the same game ID, but hide it from fresh joins.
+        listener?.service=NWListener.Service(name:sessionName,type:service)
+    }
+    private func listen(){
+        guard !closed,listener==nil else{return}
+        do {
+            let server=try NWListener(using:parameters)
+            listener=server
+            #if os(macOS)
+            if !localTest {server.service=NWListener.Service(name:sessionName,type:service)}
+            #else
+            server.service=NWListener.Service(name:sessionName,type:service)
+            #endif
+            server.stateUpdateHandler={ [weak self,weak server] state in
+                guard let self=self,let server=server,self.listener===server else{return}
+                #if os(macOS)
+                if case .ready=state {self.testPort=server.port}
+                #endif
+                if case .failed=state {
+                    self.listener=nil;server.cancel()
+                    if !self.started {self.lost?(0)}
                 }
-                server.newConnectionHandler={ [weak self] link in
-                    guard let self=self,self.listener != nil,self.links.count<3 else{link.cancel();return}
-                    self.attach(link,self.nextID);self.nextID+=1
-                }
-                server.start(queue:.main)
-            } catch {lost?(0)}
-        } else {
-            let search=NWBrowser(for:.bonjour(type:service,domain:nil),using:parameters)
-            browser=search
-            search.stateUpdateHandler={ [weak self] state in
-                if case .failed=state {self?.lost?(0)}
             }
-            search.browseResultsChangedHandler={ [weak self] results,_ in
-                guard let self=self,self.browser != nil,let result=results.first else{return}
-                self.browser?.cancel();self.browser=nil
-                self.attach(NWConnection(to:result.endpoint,using:parameters),0)
+            server.newConnectionHandler={ [weak self] link in
+                guard let self=self,!self.closed,self.handshakes.count<6 else{link.cancel();return}
+                self.attach(link)
             }
-            search.start(queue:.main)
+            server.start(queue:.main)
+        } catch {if !started {lost?(0)}}
+    }
+    private func browse(){
+        guard !closed,browser==nil,streams.isEmpty,handshakes.isEmpty else{return}
+        #if os(macOS)
+        if localTest,let port=testPort {
+            attach(NWConnection(host:"127.0.0.1",port:port,using:parameters));return
         }
+        #endif
+        let search=NWBrowser(for:.bonjour(type:service,domain:nil),using:parameters)
+        browser=search
+        search.stateUpdateHandler={ [weak self,weak search] state in
+            guard let self=self,let search=search,self.browser===search else{return}
+            if case .failed=state {
+                self.browser=nil;search.cancel()
+                if self.seats.isEmpty {self.lost?(0)}
+            }
+        }
+        search.browseResultsChangedHandler={ [weak self,weak search] results,_ in
+            guard let self=self,let search=search,self.browser===search else{return}
+            for result in results {
+                guard case .service(let name,_,_,_)=result.endpoint else{continue}
+                if self.seats.isEmpty {
+                    guard name.hasPrefix("Join-") else{continue}
+                    self.gameID=String(name.dropFirst(5))
+                } else if name != "Run-"+self.gameID && name != "Join-"+self.gameID {continue}
+                self.browser=nil;search.cancel()
+                self.attach(NWConnection(to:result.endpoint,using:self.parameters))
+                return
+            }
+        }
+        search.start(queue:.main)
     }
-    func stopListening(){listener?.cancel();listener=nil}
-    func close(){
-        stopListening();browser?.cancel();browser=nil
-        for link in links.values {link.cancel()}
-        links.removeAll();buffers.removeAll()
-    }
-    private func attach(_ link:NWConnection,_ id:Int){
-        links[id]=link;buffers[id]=Data()
-        link.stateUpdateHandler={ [weak self] state in
+    private func attach(_ link:NWConnection){
+        let stream=Stream(link)
+        handshakes[ObjectIdentifier(stream)]=stream
+        link.stateUpdateHandler={ [weak self,weak stream] state in
+            guard let self=self,let stream=stream else{return}
             switch state {
-            case .ready:if id==0 {self?.send(0,.hello)}
-            case .failed,.cancelled:self?.drop(id)
+            case .ready where !self.hosting:
+                let seat=self.seats[0] ?? Seat(UUID())
+                self.seats[0]=seat
+                self.write(.identify(seat.token,seat.received),on:stream)
+            case .failed,.cancelled:self.drop(stream)
             default:break
             }
         }
-        link.start(queue:.main);read(id)
+        link.start(queue:.main);read(stream)
     }
-    private func drop(_ id:Int){
-        guard let link=links.removeValue(forKey:id) else{return}
-        buffers[id]=nil;link.cancel();lost?(id)
+    private func bind(_ stream:Stream,id:Int,ack:Int){
+        guard let seat=seats[id],ack>=0,ack<=seat.sent else{drop(stream);return}
+        if let deadline=seat.deadline,now>=deadline {drop(stream);expire(id);return}
+        let first=seat.sent==0 && seat.received==0
+        handshakes[ObjectIdentifier(stream)]=nil
+        let old=streams[id]
+        streams[id]=stream;stream.id=id
+        old?.link.cancel()
+        seat.deadline=nil;seat.acknowledge(ack)
+        if hosting {write(.accepted(seat.received),on:stream)}
+        for (n,message) in seat.outbox {write(.event(n,message),on:stream)}
+        if hosting {pulse()} else if first {send(0,.hello)}
+    }
+    private func handle(_ packet:Wire,on stream:Stream){
+        stream.last=now
+        guard let id=stream.id,let seat=seats[id],streams[id]===stream else{
+            guard handshakes[ObjectIdentifier(stream)] != nil else{return}
+            switch packet {
+            case .identify(let token,let ack) where hosting:
+                if let existing=seats.first(where:{$0.value.token==token}) {
+                    bind(stream,id:existing.key,ack:ack)
+                } else if !started,seats.count<3,ack==0 {
+                    let id=nextID;nextID+=1;seats[id]=Seat(token)
+                    bind(stream,id:id,ack:ack)
+                } else {drop(stream)}
+            case .accepted(let ack) where !hosting:bind(stream,id:0,ack:ack)
+            default:drop(stream)
+            }
+            return
+        }
+        switch packet {
+        case .event(let n,let message):
+            if n != 0 {
+                guard n>seat.received else{return}
+                guard n==seat.received+1 else{drop(stream);return}
+                seat.received=n
+            }
+            receive?(message,id)
+        case .pulse(let ack,let waiting):
+            guard ack>=0,ack<=seat.sent else{drop(stream);return}
+            seat.acknowledge(ack)
+            if !hosting {
+                if waiting && !teamWaiting {interrupted?()}
+                teamWaiting=waiting
+            }
+        case .goodbye:expire(id)
+        default:drop(stream)
+        }
+    }
+    private func pulse(){
+        let waiting=hosting && reconnecting
+        for (id,stream) in streams {
+            if let seat=seats[id] {write(.pulse(seat.received,waiting),on:stream)}
+        }
+    }
+    private func poll(){
+        guard !closed else{return}
+        let t=now
+        for stream in Array(handshakes.values)+Array(streams.values) where t-stream.last>4 {drop(stream)}
+        for (id,seat) in seats where (seat.deadline ?? .infinity)<=t {expire(id)}
+        guard !closed else{return}
+        if hosting {listen()} else if t>=retryAt {browse()}
+        pulse()
+    }
+    private func drop(_ stream:Stream){
+        stream.link.cancel()
+        if handshakes.removeValue(forKey:ObjectIdentifier(stream)) != nil {
+            if !hosting {retryAt=now+0.5}
+            return
+        }
+        guard let id=stream.id,streams[id]===stream,let seat=seats[id] else{return}
+        streams[id]=nil
+        if hosting && !started && seat.received==0 {expire(id);return}
+        if !hosting && seat.received==0 && seat.sent==0 {seats[id]=nil;return}
+        if !reconnecting {interrupted?()}
+        seat.deadline=now+gracePeriod
+        retryAt=now+0.5
+        if hosting {pulse()}
+    }
+    private func expire(_ id:Int){
+        guard seats.removeValue(forKey:id) != nil else{return}
+        streams.removeValue(forKey:id)?.link.cancel()
+        lost?(id)
+        if hosting {pulse()}
+    }
+    func close(){
+        closed=true;timer?.cancel();timer=nil
+        listener?.cancel();listener=nil;browser?.cancel();browser=nil
+        for stream in handshakes.values {stream.link.cancel()}
+        for stream in streams.values {
+            let link=stream.link
+            var data=try! JSONEncoder().encode(Wire.goodbye);data.append(10)
+            link.send(content:data,completion:.contentProcessed{_ in link.cancel()})
+            DispatchQueue.main.asyncAfter(deadline:.now()+1){link.cancel()}
+        }
+        handshakes.removeAll();streams.removeAll();seats.removeAll()
     }
     func send(_ id:Int,_ message:CoopMessage){
-        guard var data=try? JSONEncoder().encode(message) else{return}
-        // Drop replaceable state updates under backpressure, never inputs or phase changes.
-        let snapshot:Bool
+        guard let seat=seats[id] else{return}
         switch message {
-        case .move,.frame:snapshot=true
-        default:snapshot=false
+        case .move,.frame:
+            if let stream=streams[id],!stream.sendingFrame {
+                write(.event(0,message),on:stream,snapshot:true)
+            }
+        default:
+            seat.sent+=1;seat.outbox.append((seat.sent,message))
+            if let stream=streams[id] {write(.event(seat.sent,message),on:stream)}
         }
-        if snapshot && !pendingFrames.insert(id).inserted {return}
+    }
+    private func write(_ packet:Wire,on stream:Stream,snapshot:Bool=false){
+        guard var data=try? JSONEncoder().encode(packet) else{return}
         data.append(10)
-        links[id]?.send(content:data,completion:.contentProcessed{ [weak self] error in
-            if snapshot {self?.pendingFrames.remove(id)}
-            if error != nil {self?.drop(id)}
+        if snapshot {stream.sendingFrame=true}
+        stream.link.send(content:data,completion:.contentProcessed{[weak self,weak stream] error in
+            guard let stream=stream else{return}
+            if snapshot {stream.sendingFrame=false}
+            if error != nil {self?.drop(stream)}
         })
     }
-    private func read(_ id:Int){
-        links[id]?.receive(minimumIncompleteLength:1,maximumLength:32768){ [weak self] data,_,end,error in
-            guard let self=self,var buffer=self.buffers[id] else{return}
-            if let data=data {buffer.append(data)}
-            while let index=buffer.firstIndex(of:10){
-                guard let message=try? JSONDecoder().decode(CoopMessage.self,from:buffer[..<index]) else{self.drop(id);return}
-                buffer.removeSubrange(...index)
-                self.receive?(message,id)
-                if self.links[id]==nil {return}
+    private func read(_ stream:Stream){
+        stream.link.receive(minimumIncompleteLength:1,maximumLength:32768){[weak self,weak stream] data,_,end,error in
+            guard let self=self,let stream=stream,!self.closed else{return}
+            if let data=data {stream.data.append(data)}
+            while let index=stream.data.firstIndex(of:10) {
+                guard let packet=try? JSONDecoder().decode(Wire.self,from:stream.data[..<index]) else{self.drop(stream);return}
+                stream.data.removeSubrange(...index)
+                self.handle(packet,on:stream)
+                if self.closed {return}
             }
-            if end || error != nil || buffer.count>65536 {self.drop(id);return}
-            self.buffers[id]=buffer;self.read(id)
+            if end || error != nil || stream.data.count>65536 {self.drop(stream);return}
+            self.read(stream)
         }
     }
 }
 
 #if os(macOS)
-func testCoop(live:Bool=false){
+func testCoop(live:Bool=false,loopback:Bool=false){
     final class Controls:GameControls {
         let g=Game(),review=Review()
         func activate(_ list:WordList){}
@@ -410,6 +592,51 @@ func testCoop(live:Bool=false){
             precondition(live && Date()<deadline,"Co-op transition timed out")
             RunLoop.main.run(until:Date().addingTimeInterval(0.01))
         }
+    }
+    if loopback {
+        let devices=(0..<3).map{_ in Controls()}
+        defer {withExtendedLifetime(devices) {}}
+        let links=(0..<3).map{_ in LAN()}
+        let teams=devices.enumerated().map{Coop($0.element,host:$0.offset==0)}
+        for i in devices.indices {
+            devices[i].g.testing=true;devices[i].g.coop=teams[i]
+            links[i].localTest=true
+            if i>0 {links[i].testPort=links[0].testPort}
+            teams[i].connect(links[i])
+            if i==0 {waitUntil{links[0].testPort != nil}}
+            else {waitUntil{teams[i].count==i+1}}
+        }
+        teams[0].launch()
+        waitUntil{teams.allSatisfy{$0.running}}
+        links[1].disconnectForTest(0)
+        waitUntil{teams.allSatisfy{$0.reconnecting}}
+        let current=devices[2].g.time
+        devices[2].g.tick(1)
+        precondition(devices[2].g.time==current)
+        // In-flight reliable events must be delivered once in both directions.
+        devices[0].g.hp=13
+        let target=Zombie(P(0,-8))
+        devices[0].g.foes=[target]
+        teams[1].send(.hit(target.id,2))
+        waitUntil{teams.allSatisfy{!$0.reconnecting && $0.health[0]==13} && devices[0].g.foes[0].hp==Zombie.maxHP-2}
+        precondition(teams[1].player==1 && teams[2].player==2)
+        // Accelerate expiry for this test; a lost final speller must release the rest.
+        devices[0].handle("t")
+        waitUntil{teams.allSatisfy{$0.spelling}}
+        for i in [0,2] {
+            devices[i].g.tick(2)
+            for _ in 0..<5 {devices[i].handle("right")}
+        }
+        links[0].gracePeriod=0.1
+        links[1].disconnectForTest(0)
+        waitUntil{teams[0].count==2 && !teams[2].spelling && !teams[2].reconnecting}
+        precondition(teams[2].health[1]==nil && teams[2].player==2)
+        teams[1].leave()
+        devices[2].handle("esc")
+        waitUntil{devices[2].g.mode == .pause}
+        devices[2].handle("endRun")
+        waitUntil{devices[0].g.coop==nil}
+        print("Passed multi-peer reconnect, reliable replay, timeout and intentional leave")
     }
     if !live {
         // Connection IDs can have gaps when someone leaves the lobby.
@@ -462,7 +689,13 @@ func testCoop(live:Bool=false){
     let host=Coop(a,host:true),guest=Coop(b,host:false)
     a.g.coop=host;b.g.coop=guest
     if live {
-        host.connect();guest.connect()
+        if loopback {
+            let local=LAN(),remote=LAN()
+            local.localTest=true;remote.localTest=true
+            host.connect(local)
+            waitUntil{local.testPort != nil}
+            remote.testPort=local.testPort;guest.connect(remote)
+        } else {host.connect();guest.connect()}
     } else {
         func copy(_ m:CoopMessage)->CoopMessage {
             try! JSONDecoder().decode(CoopMessage.self,from:JSONEncoder().encode(m))
@@ -470,6 +703,19 @@ func testCoop(live:Bool=false){
         host.transmit={ [weak guest] _,m in guest?.receive(copy(m),from:0) }
         guest.transmit={ [weak host] _,m in host?.receive(copy(m),from:1) }
         guest.send(.hello)
+    }
+    func interrupt(_ side:Coop){
+        guard live else{return}
+        let seed=a.g.world.seed,coins=b.g.bag.coins
+        let first=a.g.mode,second=b.g.mode
+        side.network?.disconnectForTest(side.host ? 1:0)
+        waitUntil{host.reconnecting && guest.reconnecting}
+        let elapsed=a.g.time
+        a.g.tick(1);b.g.tick(1);b.handle("w")
+        precondition(a.g.time==elapsed && b.g.keys.isEmpty)
+        waitUntil{!host.reconnecting && !guest.reconnecting}
+        precondition(a.g.coop===host && b.g.coop===guest && guest.player==1 && a.g.world.seed==seed)
+        precondition(b.g.bag.coins==coins && first==a.g.mode && second==b.g.mode)
     }
     func finishCountdown(){
         for c in [a,b] {
@@ -486,11 +732,13 @@ func testCoop(live:Bool=false){
     precondition(a.g.world.seed==b.g.world.seed)
     a.g.hp=18;b.g.hp=23
     waitUntil{host.health[1]==23 && guest.health[0]==18}
+    interrupt(guest)
     b.g.bag.gun=3;b.g.yaw=1.4
     a.handle("b");a.g.tick(0.1);b.g.tick(0.1)
     precondition(a.g.mode == .shop && a.g.time>0)
     b.handle("esc")
     waitUntil{a.g.mode == .pause && b.g.mode == .pause}
+    interrupt(host)
     a.handle("help");precondition(a.g.helpOpen)
     a.handle("esc");precondition(!a.g.helpOpen && a.g.mode == .pause && b.g.mode == .pause)
     precondition(a.g.endRunLabel=="End Team Game" && b.g.endRunLabel=="Leave Game")
@@ -518,6 +766,8 @@ func testCoop(live:Bool=false){
     for _ in 1...4 {b.handle("right")}
     a.handle("right");a.handle("esc")
     precondition(host.waiting && guest.completed==4 && a.g.mode == .spell)
+    interrupt(guest)
+    precondition(host.waiting && guest.completed==4)
     b.handle("right")
     waitUntil{a.g.mode == .shop && b.g.mode == .play}
     let box=b.g.world.crates.count
@@ -582,6 +832,7 @@ func testCoop(live:Bool=false){
     b.handle(panel.hit(CGPoint(x:button.midX,y:button.midY))!)
     b.handle("v")
     waitUntil{!a.g.downed && !guest.buyingRevive}
+    interrupt(host)
     precondition(guest.health[0]==Tuning.Player.startingHP)
     precondition(b.g.bag.coins==0 && a.g.hp==Tuning.Player.startingHP && a.g.hurt>0)
     guest.receive(.revived(token,1),from:0)
@@ -601,6 +852,6 @@ func testCoop(live:Bool=false){
     precondition(a.g.mode == .intro && b.g.mode == .intro)
     print("Passed targeting, remote weapon geometry, countdown and private mystery box checks")
     print("Passed host and guest revivals, coin checks, spelling while down and team wipe")
-    print("Passed co-op lobby, shared island, damage, live shop, pause and two five-word rounds",live ? "over Bonjour/TCP":"in memory")
+    print("Passed co-op lobby, shared island, damage, live shop, pause and two five-word rounds",loopback ? "over loopback TCP with forced reconnects":live ? "over Bonjour/TCP with forced reconnects":"in memory")
 }
 #endif

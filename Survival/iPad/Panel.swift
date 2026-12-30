@@ -11,11 +11,12 @@ struct Panel {
     var items=[Item]()
     private(set) var shownMode:Mode?
     private(set) var shownTab:Int?
+    private var shownReconnect=false
     private var shownHelp=false
     private(set) var shownSettings:Bool?
     // A second touch can arrive after a state change but before redraw.
     func acceptsTouches(for game:Game)->Bool {
-        shownMode==game.mode && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
+        shownReconnect==(game.coop?.reconnecting==true) && shownMode==game.mode && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
             (game.mode != .shop || shownTab==game.tab)
     }
     let width:CGFloat,height:CGFloat
@@ -72,6 +73,14 @@ struct Panel {
         shownHelp=g.helpOpen;shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
+        shownReconnect=g.coop?.reconnecting==true
+        if shownReconnect {
+            add("",x,y,570,232,"",.panel)
+            title("Reconnecting…",y-65,30,gold)
+            title("The game will continue when everyone is back.",y-12,19,mint)
+            add(g.endRunLabel,x,y+58,260,54,"endRun",.warning)
+            return
+        }
         if g.mode == .play {
             play(g,aim:aim,target:target)
             if let team=g.coop {teamHealth(team,top:g.scoped ? 164:88)}
@@ -83,7 +92,8 @@ struct Panel {
             add("Back to island",x,height-31,200,48,"m",.primary)
             return
         }
-        add("",x,y,790,626,"",.panel)
+        let startMenu=g.mode == .intro && g.coop==nil && !g.settingsOpen
+        add("",x,y,790,startMenu ? 508:626,"",.panel)
         if let team=g.coop,team.running {teamHealth(team,top:6,horizontal:true)}
         if g.settingsOpen {settings(g);return}
         if g.helpOpen {
@@ -102,7 +112,7 @@ struct Panel {
         switch g.mode {
         case .intro,.pause,.dead:
             let dead=g.mode == .dead,paused=g.mode == .pause
-            title(dead ? "GAME OVER":paused ? "PAUSED":"SPELL TO SURVIVE",y-251,43,gold)
+            title(dead ? "GAME OVER":paused ? "PAUSED":"SPELL TO SURVIVE",y-(startMenu ? 190:251),43,gold)
             if let team=g.coop {
                 if paused {
                     title("Paused for the team",y-150,24,mint)
@@ -127,22 +137,19 @@ struct Panel {
                 add("Help",x-151,y-52,286,60,"help")
                 add("Settings",x+151,y-52,286,60,"settings")
             } else {
-                title("Move with the left stick. Drag the view to aim.",y-177,22)
-                title("Hold Fire to shoot. Tap your weapon to switch.",y-135)
-                title("Spell for coins and spend them in Shops.",y-93,21,mint)
-                title(g.lanNote,y-60,16,gold)
-                add("Host LAN",x-151,y-12,286,56,"h")
-                add("Join LAN",x+151,y-12,286,56,"j")
-                add("Settings",x,y+66,588,56,"settings")
+                title(g.lanNote,y-140,16,gold)
+                add("Host LAN",x-151,y-92,286,60,"h")
+                add("Join LAN",x+151,y-92,286,60,"j")
+                add("Settings",x,y,588,60,"settings")
             }
-            let listY=y+(paused ? 36:151)
+            let listY=y+(paused ? 36:startMenu ? 92:151)
             add("List   •   "+g.progress.list.rawValue,x-151,listY,286,60,"l")
             add("Spelling progress",x+151,listY,286,60,"p")
             if paused {
                 add(g.endRunLabel,x-151,y+158,286,68,"endRun",.warning)
                 add("Restart",x+151,y+158,286,68,"restart",.warning)
             } else {
-                add(dead ? "Try again":"Start survival",x,y+238,588,68,"return",.primary)
+                add(dead ? "Try again":"Start survival",x,y+(dead ? 238:184),588,68,"return",.primary)
             }
         case .spell,.mystery:
             if let team=g.coop,team.waiting || team.countdown>0 {title(team.progress,y,26,mint);return}

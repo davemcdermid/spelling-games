@@ -152,6 +152,8 @@ Use the same build on two to four devices on a trusted local network. Allow Loca
 - When someone falls, they lie down and their radar marker becomes a hollow ring. Zombies turn toward living players and ignore fallen teammates until they revive. Press **V** on Mac or tap **Revive** on iPad to spend 10 of your coins from anywhere on the island. If several teammates are down, the prompt shows the lowest player number first. Only the first successful rescuer pays. The revived player gets 5 HP and two seconds of protection.
 - Downed players can still pause and spell, but cannot move, shoot or shop. The run ends when everyone is down. Leaving as host or losing the last teammate ends the session. Remaining groups of two or more can continue after a guest disconnects. Keep the host app open.
 
-This prototype trusts other players on the LAN. It has no authentication, late joins, reconnects or host migration. Furniture, traffic, pets and supply drops are simulated locally. Single-player rules elsewhere in this guide still apply outside co-op.
+If the host or a guest briefly loses network access, keep the game open. The team waits for up to 30 seconds after the interruption is detected. Returning players automatically reclaim their original seat, colour and progress. After a timeout, remaining groups of at least two continue without the missing guest. Losing the host ends the run. Explicitly leaving or closing the app forfeits your seat.
 
-After building, run the Mac executable with `--test-coop` for in-memory checks or `--test-lan` for a two-peer Bonjour/TCP test on one Mac. Run the latter with no other open lobbies.
+This prototype trusts other players on the LAN. It has no account authentication, late joins or host migration. Furniture, traffic, pets and supply drops are simulated locally. Single-player rules elsewhere in this guide still apply outside co-op.
+
+After building, run the Mac executable with `--test-coop` for in-memory checks, `--test-reconnect` for forced local TCP disconnects or `--test-lan` for a two-peer Bonjour/TCP test on one Mac. Run the latter with no other open lobbies.
