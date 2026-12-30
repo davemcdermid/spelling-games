@@ -1054,6 +1054,33 @@ enum Stadium {
         let d=simd_abs(p-center)
         return d.x<28 && d.y<36
     }
+    static func hitsMast(_ p:P,pad:Float)->Bool {
+        let d=simd_abs(simd_abs(p-center)-mastOffset)
+        return d.x<0.21+pad && d.y<0.21+pad
+    }
+    // Approach the high back of a stand via its gate, then turn from the
+    // pitch side so the first step is a single row, even for a top-row goal.
+    static func entrance(from p:P,to goal:P)->P? {
+        let destination=simd_abs(goal-center)
+        guard destination.x<22,destination.y<30,near(p) else{return nil}
+        if (destination.x>16 && destination.y<=3) || (destination.y>24 && destination.x<=3) {return nil}
+        let q=p-center,d=simd_abs(q)
+        if d.x<=16 && d.y<=24 && destination.x>16 && d.y<=3 {
+            return center+P(goal.x>center.x ? 15:-15,goal.y>center.y ? 4:-4)
+        }
+        if d.x<=16 && d.y<=24 && destination.y>24 && d.x<=3 {
+            return center+P(goal.x>center.x ? 4:-4,goal.y>center.y ? 23:-23)
+        }
+        if d.x>=22 || (d.x>16 && d.y<=3) {
+            let side:Float=q.x>0 ? 1:-1
+            return center+P(side*(d.y>1 && d.x>=22 ? 23:15.5),0)
+        }
+        if d.y>=30 || (d.y>24 && d.x<=3) {
+            let end:Float=q.y>0 ? 1:-1
+            return center+P(0,end*(d.x>1 && d.y>=30 ? 31:23.5))
+        }
+        return nil
+    }
     static let rowDepth:Float=1.2,rowRise:Float=0.93
     static func terrace(_ p:P)->Float {
         guard blocked(p,0) else{return 0}

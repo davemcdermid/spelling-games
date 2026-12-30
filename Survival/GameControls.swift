@@ -1,3 +1,5 @@
+import Foundation
+
 // Both front ends send the same actions through the same game modes.
 protocol GameControls:AnyObject {
     var g:Game {get}
@@ -14,6 +16,7 @@ extension GameControls {
             if k=="esc" || k=="endRun" {team.leave()}
             return
         }
+        if g.mode == .boxWait {return}
         if g.mode == .pause && !g.settingsOpen {
             if g.helpOpen {
                 if ["esc","return","back"].contains(k) {g.helpOpen=false}
@@ -69,6 +72,10 @@ extension GameControls {
             if g.mode == .play && k=="esc" {team.request(.pause(true));return}
             if (g.mode == .play || g.mode == .shop) && k=="t" {team.request(.spell);return}
             if g.mode == .play && g.downed {return}
+            if g.mode == .play && k=="x" {
+                if g.nearbyBox != nil && !g.lockedGuns.isEmpty {team.request(.boxRequest(UUID()))}
+                return
+            }
             if g.mode == .play && k=="v" {team.revive();return}
             if k=="b" && team.buyingRevive {return}
         }
@@ -118,6 +125,9 @@ extension GameControls {
             return
         }
         if k=="esc" {
+            if g.mode == .mystery,let team=g.coop {
+                stopVoice();g.activeBox=nil;g.mode = .boxWait;team.finishBoxTurn();return
+            }
             if g.mode == .spell {g.streak=0}
             g.activeBox=nil
             stopVoice();g.keys.removeAll()

@@ -22,7 +22,7 @@ struct Panel {
     let width:CGFloat,height:CGFloat
     var x:CGFloat {width/2}
     var y:CGFloat {height/2}
-    var radarFrame:CGRect {CGRect(x:width-154.5,y:91.5,width:137,height:137)}
+    var radarFrame:CGRect {CGRect(x:17.5,y:91.5,width:137,height:137)}
     var joystick:CGPoint {CGPoint(x:130,y:height-147)}
     static let mint=0x79efbc,gold=0xffd05a
     func hit(_ p:CGPoint)->String? {
@@ -55,7 +55,7 @@ struct Panel {
     mutating func teamHealth(_ team:Coop,top:CGFloat,horizontal:Bool=false){
         let slots=team.health.keys.sorted()
         for (row,slot) in slots.enumerated(){
-            let cx:CGFloat=horizontal ? x+(CGFloat(row)-CGFloat(slots.count-1)/2)*178:102
+            let cx:CGFloat=horizontal ? x+(CGFloat(row)-CGFloat(slots.count-1)/2)*178:width-102
             let cy=top+19+(horizontal ? 0:CGFloat(row)*41)
             let tint=team.colour(slot),hp=team.health[slot] ?? 0
             let name="P"+String(slot+1)+(team.player==slot ? " • You":"")
@@ -83,7 +83,7 @@ struct Panel {
         }
         if g.mode == .play {
             play(g,aim:aim,target:target)
-            if let team=g.coop {teamHealth(team,top:g.scoped ? 164:88)}
+            if let team=g.coop {teamHealth(team,top:88)}
             return
         }
         if g.mode == .map {
@@ -151,6 +151,10 @@ struct Panel {
             } else {
                 add(dead ? "Try again":"Start survival",x,y+(dead ? 238:184),588,68,"return",.primary)
             }
+        case .boxWait:
+            title("MYSTERY BOX",y-90,36,gold)
+            title(g.coop?.boxMessage ?? "",y,26,mint)
+            title("The island is paused for everyone.",y+65,20)
         case .spell,.mystery:
             if let team=g.coop,team.waiting || team.countdown>0 {title(team.progress,y,26,mint);return}
             let box=g.mode == .mystery
@@ -251,13 +255,13 @@ struct Panel {
             let enabled=g.bag.coins>=Coop.reviveCost && g.coop?.buyingRevive==false
             add(label,x,189,304,56,enabled ? "v":"",enabled ? .primary:.panel,gold)
         }
-        if g.fallingBox != nil {add("Box incoming!",width-86,250,144,34,"",.panel,gold,15)}
+        if g.fallingBox != nil {add("Box incoming!",radarFrame.midX,radarFrame.maxY+25,144,34,"",.panel,gold,15)}
         if g.nearbyCover != nil {add(g.ladderAction,x,122,272,54,"z",.primary)}
         else if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
         else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
         else if let guide=g.nearbyGuide {add(guide.tip,x,122,330,44,"",.panel,mint,16)}
-        if g.scoped {add("Level aim",116,125,190,52,"r")}
+        if g.scoped {add("Level aim",radarFrame.midX,radarFrame.maxY+(g.fallingBox==nil ? 38:82),138,52,"r")}
         if let index=target,g.foes.indices.contains(index){
             add("Zombie   \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,height-130,220,42,"",.panel)
         }
@@ -285,11 +289,16 @@ extension Game {
         ctx.saveGState()
         defer {ctx.restoreGState()}
         let border=CGPath(roundedRect:frame,cornerWidth:14,cornerHeight:14,transform:nil)
-        ctx.addPath(border);ctx.clip()
         func ink(_ rgb:Int)->CGColor {
             CGColor(red:CGFloat(rgb>>16)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
         }
         let deep=ink(0x0c2135),water=ink(0x1e7195),land=ink(0x173c40),cream=ink(0xffe6ab)
+        if !overview {
+            // Paint the rim before clipping so it stays outside the rotating map.
+            ctx.addPath(border);ctx.setStrokeColor(deep);ctx.setLineWidth(8);ctx.strokePath()
+            ctx.addPath(border);ctx.setStrokeColor(ink(Panel.mint));ctx.setLineWidth(4);ctx.strokePath()
+        }
+        ctx.addPath(border);ctx.clip()
         let scale=frame.width/(overview ? 560:56)
         let symbol:CGFloat=overview ? 2.5:1
         let tunnels=underground && !overview

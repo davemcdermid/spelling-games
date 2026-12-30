@@ -69,6 +69,18 @@ struct Island {
         if let b=house(p,margin:pad),b.solid(p,pad,height) {return true}
         return walls.contains { abs(p.x-$0.0.x)<$0.1+pad && abs(p.y-$0.0.y)<$0.1+pad }
     }
+    func meleeClear(_ a:P,_ b:P,_ height:Float)->Bool {
+        // Attack range and vertical reach are checked by the caller. The
+        // terraces are a walkable surface here, but a mast still blocks a hit.
+        if Stadium.blocked(a,0.1) || Stadium.blocked(b,0.1) {
+            for i in 0...8 {
+                let p=a+(b-a)*(Float(i)/8)
+                if Stadium.hitsMast(p,pad:0.1) || Stadium.terrace(p)>height+1.35 {return false}
+            }
+            return true
+        }
+        return clear(a,b,height)
+    }
     func clear(_ a:P,_ b:P,_ height:Float=0)->Bool {
         if Lighthouse.near(a) && Lighthouse.near(b) {
             return Lighthouse.clear(a,b,height)
@@ -78,7 +90,7 @@ struct Island {
         return true
     }
 }
-enum Mode {case intro,play,map,pause,spell,shop,dead,mystery,result,review}
+enum Mode {case intro,play,map,pause,spell,shop,dead,mystery,boxWait,result,review}
 struct ZombieLook:Equatable {
     // Sample once so turns, damage and animation never reroll the outfit.
     let skin=[0x8ed637,0x98ce50,0x79d766,0xa4da48].randomElement()!
@@ -179,7 +191,7 @@ class Game {
     var coop:Coop?
     var lanNote=""
     var keepDisplayAwake:Bool {
-        [.play,.spell,.mystery,.shop,.result,.map].contains(mode) || (mode == .review && coop?.running==true)
+        [.play,.spell,.mystery,.boxWait,.shop,.result,.map].contains(mode) || (mode == .review && coop?.running==true)
     }
     var downed:Bool {coop != nil && hp==0}
     var guest:Bool {coop?.host == false}
@@ -418,6 +430,8 @@ class Game {
             func attempt(_ motion:P)->Bool {
                 let next=z.underground ? (Sewer.walk(z.pos,motion),z.height) :
                     walk(z.pos,motion,z.height,avoidingFurniture:true,pushing:true)
+                // Attack recoil should not push a zombie off the back of the stands.
+                if z.recoil>0 && z.height-next.1>Stadium.rowRise+0.001 && Stadium.terrace(z.pos)>0 {return false}
                 guard next.0 != z.pos,zombieSpace(next.0,next.1,excluding:i) else{return false}
                 if !z.underground && !world.bumpFurniture(next.0,from:z.pos,height:next.1,foes:foes,time:time,
                                                          pusher:i,player:abs(feet-next.1)<1 ? pos:nil) {
@@ -436,13 +450,13 @@ class Game {
     }
 
     func tick(_ dt:Float){
-        if coop?.reconnecting==true {return}
+        if coop?.reconnecting==true || coop?.boxOwner != nil {return}
         if mode == .spell {coop?.tickCountdown(dt);return}
         if showingDeath {
             deathTime=min(Self.deathDuration,deathTime+dt)
             return
         }
-        guard mode == .play || (coop?.running == true && [.shop,.map,.review,.result,.mystery].contains(mode)) else{return}
+        guard mode == .play || (coop?.running == true && [.shop,.map,.review,.result].contains(mode)) else{return}
         if downed {deathTime=min(Self.deathDuration,deathTime+dt)}
         coop?.update(dt,self)
         let wasCooling=cooldown>0
@@ -525,7 +539,7 @@ class Game {
                 let z=foes[i]
                 if !downed && z.focusSlot==coop?.player && hurt<=0 && ladder==nil && z.underground==underground && abs(z.height-feet)<1.35 &&
                     length(z.pos-pos)<Tuning.Enemies.attackRange &&
-                    (underground ? Sewer.clear(pos,z.pos):world.clear(pos,z.pos,ground)) {
+                    (underground ? Sewer.clear(pos,z.pos):world.meleeClear(pos,z.pos,ground)) {
                     takeHit()
                     if hp==0 {return}
                 }
@@ -570,7 +584,7 @@ class Game {
             let d=pos-foes[i].pos, r=length(d)
             let closeInHeight=below==underground && !goal.climbing && abs(foes[i].height-feet)<1.35
             let inReach=r<Tuning.Enemies.attackRange && closeInHeight &&
-                (below ? Sewer.clear(pos,foes[i].pos):world.clear(pos,foes[i].pos,ground))
+                (below ? Sewer.clear(pos,foes[i].pos):world.meleeClear(pos,foes[i].pos,ground))
             let gate=inReach && !below && (world.house(pos)?.liftBlocks(from:pos,height:feet+1.2,
                 to:foes[i].pos,height:foes[i].height+1.2,time:time) ?? false)
             if chosen.slot==0 && inReach && !gate && hurt<=0 {
@@ -770,7 +784,7 @@ extension Game {
                     // A player surrounded by other zombies can still be attacked
                     // from a free position just outside their footprint.
                     if target==pos && distance<Tuning.Enemies.attackRange &&
-                        (z.underground ? Sewer.clear(q,pos):world.clear(q,pos,z.height)) {break search}
+                        (z.underground ? Sewer.clear(q,pos):world.meleeClear(q,pos,z.height)) {break search}
                 }
             }
         }

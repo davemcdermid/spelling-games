@@ -112,6 +112,9 @@ func testPanel(){
             if mode == .mystery {precondition(!buttons.contains{$0.action=="right" || $0.action=="1"})}
         }
     }
-    print("Passed iPad menu layout and touch target checks")
+    g.mode = .play;g.settingsOpen=false;g.scoped=true;g.fallingBox=0
+    panel.layout(g,review,aim:nil,target:nil)
+    precondition(panel.radarFrame.maxX<panel.x && panel.items.allSatisfy{!$0.frame.intersects(panel.radarFrame)})
+    print("Passed iPad menu layout, left radar and touch target checks")
 }
 #endif

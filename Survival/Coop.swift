@@ -31,6 +31,7 @@ struct EnemyFrame:Codable {
 
 enum CoopMessage:Codable {
     case hello, lobby(Int), start(UInt64,Int), pause(Bool), spell, round(Int), done(Int), resume(Int)
+    case boxRequest(UUID), boxStart(UUID,Int), boxDone(UUID), boxEnd(UUID)
     case health(Int), roster([Int:Int])
     case fallen([Int:UUID]), revive(UUID,Int), revived(UUID,Int), denied(UUID), wipe
     case move(Teammate), frame(Float,Int,[Int:Teammate],[EnemyFrame]), hit(UUID,Int), death
@@ -102,7 +103,12 @@ final class Coop {
     private var round=0
     private(set) var spelling=false, completed=0
     private(set) var countdown:Float=0
-    private var suspendedBox:(Spelling,String,Bool,String)?
+    private(set) var boxOwner:Int?
+    private var boxToken:UUID?
+    var boxMessage:String {
+        guard let owner=boxOwner,owner != player else{return "Returning to the island…"}
+        return "Waiting for P"+String(owner+1)+" to spell one word"
+    }
     var waiting:Bool {spelling && completed==5}
     var progress:String {
         if countdown>0 {return "Team spelling in "+String(Int(ceil(countdown)))+"…"}
@@ -151,6 +157,7 @@ final class Coop {
         else {
             if let departed=slots.removeValue(forKey:id) {
                 fallen[departed]=nil;health[departed]=nil;send(.roster(health))
+                if departed==boxOwner,let token=boxToken {releaseBox(token)}
             }
             publishFalls()
             if controls?.g.coop == nil {return}
@@ -196,17 +203,27 @@ final class Coop {
         case .roster(let values) where !host:
             guard values.allSatisfy({Self.colours.indices.contains($0.key) && (0...g.maxHP).contains($0.value)}) else{return}
             health=values;health[player]=g.hp
-        case .pause(let paused) where !spelling:
+        case .boxRequest(let token) where host && boxOwner==nil && !spelling && g.mode != .pause:
+            let owner=slot(id)
+            guard fallen[owner]==nil else{return}
+            // Reserve the turn before broadcasting. Only the opener draws a word.
+            beginBox(token,owner:owner)
+            send(.boxStart(token,owner))
+            if owner==player {promptBox()}
+        case .boxStart(let token,let owner) where !host && boxOwner==nil:
+            beginBox(token,owner:owner)
+            if owner==player {promptBox()}
+        case .boxDone(let token) where host && slot(id)==boxOwner && token==boxToken:
+            releaseBox(token)
+        case .boxEnd(let token) where !host && token==boxToken:
+            releaseBox(token)
+        case .pause(let paused) where !spelling && boxOwner==nil:
             if paused == (g.mode == .pause) {return}
-            if paused {
-                previous=g.mode
-                if previous == .mystery {c.stopVoice()}
-            }
+            if paused {previous=g.mode}
             g.mode=paused ? .pause:previous
             g.keys.removeAll();g.stick = .zero;g.settingsOpen=false
-            if !paused && previous == .mystery {c.say()}
             if host {send(message)}
-        case .spell where host && !spelling && g.mode != .pause:
+        case .spell where host && boxOwner==nil && !spelling && g.mode != .pause:
             send(.round(round+1));startRound(round+1)
         case .round(let n) where !host && n>round:startRound(n)
         case .done(let n) where host && spelling && n==round:
@@ -242,7 +259,7 @@ final class Coop {
             if let token=pending,!state.values.contains(token) {pending=nil}
         case .revive(let token,let balance) where host:
             let payer=slot(id)
-            guard !spelling,g.mode != .pause,fallen[payer]==nil,balance>=Self.reviveCost,
+            guard boxOwner==nil,!spelling,g.mode != .pause,fallen[payer]==nil,balance>=Self.reviveCost,
                   fallen.values.contains(token) else{
                 if id==0 {pending=nil} else {transmit?(id,.denied(token))}
                 return
@@ -255,13 +272,34 @@ final class Coop {
         default:break
         }
     }
+    private func beginBox(_ token:UUID,owner:Int){
+        guard let g=controls?.g else{return}
+        boxOwner=owner;boxToken=token;previous=g.mode
+        g.keys.removeAll();g.stick = .zero;g.scoped=false
+        if owner != player {g.mode = .boxWait}
+    }
+    private func promptBox(){
+        guard let c=controls else{return}
+        let g=c.g
+        // The player may have moved away while the request was in flight.
+        if !g.downed {g.openBox()}
+        if g.mode == .mystery {c.say()} else {finishBoxTurn()}
+    }
+    func finishBoxTurn(){
+        guard player==boxOwner,let token=boxToken else{return}
+        request(.boxDone(token))
+    }
+    private func releaseBox(_ token:UUID){
+        boxOwner=nil;boxToken=nil
+        if controls?.g.mode == .boxWait {controls?.g.mode=previous}
+        if host {send(.boxEnd(token))}
+    }
     private func startRound(_ n:Int){
         guard let c=controls else{return}
         let g=c.g
         round=n;finished.removeAll();completed=0;spelling=true
         previous=g.mode
         g.keys.removeAll();g.stick = .zero;g.mode = .spell
-        if previous == .mystery {suspendedBox=(g.word,g.answer,g.hint,g.note)}
         c.stopVoice();countdown=2
         g.answer="";g.note=""
     }
@@ -284,10 +322,6 @@ final class Coop {
         guard let c=controls else{return}
         let g=c.g
         g.mode=previous;g.note=""
-        if let saved=suspendedBox {
-            (g.word,g.answer,g.hint,g.note)=saved
-            suspendedBox=nil;c.say()
-        }
     }
     func update(_ dt:Float,_ g:Game){
         for slot in fallen.keys {fallTime[slot]=min(Game.deathDuration,(fallTime[slot] ?? 0)+dt)}
@@ -323,7 +357,7 @@ final class LAN {
         var sendingFrame=false
         init(_ link:NWConnection){self.link=link}
     }
-    private let service="_spellcoop5._tcp"
+    private let service="_spellcoop6._tcp"
     private var gameID=UUID().uuidString
     private var listener:NWListener?,browser:NWBrowser?
     private var timer:DispatchSourceTimer?
@@ -677,7 +711,13 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         }
         devices[3].g.bag.coins=10;devices[3].handle("v")
         precondition(teams.allSatisfy{$0.health[2]==Tuning.Player.startingHP})
+        let opener=devices[1]
+        let index=opener.g.world.crates.count
+        opener.g.world.crates.append(opener.g.pos);opener.g.remainingBoxes=[index]
+        opener.handle("x")
+        precondition(opener.g.mode == .mystery && devices[0].g.mode == .boxWait)
         host.lost(ids[1])
+        precondition(teams[0].boxOwner==nil && devices[2].g.mode == .play)
         for i in [0,2,3] {
             precondition(teams[i].health[1]==nil && teams[i].health[3]==13 && teams[i].player==i)
         }
@@ -773,9 +813,31 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     let box=b.g.world.crates.count
     b.g.world.crates.append(b.g.pos);b.g.remainingBoxes=[box]
     b.handle("x")
-    precondition(b.g.mode == .mystery && !host.spelling && !guest.spelling)
-    let prompt=b.g.word.text
+    waitUntil{b.g.mode == .mystery && a.g.mode == .boxWait}
+    let prompt=b.g.word.text,hostTime=a.g.time,guestTime=b.g.time
     b.g.answer=String(prompt.prefix(1))
+    a.handle("t");a.handle("esc");a.handle("return")
+    a.g.tick(3);b.g.tick(3)
+    precondition(a.g.time==hostTime && b.g.time==guestTime && !host.spelling && !guest.spelling)
+    var waitPanel=Panel(width:940,height:680)
+    waitPanel.layout(a.g,a.review,aim:nil,target:nil)
+    precondition(waitPanel.items.allSatisfy{$0.action.isEmpty})
+    interrupt(guest)
+    precondition(b.g.mode == .mystery && b.g.word.text==prompt && b.g.answer==String(prompt.prefix(1)))
+    b.g.answer=prompt;b.handle("return")
+    waitUntil{a.g.mode == .shop && guest.boxOwner==nil}
+    precondition(b.g.mode == .result && !host.spelling)
+    b.handle("return")
+    a.handle("b")
+    let hostBox=a.g.world.crates.count
+    a.g.world.crates.append(a.g.pos);a.g.remainingBoxes=[hostBox]
+    a.handle("x")
+    waitUntil{a.g.mode == .mystery && b.g.mode == .boxWait}
+    host.receive(.boxRequest(UUID()),from:1)
+    precondition(host.boxOwner==0 && guest.boxOwner==0)
+    a.handle("esc")
+    waitUntil{a.g.mode == .play && b.g.mode == .play}
+    a.handle("b")
     a.handle("t")
     waitUntil{guest.spelling && host.completed==0}
     finishCountdown()
@@ -783,10 +845,6 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     precondition(guest.waiting)
     for _ in 1...5 {a.handle("right")}
     waitUntil{!guest.spelling && !host.spelling}
-    precondition(b.g.mode == .mystery && b.g.word.text==prompt && b.g.answer==String(prompt.prefix(1)))
-    b.g.answer=prompt;b.handle("return")
-    precondition(b.g.mode == .result && a.g.mode == .shop && !host.spelling)
-    b.handle("return")
     if !live {
         // A third participant disconnecting must release a completed pair.
         host.members.insert(3);host.count=3
@@ -850,7 +908,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     b.g.hp=1;b.g.takeHit()
     waitUntil{a.g.coop==nil && b.g.coop==nil}
     precondition(a.g.mode == .intro && b.g.mode == .intro)
-    print("Passed targeting, remote weapon geometry, countdown and private mystery box checks")
+    print("Passed targeting, remote weapon geometry, countdown and shared mystery box pause checks")
     print("Passed host and guest revivals, coin checks, spelling while down and team wipe")
     print("Passed co-op lobby, shared island, damage, live shop, pause and two five-word rounds",loopback ? "over loopback TCP with forced reconnects":live ? "over Bonjour/TCP with forced reconnects":"in memory")
 }

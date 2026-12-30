@@ -58,12 +58,12 @@ extension Game {
             note="Unlocked and equipped "+weapon.name+"!"
             if lockedGuns.isEmpty {remainingBoxes.removeAll();fallingBox=nil}
         }
-        activeBox=nil;mode = .result
+        activeBox=nil;mode = .result;coop?.finishBoxTurn()
     }
     func audioUnavailable(){
         if let i=activeBox {remainingBoxes.insert(i)}
         activeBox=nil;note="Audio unavailable. This box is still yours to try."
-        mode = .result
+        mode = .result;coop?.finishBoxTurn()
     }
     func drawCrates(_ boxes:inout [Box]){
         for i in remainingBoxes {

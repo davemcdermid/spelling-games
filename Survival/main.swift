@@ -265,8 +265,8 @@ class HUD:NSView,GameControls {
                 ink(navy).setStroke();rim.lineWidth=9;rim.stroke()
                 ink(mint).setStroke();rim.lineWidth=1;rim.stroke()
                 if g.coop==nil && g.time<Tuning.instructionTime {
-                    rect(16,106,222,32,navy,0.90)
-                    label("I/K  Aim up/down   •   R  Level",127,113,14,mint)
+                    rect(w-238,106,222,32,navy,0.90)
+                    label("I/K  Aim up/down   •   R  Level",w-127,113,14,mint)
                 }
                 let locked=targetIndex != nil
                 for side:CGFloat in [-1,1] {
@@ -299,9 +299,10 @@ class HUD:NSView,GameControls {
                 label("Zombie    \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,h-90,16,white)
             }
             if g.hurt>1.66 {rect(0,0,w,h,0xee3030,0.2)}
-            g.drawRadar(NSGraphicsContext.current!.cgContext,in:CGRect(x:w-142,y:80,width:126,height:126))
-            rect(w-137,85,24,21,navy,0.92)
-            label("M",w-125,87,14,mint)
+            let radar=CGRect(x:16,y:80,width:126,height:126)
+            g.drawRadar(NSGraphicsContext.current!.cgContext,in:radar)
+            rect(radar.minX+5,radar.minY+5,24,21,navy,0.92)
+            label("M",radar.minX+17,radar.minY+7,14,mint)
             if let team=g.coop {teamHealth(team,top:76)}
             if g.downed {
                 rect(x-156,90,312,54,navy)
@@ -314,8 +315,8 @@ class HUD:NSView,GameControls {
                 label(key+prompt,x,194,17,gold)
             }
             if g.fallingBox != nil {
-                rect(w-158,211,142,30,navy)
-                label("Box incoming!",w-87,217,14,gold)
+                rect(radar.midX-71,radar.maxY+5,142,30,navy)
+                label("Box incoming!",radar.midX,radar.maxY+11,14,gold)
             }
             if g.nearbyBox != nil {
                 rect(x-153,135,306,39,navy)
@@ -337,8 +338,8 @@ class HUD:NSView,GameControls {
                 rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
                 label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
                 if g.coop==nil {
-                    rect(16,69,222,32,navy,0.90)
-                    label("TAB  Switch   •   2–9  Equip",127,76,14,mint)
+                    rect(w-238,69,222,32,navy,0.90)
+                    label("TAB  Switch   •   2–9  Equip",w-127,76,14,mint)
                 }
             }
             if let building=g.world.house(g.pos) {
@@ -377,6 +378,10 @@ class HUD:NSView,GameControls {
             if let team=g.coop {label(team.status,x,y-75,22,mint);return}
             label(g.lanNote,x,y+70,15,gold)
             if let best=g.bestTimes.first {label("BEST TIME   "+duration(best),x,y+157,15,gold)}
+        case .boxWait:
+            label("MYSTERY BOX",x,y-85,34,gold)
+            label(g.coop?.boxMessage ?? "",x,y-12,23,mint)
+            label("The island is paused for everyone.",x,y+40,17)
         case .mystery:
             label("MYSTERY BOX",x,y-165,34,gold)
             label("Spell it in one try for a new weapon or 10 coins.",x,y-105,19,mint)

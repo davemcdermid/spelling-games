@@ -865,6 +865,13 @@ func testExploration(){
                     (point,level)=g.walk(point,step*1.2,level,player:true)
                     precondition(abs(level-Float(row)*Stadium.rowRise)<0.001)
                 }
+                var z=edge-step*0.6,h:Float=0
+                for row in 1...5 {
+                    (z,h)=g.walk(z,step*1.2,h,avoidingFurniture:true)
+                    precondition(abs(h-Float(row)*Stadium.rowRise)<0.001)
+                }
+                (z,h)=g.walk(z,-step*6,h,avoidingFurniture:true)
+                precondition(h==0 && length(z-edge+step*0.6)<0.01)
                 let down=g.walk(point,-step*6,level,player:true)
                 precondition(down.1==0 && length(down.0-edge+step*0.6)<0.01)
             }
@@ -876,6 +883,26 @@ func testExploration(){
         for _ in 0..<60 {fan.advancePlayer(P(0.02,0),1/60)}
         precondition(fan.ground==Stadium.rowRise && fan.jumpHeight==0)
         precondition(g.walk(Stadium.center+P(23,10),P(-2,0),0,player:true).0.x>=Stadium.center.x+22)
+        if seed==1 {
+            let chase=Game()
+            chase.testing=true;chase.start(seed:seed)
+            let outside=Stadium.center+P(23,10)
+            precondition(chase.walk(outside,P(-2,0),0,avoidingFurniture:true).0.x>=Stadium.center.x+22)
+            let mast=Stadium.center+Stadium.mastOffset
+            precondition(!chase.world.meleeClear(mast-P(0.6,0),mast+P(0.6,0),5*Stadium.rowRise))
+            chase.pos=Stadium.center+P(21.95,10)
+            chase.ground=Stadium.terrace(chase.pos)
+            chase.foes=[Zombie(outside)]
+            chase.spawn=1000;chase.time=160;chase.hurt=100
+            for _ in 0..<400 {chase.tick(0.05)}
+            precondition(chase.foes[0].height==chase.ground && length(chase.pos-chase.foes[0].pos)<1.1)
+            chase.hurt=0;chase.tick(0.05)
+            precondition(chase.hp==Tuning.Player.startingHP-Tuning.Enemies.damage)
+            chase.pos=Stadium.center+P(12,10);chase.ground=0;chase.hurt=100
+            for _ in 0..<120 {chase.tick(0.05)}
+            precondition(chase.foes[0].height==0 && length(chase.pos-chase.foes[0].pos)<1.1)
+            print("Passed stadium gate pursuit, terrace climbing, attack and descent")
+        }
         let city=g.world.buildings.filter{$0.floors>1}
         precondition(city.count==48)
         precondition(g.world.buildings.filter{$0.use == .warehouse}.count==6)

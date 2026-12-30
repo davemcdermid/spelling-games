@@ -429,9 +429,8 @@ extension Game {
                     p=next
                     continue
                 }
-                if player && Stadium.blocked(next,0.45) {
-                    let mast=simd_abs(next-Stadium.center)-Stadium.mastOffset
-                    if abs(mast.x)<0.66 && abs(mast.y)<0.66 {continue}
+                if (player || avoidingFurniture) && Stadium.blocked(next,0.45) {
+                    if Stadium.hitsMast(next,pad:0.45) {continue}
                     let terrace=Stadium.terrace(next)
                     // Climb one row on foot. In flight, clear the riser before crossing it.
                     let reach=lift>0 ? base+lift : floorY+Stadium.rowRise
@@ -623,6 +622,7 @@ extension Game {
             return church.center+visibleWaypoint([a,b]+Church.waypoints,clear:clear)
         }
         guard let b=current else {
+            if let entrance=Stadium.entrance(from:zombie.pos,to:pos) {return entrance}
             if let crossing=world.bridgeTarget(from:zombie.pos,to:pos,fromHeight:zombie.height,toHeight:ground) {return crossing}
             if let b=goal {
                 let local=b.local(zombie.pos)
