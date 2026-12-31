@@ -1,8 +1,6 @@
-/Spell to Survive.app/
 .DS_Store
-/Fox Quest/Fox Quest.app/
+*.app/
 
 # Xcode per-user workspace settings
 xcuserdata/
 /Survival/build/
-/Spell to Survive Debug.app/
