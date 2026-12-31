@@ -499,7 +499,7 @@ func testExploration(){
         }
         precondition(cell.room.z==house.roof)
         for level in 0..<house.floors {
-            let y=Float(level)*Building.rise+cell.ceiling.y
+            let y=Float(level)*house.storeyHeight+cell.ceiling.y
             precondition(fixtures.contains{abs($0.center.y-y)<0.001 && $0.center.x==cell.ceiling.x && $0.center.z==cell.ceiling.z})
         }
     }
@@ -916,7 +916,7 @@ func testExploration(){
             precondition(chase.foes[0].height==0 && length(chase.pos-chase.foes[0].pos)<1.1)
             print("Passed stadium gate pursuit, terrace climbing, attack and descent")
         }
-        let city=g.world.buildings.filter{$0.floors>1}
+        let city=g.world.buildings.filter{$0.roofAccessible}
         precondition(city.count==48)
         precondition(g.world.buildings.filter{$0.use == .warehouse}.count==6)
         precondition(g.world.docks.count==2)
@@ -949,10 +949,10 @@ func testExploration(){
                 }
                 continue
             }
-            let setback:Float=b.floors>1 || b.front.x != 0 ? 12:10
+            let setback:Float=b.use == .mansion ? 24:b.floors>1 || b.front.x != 0 ? 12:10
             let street=b.point(P(0,setback))
             let tile=P(round(street.x/4),round(street.y/4))*4
-            if b.floors>1 {
+            if b.roofAccessible {
                 for side in [P(0,1),P(0,-1),P(1,0),P(-1,0)] {
                     precondition(!g.world.nearStreet(b.center+side*b.halfWidth,11.99-b.halfWidth))
                 }
@@ -1021,6 +1021,42 @@ func testExploration(){
                 precondition(length(g.pos-target)<0.02,"Blocked at \(g.pos) heading to \(target) at \(g.ground) lift \(g.jumpHeight) in \(p) seed \(seed)")
             }
             go(0,4)
+            if home.use == .mansion {
+                precondition(home.storeyHeight>Building.rise)
+                precondition(home.floors==2 && !home.roofAccessible)
+                precondition(home.surface(p,below:100)==home.storeyHeight)
+                precondition(home.surface(home.point(P(4,2.9)),below:home.storeyHeight+0.32)<0.11)
+                go(0,-2);go(4,-2)
+                precondition(g.ground==0 && home.routeLevel(P(4,-2),0)==0)
+                precondition(g.walk(g.pos,home.vector(P(0,2)),0).0 != home.point(P(4,0)))
+                go(4,-4);go(0,-4);go(0,4)
+                for level:Float in [0,home.storeyHeight] {
+                    if level>0 {go(4,4);go(4,-4);go(0,-4)}
+                    precondition(g.ground==level)
+                    for z:Float in [-4,4] {
+                        go(0,z)
+                        for x:Float in [-9,9] {go(x,z);go(0,z)}
+                        precondition(home.solid(home.point(P(6,0)),0.45,level))
+                    }
+                }
+                go(0,-10);go(3,-10);go(0,-10)
+                precondition(g.ground==home.storeyHeight)
+                let outward=home.vector(P(0,-1))
+                let stop=g.walk(g.pos,outward*4,g.ground)
+                precondition(stop.1==home.storeyHeight && home.local(stop.0).y > -12)
+                go(0,-4);go(4,-4);go(4,4);go(0,4);go(0,10)
+                precondition(g.ground==0)
+                go(0,4);go(4,4);go(4,-4);go(0,-4);go(0,-11)
+                g.jump()
+                for _ in 0..<30 {g.advancePlayer(outward*0.1,0.02)}
+                precondition(g.ground==0 && g.feet>home.storeyHeight && home.local(g.pos).y < -13)
+                for _ in 0..<150 {g.advancePlayer(.zero,0.02)}
+                precondition(g.feet==0 && !g.parachute)
+                go(0,-9)
+                precondition(home.solid(home.point(P(0,-8)),0.45,0))
+                precondition(g.ground==0)
+                continue
+            }
             if home.use == .church {
                 go(0,-8);go(0,-2);go(8,-2);go(0,-2)
                 go(-11,-2);go(0,-2);go(0,12)
@@ -1100,11 +1136,15 @@ func testExploration(){
     let tower=g.world.buildings.first{!$0.office && $0.floors>1}!
     for room in g.world.buildings {
         for floor in 0..<room.floors {
-            let indices=room.items(at:Float(floor)*Building.rise)
+            let indices=room.items(at:Float(floor)*room.storeyHeight)
             let kinds=indices.map{g.world.furniture[$0].kind}
-            precondition(kinds.contains(.desk)==room.office && kinds.contains(.bed)==(room.use == .home))
+            precondition(kinds.contains(.desk)==room.office && kinds.contains(.bed)==(room.use == .home || (room.use == .mansion && floor==1)))
             precondition(!room.office || room.floors>1)
-            precondition(indices.count==6 && indices.allSatisfy{g.world.furniture[$0].room.center==room.center})
+            if room.use == .mansion {
+                precondition(kinds.filter{$0 == .bed}.count==(floor==1 ? 4:0))
+                precondition(kinds.contains(.kitchen)==(floor==0))
+            }
+            precondition(indices.count==(room.use == .mansion ? 12:6) && indices.allSatisfy{g.world.furniture[$0].room.center==room.center})
         }
         precondition(room.items(at:room.roof).isEmpty)
     }

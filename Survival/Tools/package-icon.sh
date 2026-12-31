@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+bundle=${1:-"../Spell to Survive.app"}
 work=$(mktemp -d)
 icons="$work/Survive.iconset"
 mkdir "$icons"
@@ -12,5 +13,5 @@ done
 iconutil -c icns "$icons" -o "$work/Survive.icns"
 iconutil -c iconset "$work/Survive.icns" -o "$work/check.iconset"
 test -s "$work/check.iconset/icon_512x512@2x.png"
-cp "$work/Survive.icns" "../Spell to Survive.app/Contents/Resources/Survive.icns"
-touch "../Spell to Survive.app"
+cp "$work/Survive.icns" "$bundle/Contents/Resources/Survive.icns"
+touch "$bundle"

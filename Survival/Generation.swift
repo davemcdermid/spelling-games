@@ -23,6 +23,11 @@ extension Island {
         let minimum=cos(angle)<0 ? 96+29*corner:96+10*corner
         return 2*max(112+sin(angle)*waves,minimum)
     }
+    var mansionCenter:P {villages[1]+P(52,12)}
+    func inMansionGarden(_ p:P)->Bool {
+        let d=p-mansionCenter
+        return d.x > -24 && d.x<16 && abs(d.y)<21
+    }
     var churchCenter:P {villages[0]+P(-52,12)}
     func inChurchyard(_ p:P)->Bool {
         let d=simd_abs(p-churchCenter)
@@ -75,6 +80,7 @@ extension Island {
                 }
             }
         }
+        building(mansionCenter,2,0xf2d6a5,front:P(-1,0),use:.mansion)
         building(churchCenter,1,0xe4d6bb,front:P(1,0),use:.church)
         // The south footpath turns east to meet the village road.
         blocks.append(Box(churchCenter+P(-2,12),0.012,2.6,0.024,6,0xd2a067))
@@ -195,7 +201,7 @@ extension Island {
             let p=i<3600 ? groves[i%groves.count]+P(rng.between(-19,19),rng.between(-19,19)) : P(rng.between(-232,232),rng.between(-232,232))
             // Keep the riverbanks and both sides of the ramp landings clear.
             if abs(p.y-20)<14 || Self.bridgeX.contains(where:{abs(p.x-$0)<10 && abs(p.y-20)<Self.bridgeHalfSpan($0)+6}) {continue}
-            if inChurchyard(p) || Stadium.near(p) || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
+            if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
             if crates.contains(where:{length(p-$0)<3}) {continue}
             walls.append((p,0.7))
         }
@@ -268,7 +274,7 @@ extension Island {
         }
         for _ in 0..<1760 {
             let p=P(rng.between(-220,220),rng.between(-220,220))
-            if inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:1) || nearStreet(p,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
+            if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:1) || nearStreet(p,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
             blocks.append(Box(p,0.22,1.1,0.67,0.93,0x2ba451,radius:0.33,landscape:.shrub))
             blocks.append(Box(p,0.58,0.23,0.23,0.23,rng.pick([0xffdf34,0xff6092]),radius:0.11))
         }
@@ -283,7 +289,7 @@ extension Island {
             for _ in 0..<100 {
                 let a=angle+rng.between(-0.18,0.18)
                 let p=P(sin(a),cos(a))*rng.between(20,192)
-                if inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:2) || guides.contains(where:{length(p-$0.pos)<3}) {continue}
+                if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:2) || guides.contains(where:{length(p-$0.pos)<3}) {continue}
                 if house(p,margin:1.5)==nil && !blocked(p,1.5) && crates.allSatisfy({length(p-$0)>14}){
                     crates.append(p);break
                 }

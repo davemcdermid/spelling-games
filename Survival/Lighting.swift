@@ -48,14 +48,14 @@ struct LightGrid {
                 for row in (first/Self.width)...(last/Self.width) {
                     for column in (first%Self.width)...(last%Self.width) {
                         let i=row*Self.width+column
-                        if house.use == .church {
+                        if house.use == .church || house.use == .mansion {
                             let tile=P(Float(column-Self.half),Float(row-Self.half))*Island.tileSize
                             guard house.contains(tile,margin:1.9) else{continue}
                             let old=cells[i].room
                             if old.z>0 && length_squared(tile-P(old.x,old.y))<=length_squared(tile-center) {continue}
                         }
                         cells[i].room=V(center.x,center.y,house.roof,house.office ? 1:0)
-                        cells[i].ceiling=V(light.x,Building.rise-Building.lightInset,light.y,Building.rise)
+                        cells[i].ceiling=V(light.x,house.storeyHeight-Building.lightInset,light.y,house.storeyHeight)
                     }
                 }
             }

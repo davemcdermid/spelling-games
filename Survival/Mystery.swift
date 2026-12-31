@@ -24,7 +24,7 @@ extension Game {
             for i in 0..<48 {
                 let angle=heading+Float((i+1)/2)*(i%2==0 ? 1:-1)*Float.pi/24
                 let p=pos+P(sin(angle),-cos(angle))*radius
-                if world.inChurchyard(p) || world.inRiver(p,pad:2.4) || length(p)>world.shore(p)-3 || world.house(p,margin:2.6) != nil || world.blocked(p,2.4) {continue}
+                if world.inMansionGarden(p) || world.inChurchyard(p) || world.inRiver(p,pad:2.4) || length(p)>world.shore(p)-3 || world.house(p,margin:2.6) != nil || world.blocked(p,2.4) {continue}
                 if world.guides.contains(where:{length($0.pos-p)<3}) {continue}
                 if remainingBoxes.contains(where:{length(world.crates[$0]-p)<5}) {continue}
                 let index=world.crates.count

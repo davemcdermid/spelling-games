@@ -11,6 +11,7 @@ struct Bag:Equatable {
     var coins=0, guns=1 | (1<<Weapon.grenadeIndex), suits=1, gun=0, suit=0
     private(set) var rounds=Weapon.catalog.map{$0.initial}
     func owns(_ i:Int)->Bool {guns & (1<<i) != 0}
+    mutating func consumeRound(){if !Tuning.debugGame {ammo-=1}}
     mutating func refill(_ i:Int){rounds[i]+=Weapon.catalog[i].pack}
     var ammo:Int {
         get {rounds[gun]}
@@ -362,6 +363,10 @@ class Game {
         landingTime=0;ground=0;pierJump=false;jumpHeight=0;verticalSpeed=0
         activeBox=nil;remainingBoxes.removeAll();fallingBox=nil;nextDrop=Self.dropInterval
         scoped=false; cameraPitch=0; pos=P(0,6); yaw=0; hp=Tuning.Player.startingHP; time=0; hurt=0; cooldown=0; spawn=spawnInterval; kills=0
+        if Tuning.debugGame {
+            bag.guns=(1 << Weapon.catalog.count)-1
+            hp=maxHP
+        }
         foes.removeAll(); mode = .play; keys.removeAll()
     }
     func target(excluding hits:[Int]=[])->Int? {
@@ -376,13 +381,13 @@ class Game {
         if bag.gun==Weapon.grenadeIndex {
             guard grenade==nil else{return}
             grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
-            cooldown=weapon.delay;bag.ammo-=1
+            cooldown=weapon.delay;bag.consumeRound()
             return
         }
         // Only carry time from a cooldown that expired during this frame.
         // Idle time must never accumulate into a burst on the next press.
         cooldown=max(0,weapon.delay-overshoot)
-        bag.ammo-=1;playSound?(weapon.sound)
+        bag.consumeRound();playSound?(weapon.sound)
         var hits=[Int]()
         for _ in 0..<weapon.targets{
             guard let i=target(excluding:hits) else {break}
@@ -475,7 +480,7 @@ class Game {
         let v=forward*(longitudinal+stick.y)+right*(lateral+stick.x)
         let before=pos
         let riding=ride != nil
-        let speed=parachute ? 5:swimming ? 3:pace.speed
+        let speed=Tuning.debugGame ? Tuning.Player.walkSpeed+Tuning.Player.sprintBoost : (parachute ? 5:swimming ? 3:pace.speed)
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
         if !underground {updateDog(dt)}
         world.wander(dt,player:underground || feet>=2 ? nil:pos)
@@ -614,6 +619,7 @@ class Game {
         }
     }
     func takeHit(){
+        if Tuning.debugGame {return}
         hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown
         guard hp==0 else{return}
         if let team=coop {
@@ -674,6 +680,7 @@ class Game {
             if hp>=maxHP {note="Already healthy";return}
             if pay(Tuning.Player.healthPacks[i].cost){hp+=healAmount(i);note="Health now \(hp) / \(maxHP) HP"}
         } else if tab==1 {
+            if Tuning.debugGame {note="Unlimited ammo";return}
             guard bag.owns(i) else{note="Unlock this weapon in a mystery box";return}
             let item=Weapon.catalog[i]
             if pay(item.price){

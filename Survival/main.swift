@@ -225,7 +225,7 @@ class HUD:NSView,GameControls {
         } else if g.mode != .intro {
             rect(16,16,222,48,navy,0.93)
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
-            label("\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
+            label(Tuning.debugGame ? "\(g.weapon.name)  ×∞":"\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
             rect(x-68,16,136,48,navy,0.93);label(clock,x,26,23)
             rect(w-197,16,181,48,navy,0.93);label("\(g.bag.coins) COINS",w-106,29,18,gold)
         }
@@ -244,7 +244,7 @@ class HUD:NSView,GameControls {
             ink(0xffdce3).setStroke();heart.lineWidth=1.5;heart.stroke()
             ink(white).setFill()
             NSBezierPath(ovalIn:NSRect(x:left+18,y:top+17,width:6,height:5)).fill()
-            label("\(g.hp) / \(g.maxHP) HP",left+120,top+7,18)
+            label(Tuning.debugGame ? "∞ HP":"\(g.hp) / \(g.maxHP) HP",left+120,top+7,18)
             rect(left+60,top+35,118,13,0x475669)
             rect(left+60,top+35,118*fraction,13,tint)
         }
@@ -343,7 +343,7 @@ class HUD:NSView,GameControls {
                 }
             }
             if let building=g.world.house(g.pos) {
-                let floor=Int(g.ground/Building.rise)+1
+                let floor=Int(g.ground/building.storeyHeight)+1
                 let level=g.ground>=building.roof ? "ROOFTOP":"FLOOR "+String(floor)
                 rect(x-80,70,160,32,navy)
                 label(level,x,77,15,gold)
@@ -419,6 +419,7 @@ class HUD:NSView,GameControls {
                     label(String(i+2),x-256,top+3,15,gold)
                     WeaponArt.models[i].drawIcon(in:NSRect(x:x-230,y:top+2,width:56,height:20))
                     label(item.name,x-100,top+3,15)
+                    if Tuning.debugGame {label("Unlimited",x+109,top+3,15,mint);continue}
                     label(owned ? "\(g.bag.rounds[i]) left":"Locked",x+20,top+3,14,owned ? mint:0xb4bdc9)
                     label("+\(item.pack)",x+109,top+3,15)
                     label("\(item.price) coins",x+211,top+3,15,gold)
@@ -833,7 +834,39 @@ func test(){
 if CommandLine.arguments.contains("--test-reconnect"){testCoop(live:true,loopback:true);exit(0)}
 if CommandLine.arguments.contains("--test-lan"){testCoop(live:true);exit(0)}
 if CommandLine.arguments.contains("--test-coop"){testCoop();exit(0)}
+#if SURVIVAL_DEBUG
+if CommandLine.arguments.contains("--test"){
+    let debug=Game()
+    debug.testing=true
+    for seed:UInt64 in [1,2] {
+        debug.start(seed:seed)
+        for i in Weapon.catalog.indices {
+            debug.equip(i)
+            precondition(debug.bag.owns(i) && debug.bag.gun==i && debug.bag.ammo>0)
+            let initial=debug.bag.ammo
+            for _ in 0...initial {
+                debug.cooldown=0;debug.grenade=nil;debug.shoot()
+                precondition(debug.cooldown>0 && debug.bag.ammo==initial)
+            }
+            debug.grenade=nil
+        }
+        for _ in 0...debug.maxHP {debug.takeHit()}
+        precondition(debug.hp==debug.maxHP && debug.mode == .play)
+        debug.keys.insert("w")
+        for t:Float in [0,45] {
+            debug.pace.elapsed=t
+            let origin=debug.pos
+            debug.tick(0.05)
+            let expected=(Tuning.Player.walkSpeed+Tuning.Player.sprintBoost)*0.05
+            precondition(abs(length(debug.pos-origin)-expected)<0.001)
+        }
+    }
+    print("Passed debug weapon, unlimited ammo, invulnerability, movement and restart checks")
+    exit(0)
+}
+#else
 if CommandLine.arguments.contains("--test"){test();exit(0)}
+#endif
 let app=NSApplication.shared
 app.setActivationPolicy(.regular)
 guard let gpu=MTLCreateSystemDefaultDevice() else {let alert=NSAlert();alert.messageText="This game requires a Metal GPU.";alert.runModal();exit(1)}
@@ -850,7 +883,7 @@ let window=NSWindow(contentRect:scene.bounds,styleMask:[.titled,.closable,.minia
 window.collectionBehavior.insert(.fullScreenPrimary)
 var displayActivity:NSObjectProtocol?
 window.acceptsMouseMovedEvents=true
-window.title="Spell to Survive"
+window.title=Tuning.debugGame ? "Spell to Survive Debug":"Spell to Survive"
 window.contentMinSize=NSSize(width:780,height:540)
 for view:NSView in [scene,hud] {
     view.frame=window.contentView!.bounds
@@ -1008,6 +1041,13 @@ func drawFrame(){
     }
     if smoke && frames==171 {
         game.pos=game.world.churchCenter+Church.south+P(0,5);game.yaw=0;game.levelView()
+    }
+    if smoke && frames==172 {
+        game.pos=game.world.mansionCenter+P(21,3);game.yaw = -.pi/2;game.aimVertical(0.3)
+    }
+    if smoke && frames==173 {
+        game.pos=game.world.mansionCenter+P(11,0);game.ground=Mansion.rise
+        game.yaw = -.pi/2;game.levelView()
     }
     if smoke && frames==174 {
         game.pos=P(0,20);game.ground=0;game.yaw = .pi/2

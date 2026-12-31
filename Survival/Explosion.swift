@@ -93,7 +93,7 @@ extension Game {
                 if y<=floor+0.2 {
                     detonate(next,floor+0.2);return
                 }
-                if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+Building.rise-0.38 {
+                if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+b.storeyHeight-0.38 {
                     detonate(next,shot.height);return
                 }
             }

@@ -3,6 +3,15 @@ set -eu
 cd "$(dirname "$0")/.."
 bundle=${1:?Missing output bundle}
 words=${2:-}
+name="Spell to Survive"
+identifier=local.spelltosurvive.game
+if [ "${3:-}" = debug ]; then
+    name="$name Debug"
+    identifier="$identifier.debug"
+    set -- -D SURVIVAL_DEBUG -g
+else
+    set --
+fi
 app="$bundle/Contents"
 mkdir -p "$app/MacOS"
 work=$(mktemp -d)
@@ -20,11 +29,11 @@ cat > "$app/Info.plist" <<PLIST
     <key>NSLocalNetworkUsageDescription</key><string>Find and play with teammates on this local network.</string>
 <key>NSBonjourServices</key><array><string>_spellcoop6._tcp</string></array>
 <key>CFBundleExecutable</key><string>Survival</string>
-<key>CFBundleIdentifier</key><string>local.spelltosurvive.game</string>
+<key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleIconFile</key><string>Survive.icns</string>
-<key>CFBundleName</key><string>Spell to Survive</string>
+<key>CFBundleName</key><string>$name</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-swiftc -O -j 8 -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"
+swiftc "$@" -O -j 8 -module-cache-path /tmp/spellcache *.swift iPad/Panel.swift "$work/Words.swift" -o "$app/MacOS/Survival"

@@ -1,6 +1,11 @@
 // Edit here and rebuild. Distances are world units, speeds are units per second,
 // durations are seconds. Keep intervals and multipliers positive.
 enum Tuning {
+    #if SURVIVAL_DEBUG && os(macOS)
+    static let debugGame=true
+    #else
+    static let debugGame=false
+    #endif
     // Maximum samples per pixel for scene edges. Use 1 to disable MSAA.
     static let antialiasingSamples=4
     // Extra unscoped aiming tolerance per unit of distance, horizontally and
