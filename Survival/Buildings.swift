@@ -429,9 +429,16 @@ extension Island {
 extension Game {
     var feet:Float {ground+jumpHeight}
     func jump(){
-        guard !downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil, jumpHeight==0, verticalSpeed==0 else{return}
+        guard !downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil else{return}
+        if canFly {
+            flightRemaining=2
+            parachute=true
+            verticalSpeed=3
+            return
+        }
+        guard jumpHeight==0 && verticalSpeed==0 else{return}
         pierJump=world.onPier(pos) && pos.y>Island.pierEnd-2 && forward.y>0.5
-        verticalSpeed=Tuning.Player.jumpSpeed
+        verticalSpeed=Tuning.Player.jumpSpeed*(bag.powerUps.contains(.highJump) ? sqrt(2):1)
     }
     func walk(_ origin:P,_ displacement:P,_ base:Float,_ lift:Float=0,avoidingFurniture:Bool=false,player:Bool=false,pushing:Bool=false)->(P,Float) {
         var p=origin, floorY=base
@@ -463,6 +470,9 @@ extension Game {
                     p=next
                     continue
                 }
+                // A powered launch must clear the roof before crossing a doorway.
+                if player && flying && floorY==0,let room=world.house(next,margin:0.46),
+                   lift<room.roof+0.72 {continue}
                 // Keep parachutes outside the closed cottage roof and its overhang.
                 if player && lift>2,let home=world.house(next,margin:0.95),!home.roofAccessible {continue}
                 let swimmer=(player || avoidingFurniture) && (abs(next.y-20)<11 || length_squared(next)>90*90)
@@ -537,10 +547,13 @@ extension Game {
             verticalSpeed=4.5
         }
         if verticalSpeed != 0 || jumpHeight>0 {
-            verticalSpeed-=Tuning.Player.gravity*dt
+            // Use the deployed wings during powered ascent, then glide down.
+            let powered=flying ? min(dt,flightRemaining):0
+            flightRemaining=max(0,flightRemaining-dt)
+            verticalSpeed-=Tuning.Player.gravity*(dt-powered)
             if ground==0 && jumpHeight>2 && verticalSpeed<0 {parachute=true}
             if parachute {
-                verticalSpeed=max(-3,verticalSpeed)
+                verticalSpeed=max(-Tuning.Player.descentSpeed,verticalSpeed)
             }
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
             if verticalSpeed<=0 && jumpHeight<=Mansion.railHeight,let house=world.balcony(pos,level:ground) {
@@ -553,12 +566,12 @@ extension Game {
                 pos=Lighthouse.center+clamp(pos-Lighthouse.center,min: -inset,max:inset)
             }
             // A player dropping from a building can land on a stopped car.
-            if ground==0,let vehicle=world.traffic.first(where:{jumpHeight<=$0.height && $0.overlaps(pos)}) {
+            if ground==0,verticalSpeed<=0,let vehicle=world.traffic.first(where:{jumpHeight<=$0.height && $0.overlaps(pos)}) {
                 jumpHeight=vehicle.height
                 verticalSpeed=0;parachute=false
             }
             if parachute {
-                if let roof=world.house(pos,margin:0.45),roof.roofAccessible,jumpHeight<=roof.roof+0.72 {
+                if ground==0,verticalSpeed<=0,let roof=world.house(pos,margin:0.45),roof.roofAccessible,jumpHeight<=roof.roof+0.72 {
                     // Land inside the parapet so the wall cannot pin us against the stairwell.
                     let inset=P(repeating:roof.halfWidth-0.8)
                     pos=roof.center+clamp(pos-roof.center,min: -inset,max:inset)
@@ -574,7 +587,7 @@ extension Game {
                 if jumpHeight>limit {jumpHeight=limit;verticalSpeed=min(0,verticalSpeed)}
             }
             if jumpHeight==0 {
-                verticalSpeed=0;parachute=false;pierJump=false
+                verticalSpeed=0;parachute=false;pierJump=false;flightRemaining=0
                 if swimming {
                     landingTime=0
                     waterMotion=WaterMotion(exitDirection:nil)
@@ -1428,8 +1441,12 @@ extension Island {
         // Keep the wall below the threshold. The interior slab stops at -7.8
         // and the exterior deck starts at the outer face of the wall (-8.3).
         part(0,(deck-0.2)/2,-8,28,deck-0.2,0.6,stone)
-        part(0,deck-0.1,-8.05,3.3,0.2,0.5,cream)
-        part(0,(top+deck+3.2)/2,-8,3.3,wall-3.2,0.6,stone)
+        // Cut the masonry back to the outside of the wooden lining. Only the
+        // lining should expose faces inside the opening, including overhead.
+        let opening:Float=1.65,jamb:Float=0.18,lintel:Float=0.2
+        let cut=opening+jamb,head=deck+3.2+lintel
+        part(0,deck-0.1,-8.05,2*cut,0.2,0.5,cream)
+        part(0,(top+head)/2,-8,2*cut,top-head,0.6,stone)
         part(0,deck-0.17,-10.3,2*edge+0.3,0.34,4,cream)
         part(0,deck-0.27,-10.315,2*edge+0.36,0.08,4.03,slate)
         part(0,deck+0.94,-end,2*edge,0.12,0.14,wood)
@@ -1438,8 +1455,8 @@ extension Island {
             part(Float(i)*edge/16,deck+0.52,-end,0.065,0.8,0.065,slate)
         }
         for side:Float in [-1,1] {
-            part(side*7.825,deck+(wall-0.2)/2,-8,12.35,wall+0.2,0.6,stone)
-            part(side*1.74,deck+1.6,-8,0.18,3.2,0.78,wood)
+            part(side*(14+cut)/2,deck+(wall-0.2)/2,-8,14-cut,wall+0.2,0.6,stone)
+            part(side*(opening+jamb/2),deck+1.6,-8,jamb,3.2,0.78,wood)
             part(side*edge,deck+0.94,-10.10,0.14,0.12,3.68,wood)
             part(side*edge,deck+0.14,-10.10,0.09,0.08,3.68,slate)
             for i in 2...11 where i != 6 {
@@ -1450,7 +1467,7 @@ extension Island {
                 part(side*edge,deck+1.04,z,0.24,0.1,0.24,gold)
             }
         }
-        part(0,deck+3.3,-8,3.66,0.2,0.78,wood)
+        part(0,head-lintel/2,-8,2*cut,lintel,0.78,wood)
         part(0,(top+3.2)/2,8,28,top-3.2,0.6,stone)
         for s:Float in [-1,1] {
             part(s*14,top/2,0,0.6,top,16,stone)
@@ -1535,7 +1552,10 @@ extension Island {
                     part(s*14,y+2.25,z,0.66,2.5,3,slate)
                     part(s*14,y+2.25,z,0.7,2.2,2.7,0x5ba6bf,5)
                 }
-                for x:Float in [-11,-7,-3.8,3.8,7,11] {
+                // Leave the entire sill clear of the partitions at ±6 and
+                // the front portico columns. Rear windows flank the balcony.
+                let inner:Float=s>0 ? 4.1:3.8
+                for x:Float in [-11.8,-8.2,-inner,inner,8.2,11.8] {
                     part(x,y+2.25,s*8,2.36,2.66,0.66,slate)
                     part(x,y+2.25,s*8,2.08,2.38,0.7,0x5ba6bf,5)
                     part(x,y+2.25,s*8,0.1,2.4,0.74,cream)

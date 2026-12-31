@@ -131,8 +131,9 @@ class Scene:MTKView {
         if let grenade=g.grenade,(grenade.height<0)==g.underground {grenade.draw(into:&boxes)}
         func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil,mate:Teammate?=nil,teamColour:Int?=nil,fallenFor:Float?=nil){
             let skin=look?.skin ?? 0xffbb80
-            let suit=mate?.suit ?? g.bag.suit
-            let shirt=guide?.color ?? look?.shirt ?? Skin.catalog[suit].color
+            let powers=mate?.powerUps ?? g.bag.powerUps
+            let boots = !enemy && guide==nil && powers.contains(.highJump)
+            let shirt=guide?.color ?? look?.shirt ?? Bag.shirtColor
             let dark=0x192744
             let stride=g.strideDistance/1.45+(g.leftFoot ? 0:1)
             let phase:Float
@@ -196,6 +197,7 @@ class Scene:MTKView {
                     limb(x,P(0.8,0),knee,0.34,0x294878)
                     limb(x,knee,foot,0.3,0x294878)
                     part(x,foot.x,foot.y-0.06,0.4,0.23,0.52,dark,0.07)
+                    if boots {PlayerGear.springBoot(x,foot,0,part)}
                 } else if climbing || air>0 || landing>0 {
                     let high:Float=(1-side*reach)*0.5
                     let lead:Float=side*(0.13+0.08*tanh(g.verticalSpeed/4))
@@ -205,11 +207,13 @@ class Scene:MTKView {
                     limb(x,P(0.8,0),knee,0.34,0x294878)
                     limb(x,knee,ankle,0.3,0x294878)
                     part(x,ankle.x,ankle.y-0.06,0.4,0.23,0.52,dark,0.07)
-                    part(x,ankle.x-0.1,ankle.y-0.06,0.41,0.08,0.54,0xecf2fa)
+                    if boots {PlayerGear.springBoot(x,ankle,0,part)}
+                    else {part(x,ankle.x-0.1,ankle.y-0.06,0.41,0.08,0.54,0xecf2fa)}
                 } else {
                     part(x,0.45,-sin(step)*0.31,0.386,0.64,0.42,0x294878,0.065,step)
                     part(x,0.14,-sin(step)*0.6-0.06,0.4,0.23,0.56,dark,0.07,step)
-                    part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)
+                    if boots {PlayerGear.springBoot(x,P(0.14,-sin(step)*0.6),step,part)}
+                    else {part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)}
                 }
                 let arm=side*0.55
                 if falling {
@@ -318,54 +322,14 @@ class Scene:MTKView {
                 // Headtorch sits above the brim on every player outfit.
                 part(0,2.15,-0.44,0.34,0.23,0.21,dark,0.06)
                 part(0,2.15,-0.56,0.23,0.16,0.06,0xffdb86,0.03,0,7)
-                switch suit {
-                case 3:
-                    for side:Float in [-1,1] {
-                        let tilt=side*0.23+0.12*sin(phase)
-                        part(side*0.21,2.49,0,0.24,0.68,0.18,0xfff5f3,0.085,tilt)
-                        part(side*0.21,2.5,0.083,0.12,0.5,0.056,0xff89c8,0.028,tilt)
-                    }
-                    part(0,0.87,0.38,0.39,0.39,0.39,0xfffafa,0.19)
-                case 4:
-                    part(0,2.04,0,0.94,0.13,0.91,0x51fff9,0.06,0,4)
-                    for side:Float in [-1,1] {
-                        let x=side*0.25
-                        part(x,1.18,0.42,0.36,0.82,0.38,dark,0.16)
-                        part(x,1.22,0.42,0.38,0.19,0.4,0x39efff,0.09,0,4)
-                        part(x,0.76,0.42,0.32,0.16,0.32,0x949fb8)
-                        part(x,0.61,0.42,0.18,0.22+abs(swing)*0.55,0.18,0x50fbff,0.08,0,4)
-                    }
-                case 5:
-                    part(0,2.29,0,0.94,0.19,0.93,0xffba19)
-                    for i in -1...1 {
-                        for side:Float in [-1,1] {
-                            part(Float(i)*0.37,2.47,side*0.38,0.17,i==0 ? 0.39:0.26,0.17,0xffda45)
-                        }
-                    }
-                    part(0,2.32,0.48,0.14,0.15,0.08,0x37ebff)
-                    let tilt:Float = -0.21+0.07*sin(phase)
-                    part(0,0.99,0.45,0.97,1.11,0.11,0xc21e42,0.04,tilt)
-                    part(0,0.49,0.56,0.98,0.12,0.13,0xffca2d,0.04,tilt)
-                    part(0,1.11,0.52,0.26,0.26,0.1,0xffca2d)
-                case 6:
-                    for side:Float in [-1,1] {
-                        part(side*0.33,2.37,0,0.18,0.45,0.19,0xffaf32,0.085,0.34)
-                        for i in 0...4 where !g.parachute {
-                            let t=Float(i)
-                            let z:Float=0.37+t*(0.068+0.04*sin(g.time*4))
-                            let y:Float=1.47+t*0.105
-                            part(side*(0.33+t*0.16),y-0.33,z,0.185,0.91-t*0.11,0.1,0x9625e6,0.04)
-                            part(side*(0.33+t*0.16),y+0.13-t*0.055,z,0.2,0.12,0.14,0x42fffa,0.04,0,4)
-                        }
-                    }
-                    for i in 0...3 {part(0,0.86+Float(i)*0.23,0.37,0.15,0.17,0.23,0xff70ea,0.06,0,4)}
-                default:
-                    part(0,1.115,0.36,0.69,0.72,0.36,0x843918,0.093)
-                    part(0,1.17,0.4,0.635,0.64,0.35,0xff9227,0.085)
-                    part(0,1,0.585,0.49,0.29,0.12,0xffb037,0.052)
-                    part(0,1.32,0.583,0.19,0.16,0.04,0xfff3cf)
-                    part(0,1.32,0.61,0.09,0.09,0.025,shirt)
-                }
+                // A fixed harness anchors the gear, even when all seven pieces are worn.
+                part(0,1.115,0.36,0.69,0.72,0.36,0x843918,0.093)
+                part(0,1.17,0.4,0.635,0.64,0.35,0xff9227,0.085)
+                part(0,1,0.585,0.49,0.29,0.12,0xffb037,0.052)
+                part(0,1.32,0.583,0.19,0.16,0.04,0xfff3cf)
+                part(0,1.32,0.61,0.09,0.09,0.025,shirt)
+                PlayerGear.draw(powers,open:mate?.parachute ?? g.parachute,
+                                thrust:falling ? 0:(mate?.boosterThrust ?? g.boosterThrust),time:g.time,part:part)
                 if !falling && !(mate?.swimming ?? swimming) && !exiting && !(mate?.climbing ?? (g.ladder != nil)) {
                     g.drawWeapon(at:p,elevation:bob,mate:mate,into:&boxes)
                 }
@@ -401,6 +365,9 @@ class Scene:MTKView {
                 let elapsed=team.fallTime[team.slot(id)]
                 let settle=smoothProgress((elapsed ?? 0)/0.48)
                 let base=mate.feet+(mate.ground-mate.feet)*settle
+                if mate.parachute==true && elapsed==nil {
+                    g.drawParachute(at:mate.pos,feet:mate.feet,yaw:mate.yaw,canopy:mate.powerUps.canopy,into:&boxes)
+                }
                 person(mate.pos,mate.yaw,false,false,0,base,climbing:mate.climbing,mate:mate,teamColour:team.colour(team.slot(id)),fallenFor:elapsed)
             }
         }
@@ -537,6 +504,85 @@ extension Game {
             if y<0.12 || y<(world.house(p)?.roof ?? 0) {continue}
             let size:Float=snow ? 0.055:0.1
             boxes.append(Box(p,y,size,snow ? size:0.035,size,color,wave,material:snow ? 4:0,pitch:wave*1.6))
+        }
+    }
+}
+
+// Parts use the same local space and fall animation as the character.
+enum PlayerGear {
+    typealias DrawPart=(Float,Float,Float,Float,Float,Float,Int,Float,Float,Float)->Void
+    // Follow each animated ankle. The piston and its rings sit behind the heel.
+    static func springBoot(_ x:Float,_ ankle:P,_ tilt:Float,_ part:DrawPart){
+        func piece(_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ glow:Float=0){
+            part(x,ankle.x+y*cos(tilt)-z*sin(tilt),ankle.y-0.06+y*sin(tilt)+z*cos(tilt),
+                 w,h,d,color,0.025,tilt,glow)
+        }
+        let lime=PowerUp.highJump.info.color
+        piece(-0.085,0,0.405,0.09,0.66,lime,4)
+        piece(0.04,-0.23,0.405,0.16,0.18,0x24785f)
+        piece(0.15,0.29,0.11,0.39,0.1,0x35445d)
+        for i in 0..<3 {piece(0.03+Float(i)*0.1,0.29,0.22,0.048,0.2,lime)}
+        piece(0.32,0.13,0.405,0.09,0.53,0x24785f)
+    }
+    static func draw(_ powers:Set<PowerUp>,open:Bool,thrust:Float,time:Float,part:DrawPart){
+        let navy=0x192744,gold=0xffc128
+        if powers.contains(.swim) {
+            // Mask strap and a breathing tube above the right ear.
+            part(0,1.86,0,0.84,0.085,0.75,0x147f90,0.035,0,0)
+            part(0.46,2.08,0.08,0.1,0.69,0.11,0x21c7e5,0.04,0,0)
+            part(0.46,2.45,0.08,0.14,0.13,0.15,0xff752b,0.04,0,0)
+            part(0.46,1.72,-0.11,0.1,0.11,0.46,0x21c7e5,0.04,0,0)
+        }
+        if powers.contains(.rapidFire) {
+            part(0,0.79,0,0.94,0.18,0.6,0xc53b21,0.04,0,0)
+            for side:Float in [-1,1] {
+                for i in 0..<3 {
+                    let x=side*(0.26+Float(i)*0.105)
+                    part(x,0.81,0.32,0.085,0.21,0.1,0xff722e,0.02,0,0)
+                    part(x,0.94,0.32,0.08,0.07,0.09,0xffdf72,0.03,0,0)
+                }
+            }
+        }
+        if powers.contains(.glide) {
+            part(0,1.51,0,0.91,0.17,0.71,0x853de2,0.07,0,0)
+            part(-0.4,1.55,0.32,0.26,0.24,0.25,0xf397ff,0.1,0,0)
+            for i in 0..<8 {
+                let t=Float(i)/7
+                let y=1.54+t*(0.14*sin(6*time-t*5)-0.24)
+                part(-0.42-t*0.45,y,0.4+t*0.91,0.23,0.095,0.19,
+                     i==6 ? 0xffed94:0xb286ff,0.035,0,0)
+            }
+        }
+        if powers.contains(.shield) {
+            // Tapered gold shield with a turquoise sun, fixed to the pack.
+            for i in 0..<5 {
+                let t=Float(i)
+                part(0,1.38-t*0.126,0.68,0.76-t*t*0.033,0.14,0.11,gold,0.035,0,0)
+            }
+            part(0,1.23,0.75,0.45,0.41,0.07,0xb65418,0.08,0,0)
+            part(0,1.23,0.8,0.29,0.29,0.09,0x37ebff,0.13,0,4)
+        }
+        for side:Float in [-1,1] {
+            if powers.contains(.sprint) {
+                let x=side*0.49
+                part(x,1.03,0.47,0.24,0.57,0.28,navy,0.1,0,0)
+                part(x,1.12,0.47,0.26,0.14,0.3,0x39efff,0.055,0,4)
+                part(x,0.76,0.47,0.25,0.13,0.27,0x949fb8,0.04,0,0)
+                if thrust>0 {
+                    let flame=thrust*(0.41+0.07*sin(time*28))
+                    part(x,0.71-flame/2,0.47,0.16,flame,0.17,0x50fbff,0.07,0,4)
+                }
+            }
+            if powers.contains(.flight) && !open {
+                // Fold the wings outboard of the pack until takeoff.
+                for i in 0...5 {
+                    let t=Float(i)
+                    let z:Float=0.32+t*(0.04+0.02*sin(time*4))
+                    let y:Float=1.47+t*0.105
+                    part(side*(0.38+t*0.16),y-0.23,z,0.18,0.68-t*0.075,0.1,0x9625e6,0.04,0,0)
+                    part(side*(0.38+t*0.16),y+0.1-t*0.038,z,0.2,0.11,0.14,0xff70ea,0.04,0,4)
+                }
+            }
         }
     }
 }

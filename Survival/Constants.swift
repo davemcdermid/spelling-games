@@ -23,7 +23,7 @@ enum Tuning {
         ]
         static let walkSpeed:Float=5, sprintBoost:Float=3, accelerationTime:Float=4
         static let sprintDuration:Float=30, paceCycle:Float=60
-        static let jumpSpeed:Float=7.7, gravity:Float=18
+        static let jumpSpeed:Float=7.7, gravity:Float=18, descentSpeed:Float=3
         static let turnSpeed:Float=2.6, mouseSensitivity:Float=0.006
         static let tiltDegrees:Float=20, tiltSensitivity:Float=0.55
     }
@@ -65,15 +65,22 @@ extension Weapon {
     ]
 }
 
-// Keep existing inventory indices stable. Append new entries at the end.
-extension Skin {
-    static let catalog=[
-        Skin("Ocean",0,0x248ee5,"Blue cap"),
-        Skin("Ember",10,0xf25a29,"Orange cap"),
-        Skin("Orchid",10,0xaa56ed,"Violet cap"),
-        Skin("Moon Rabbit",25,0xff7cab,"Floppy ears & tail"),
-        Skin("Neon Pilot",40,0x127083,"Twin rocket pack"),
-        Skin("Sun King",60,0x972347,"Gold crown & cape"),
-        Skin("Star Dragon",90,0x5426bc,"Horns & glowing wings")
-    ]
+// Raw values also identify the associated canopy in co-op messages.
+enum PowerUp:Int,CaseIterable,Codable {
+    case swim,rapidFire,glide,highJump,sprint,shield,flight
+    var info:(name:String,price:Int,color:Int,detail:String) {
+        switch self {
+        case .swim:return ("Reef Snorkel",10,0x21c7e5,"Swim 25% faster")
+        case .rapidFire:return ("Ember Belt",20,0xff722e,"Fire 20% faster")
+        case .glide:return ("Glider Scarf",30,0xb286ff,"Glide 60% faster")
+        case .highJump:return ("Spring Boots",40,0xa6fa42,"Jump twice as high")
+        case .sprint:return ("Jet Boosters",50,0x39efff,"Sprint 50% faster")
+        case .shield:return ("Sun Shield",75,0xffc128,"Block a hit every 12s")
+        case .flight:return ("Dragon Wings",100,0xf470ec,"Jump again to fly for 2s")
+        }
+    }
+}
+extension Set where Element==PowerUp {
+    // Accessories stack, but only deploy one canopy at a time.
+    var canopy:PowerUp {self.max(by:{$0.rawValue<$1.rawValue}) ?? .swim}
 }

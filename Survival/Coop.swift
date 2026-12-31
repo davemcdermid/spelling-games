@@ -6,14 +6,22 @@ struct Teammate:Codable {
     let pos:P, feet:Float, yaw:Float, underground:Bool
     let gun:Int, suit:Int, cooldown:Float, firing:Bool, scoped:Bool, swimming:Bool
     let ground:Float, sewerAccess:P, riding:Bool, climbing:Bool
+    // Retain the old suit field so older clients can display a single canopy.
+    private let upgrades:Set<PowerUp>?
+    var powerUps:Set<PowerUp> {upgrades ?? Set(PowerUp.allCases.filter{$0.rawValue==suit})}
+    let boosterThrust:Float?
+    let parachute:Bool? // Older peers omit this field.
     init(_ g:Game){
-        gun=g.bag.gun;suit=g.bag.suit;cooldown=g.cooldown
+        boosterThrust=g.boosterThrust
+        upgrades=g.bag.powerUps
+        parachute=g.parachute
+        gun=g.bag.gun;suit=g.bag.powerUps.canopy.rawValue;cooldown=g.cooldown
         firing=g.keys.contains(" ");scoped=g.scoped;swimming=g.swimming
         pos=g.pos;feet=g.feet;yaw=g.yaw;underground=g.underground
         ground=g.ground;sewerAccess=g.sewerAccess;riding=g.ride != nil;climbing=g.ladder != nil
     }
     var valid:Bool {
-        Weapon.catalog.indices.contains(gun) && Skin.catalog.indices.contains(suit) &&
+        Weapon.catalog.indices.contains(gun) && PowerUp(rawValue:suit) != nil &&
         length(pos)<1000 && abs(feet)<500 && yaw.isFinite && abs(ground)<500 && Sewer.covers.contains(sewerAccess)
     }
     var surfaceGoal:P {underground ? sewerAccess:pos}
@@ -72,20 +80,20 @@ final class Coop {
         guard let target=reviveTarget,let g=controls?.g else{return nil}
         if buyingRevive {return "Reviving…"}
         let name="P"+String(target+1)
-        if g.bag.coins<Self.reviveCost {return name+" down • Spell for "+String(Self.reviveCost-g.bag.coins)+" more"}
+        if g.bag.spendingBalance<Self.reviveCost {return name+" down • Spell for "+String(Self.reviveCost-g.bag.coins)+" more"}
         return "Revive "+name+" • "+String(Self.reviveCost)+" coins"
     }
     func revive(){
         guard let g=controls?.g,g.hp>0,g.mode == .play,!buyingRevive,
-              g.bag.coins>=Self.reviveCost,let target=reviveTarget,let token=fallen[target] else{return}
+              g.bag.spendingBalance>=Self.reviveCost,let target=reviveTarget,let token=fallen[target] else{return}
         pending=token
-        request(.revive(token,g.bag.coins))
+        request(.revive(token,g.bag.spendingBalance))
     }
     private func applyRevive(_ token:UUID,payer:Int){
         guard let g=controls?.g,let target=fallen.first(where:{$0.value==token})?.key else{return}
         fallen[target]=nil;health[target]=Tuning.Player.startingHP
         if pending==token {
-            if player==payer {g.bag.coins-=Self.reviveCost}
+            if player==payer {g.bag.spend(Self.reviveCost)}
             pending=nil
         }
         if player==target {
@@ -175,7 +183,7 @@ final class Coop {
         health=Dictionary(uniqueKeysWithValues:(0..<count).map{($0,Tuning.Player.startingHP)})
         running=true
         guard let g=controls?.g else{return}
-        g.start(seed:seed)
+        g.startRun(seed:seed)
         g.pos.x += [0,1.5,-1.5,3][slot] as Float
     }
     func request(_ message:CoopMessage){
@@ -692,6 +700,10 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         precondition(Set(Coop.colours).count==4)
         for i in devices.indices {
             precondition(teams[i].player==i && teams[i].health.count==4)
+            let player=devices[i].g
+            precondition(Teammate(player).parachute==true)
+            for _ in 0..<61 {player.advancePlayer(.zero,1.0/30)}
+            precondition(!player.parachute && player.feet==0)
             devices[i].g.hp=10+i
         }
         devices[2].g.takeHit()
@@ -770,10 +782,14 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     a.handle("return")
     waitUntil{guest.running}
     precondition(a.g.world.seed==b.g.world.seed)
+    precondition(a.g.parachute && b.g.parachute)
+    for _ in 0..<61 {a.g.advancePlayer(.zero,1.0/30);b.g.advancePlayer(.zero,1.0/30)}
+    precondition(a.g.feet==0 && b.g.feet==0)
     a.g.hp=18;b.g.hp=23
     waitUntil{host.health[1]==23 && guest.health[0]==18}
     interrupt(guest)
     b.g.bag.gun=3;b.g.yaw=1.4
+    b.g.bag.powerUps=[.swim,.rapidFire,.glide]
     a.handle("b");a.g.tick(0.1);b.g.tick(0.1)
     precondition(a.g.mode == .shop && a.g.time>0)
     b.handle("esc")
@@ -790,6 +806,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     a.g.tick(0.1)
     waitUntil{b.g.foes.count==1 && host.teammates.count==1}
     let mate=host.teammates.values.first!
+    precondition(mate.powerUps==b.g.bag.powerUps && a.g.bag.powerUps.isEmpty)
     precondition(mate.gun==3 && mate.yaw==b.g.yaw && a.g.bag.gun==0)
     var remote=[Box](),local=[Box]()
     a.g.drawWeapon(at:mate.pos,elevation:0,mate:mate,into:&remote)

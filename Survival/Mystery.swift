@@ -1,12 +1,5 @@
 import simd
 
-struct Skin {
-    let name:String, price:Int, color:Int, detail:String
-    init(_ name:String,_ price:Int,_ color:Int,_ detail:String){
-        self.name=name;self.price=price;self.color=color;self.detail=detail
-    }
-
-}
 extension Game {
     var lockedGuns:[Int] {Weapon.catalog.indices.filter{bag.guns & (1<<$0)==0}}
     static let dropInterval=Tuning.dropInterval, descent=Tuning.dropDuration

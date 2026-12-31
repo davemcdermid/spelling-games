@@ -1,17 +1,179 @@
 import simd
+private func checkMansionOpenings(_ world:Island){
+    let home=world.buildings.first{$0.use == .mansion}!
+    var panes=0,jambs=0,lintels=0
+    for box in world.blocks {
+        let p=home.local(P(box.center.x,box.center.z))
+        // The mansion faces west, so local width runs along world Z.
+        let half=P(box.size.z,box.size.x)/2
+        if box.style.y==5 && home.contains(P(box.center.x,box.center.z),margin:0.5) {
+            panes+=1
+            let extent=abs(p.y)==8 ? P(1.33,0.5):P(0.35,1.5)
+            for (center,size) in Mansion.walls {
+                let gap=simd_abs(p-center)-size/2-extent
+                precondition(max(gap.x,gap.y)>0.05,"Window trim intersects a partition at \(p)")
+            }
+        }
+        // Count visible faces at the jambs and soffit. Two materials in the
+        // same plane flicker even when the door is perfectly passable.
+        guard abs(p.y+8)<half.y else{continue}
+        let low=box.center.y-box.size.y/2,high=box.center.y+box.size.y/2
+        if low<home.storeyHeight+1.6 && high>home.storeyHeight+1.6 &&
+            abs(abs(p.x)-half.x-1.65)<0.001 {jambs+=1}
+        if abs(p.x)<half.x && abs(low-home.storeyHeight-3.2)<0.001 {lintels+=1}
+    }
+    precondition(panes==33 && jambs==2 && lintels==1)
+    print("Passed mansion window clearance and balcony doorway checks")
+}
+
+func checkBoosterCycle(_ g:Game){
+    precondition(g.bag.powerUps.contains(.sprint))
+    g.pace=Pace()
+    for second in 0..<120 {
+        switch second%60 {
+        case 0,34...59:precondition(g.movementSpeed==5 && g.boosterThrust==0)
+        case 2,32:precondition(g.movementSpeed==8.5 && g.boosterThrust==0.5)
+        case 4...30:precondition(g.movementSpeed==12 && g.boosterThrust==1)
+        default:break
+        }
+        g.pace.advance(1)
+    }
+    g.pace.advance(10)
+    g.pace.movingTime=0
+    precondition(g.movementSpeed==5)
+    g.pace=Pace()
+    print("Passed two boosted walk/run cycles and acceleration from rest")
+}
+
+private func testPowerUps(){
+    let g=Game()
+    g.testing=true
+    g.start(seed:1)
+    g.tab=2
+    g.bag.coins=PowerUp.allCases.reduce(0){$0+$1.info.price}
+    func purchase(_ item:PowerUp){
+        let before=g.bag
+        g.buy(item.rawValue)
+        precondition(g.bag.powerUps==before.powerUps.union([item]))
+        precondition(g.bag.coins==before.coins-(before.powerUps.contains(item) ? 0:item.info.price))
+    }
+    g.pos=P(16,20)
+    precondition(g.swimming && g.movementSpeed==3)
+    purchase(.swim)
+    purchase(.rapidFire)
+    precondition(g.movementSpeed==3.75)
+    g.pos=P(0,6)
+    g.shoot()
+    precondition(abs(g.cooldown*1.2-g.weapon.delay)<0.001)
+    purchase(.glide)
+    g.parachute=true
+    precondition(g.movementSpeed==8)
+    g.parachute=false
+    purchase(.highJump)
+    g.jump()
+    var peak:Float=0
+    for _ in 0..<180 {
+        g.advancePlayer(.zero,1.0/60)
+        peak=max(peak,g.feet)
+    }
+    precondition(peak>3 && g.feet==0)
+    purchase(.sprint)
+    checkBoosterCycle(g)
+    g.pace.advance(5)
+    precondition(g.movementSpeed==12)
+    g.parachute=true
+    precondition(g.movementSpeed==8 && g.boosterThrust==0)
+    g.parachute=false
+    g.pos=P(16,20)
+    precondition(g.movementSpeed==3.75 && g.boosterThrust==0)
+    g.pos=P(0,6)
+    purchase(.shield)
+    let hp=g.hp
+    g.takeHit()
+    precondition(g.hp==hp && g.shieldReadyAt==12)
+    purchase(.swim);purchase(.shield)
+    g.time=3;g.takeHit()
+    precondition(g.hp==hp-Tuning.Enemies.damage)
+    g.time=12;g.takeHit()
+    precondition(g.hp==hp-Tuning.Enemies.damage && g.shieldReadyAt==24)
+    purchase(.flight)
+    precondition(g.bag.coins==0)
+    g.pos=g.world.mansionCenter
+    precondition(!g.canFly)
+    g.pos=P(0,6)
+    g.jump()
+    precondition(!g.flying && g.verticalSpeed>Tuning.Player.jumpSpeed)
+    g.advancePlayer(.zero,0.1)
+    precondition(g.canFly)
+    g.jump()
+    precondition(g.flying && g.parachute && g.movementSpeed==10)
+    let home=g.world.buildings.first{$0.use == .mansion}!
+    let entrance=home.point(P(0,9.5))
+    let approach=g.walk(entrance,-home.front*3,0,0.5,player:true)
+    precondition(!home.contains(approach.0))
+    for _ in 0..<30 {g.advancePlayer(.zero,1.0/30)}
+    g.jump()
+    for _ in 0..<31 {g.advancePlayer(.zero,1.0/30)}
+    precondition(!g.flying && g.parachute && g.feet>5.9)
+    for _ in 0..<100 {g.advancePlayer(.zero,1.0/30)}
+    precondition(!g.flying && !g.parachute && g.feet==0)
+    precondition(g.bag.powerUps==Set(PowerUp.allCases))
+    precondition(Teammate(g).powerUps==g.bag.powerUps && g.shieldStatus != nil)
+    func parts(_ powers:Set<PowerUp>)->Int {
+        var count=0
+        let capture:PlayerGear.DrawPart={_,_,_,w,h,d,_,_,_,_ in
+            precondition(w>0 && h>0 && d>0)
+            count+=1
+        }
+        PlayerGear.draw(powers,open:false,thrust:0,time:0,part:capture)
+        if powers.contains(.highJump) {
+            for x:Float in [-0.205,0.205] {PlayerGear.springBoot(x,P(0.14,0),0.3,capture)}
+        }
+        return count
+    }
+    let counts=PowerUp.allCases.map{parts([$0])}
+    precondition(counts.allSatisfy{$0>0} && parts(g.bag.powerUps)==counts.reduce(0,+))
+    g.startRun(seed:1)
+    precondition(g.bag.powerUps.isEmpty && g.shieldReadyAt==0 && !g.flying)
+    print("Passed stackable power-ups, equipment, recharge and round reset checks")
+}
+
 func testExploration(){
+    testPowerUps()
+    do {
+        let drop=Game()
+        drop.testing=true
+        for fps in [30,60,120] {
+            drop.startRun(seed:1)
+            let origin=drop.pos,dt=1/Float(fps)
+            precondition(drop.parachute && drop.feet==6 && drop.cameraDistance()>1.85)
+            drop.mode = .pause;drop.tick(dt)
+            precondition(drop.feet==6)
+            drop.mode = .play
+            if fps==60 {drop.keys.insert("w")}
+            for _ in 0..<fps {drop.tick(dt)}
+            precondition(drop.parachute && abs(drop.feet-3)<0.01)
+            if fps==60 {precondition(drop.pos.y<origin.y-4);drop.keys.removeAll()}
+            for _ in 0...fps {drop.tick(dt)}
+            precondition(!drop.parachute && drop.feet==0 && drop.verticalSpeed==0)
+            if fps != 60 {precondition(drop.pos==origin)}
+            drop.jump()
+            precondition(drop.verticalSpeed>0)
+        }
+        print("Passed parachute start, steering, pause and landing checks")
+    }
     do {
         let flyer=Game()
         flyer.parachute=true;flyer.jumpHeight=9;flyer.yaw=0.7
         var palettes=Set<Set<Int>>()
-        for suit in Skin.catalog.indices {
-            flyer.bag.suit=suit
+        for power in PowerUp.allCases {
+            flyer.bag.powerUps=[power]
             var gear=[Box]()
             flyer.drawGear(into:&gear)
             precondition(!gear.isEmpty && gear.allSatisfy{$0.center.y>flyer.feet && $0.size.x>0 && $0.size.y>0 && $0.size.z>0})
             palettes.insert(Set(gear.map{Int($0.size.w)}))
         }
-        precondition(palettes.count==Skin.catalog.count)
+        precondition(palettes.count==PowerUp.allCases.count)
         flyer.parachute=false
         var landed=[Box]()
         flyer.drawGear(into:&landed)
@@ -487,6 +649,7 @@ func testExploration(){
             precondition((lamp.x<0 ? cell.left:cell.right)==lamp)
         }
     }
+    checkMansionOpenings(menu.world)
     let fixtures=menu.world.blocks.filter{$0.style.y==7}
     for house in menu.world.buildings {
         let sample=house.use == .church ? house.center+P(5,0):house.center+P(5.6,-5.6)

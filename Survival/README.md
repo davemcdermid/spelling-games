@@ -1,6 +1,6 @@
 # Spell to Survive
 
-Open the app on an Apple silicon Mac and press Return. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. An east–west river separates the city from the villages. Cross on the red main avenue bridge or follow the riverbank paths to the purple bridge 168 units west or the teal bridge 168 units east. Both players and zombies use the bridges. The southern road ends at a fishing pier. Face out to sea at the tip and jump to dive in. Swim along either side to return to the beach. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. Press **M** during play or tap the left-side iPad radar to pause and see the full island with north at the top. Press **M** or **Esc**, or tap **Back to island**, to resume. The mint arrow points ahead. Red dots show zombies and gold question marks show supplies. Blue-grey buildings are towers and tan buildings are cottages. Mint marks show their entrances. Look for blue rings at fountains, striped market stalls, a lighthouse, a pier and purple diamonds at forest relics. Blue water and tan bridges mark the river crossings.
+Open the app on an Apple silicon Mac and press Return. You parachute in for about two seconds. Steer with the movement controls or let yourself land on the main road. Survive as long as possible. Follow the main road past the fountains and traffic lights to the northern lighthouse. An east–west river separates the city from the villages. Cross on the red main avenue bridge or follow the riverbank paths to the purple bridge 168 units west or the teal bridge 168 units east. Both players and zombies use the bridges. The southern road ends at a fishing pier. Face out to sea at the tip and jump to dive in. Swim along either side to return to the beach. Look for fruit stalls between the village cottages on both sides of the island. The camera pulls in near obstacles and temporarily switches to first person in tight spaces. The radar rotates with you. Press **M** during play or tap the left-side iPad radar to pause and see the full island with north at the top. Press **M** or **Esc**, or tap **Back to island**, to resume. The mint arrow points ahead. Red dots show zombies and gold question marks show supplies. Blue-grey buildings are towers and tan buildings are cottages. Mint marks show their entrances. Look for blue rings at fountains, striped market stalls, a lighthouse, a pier and purple diamonds at forest relics. Blue water and tan bridges mark the river crossings.
 
 Open Settings from the start or pause screen. Easy allows up to 12 zombies and increases the time between spawns by 50%. Medium keeps the original pacing and 25-zombie limit. Hard allows up to 40 and shortens the interval by 30%. Lowering the limit leaves existing zombies in play. Word length shows a blank for each remaining letter, including in mystery boxes. Sound effects can be muted while spoken prompts stay on. Settings are saved on this device and restored when you reopen the game.
 
@@ -24,7 +24,7 @@ Enter the lighthouse from the main road. Turn right inside and follow the spiral
 
 Four gold rings on the city radar mark manholes. Stand on a cover and press **Z** or tap **Enter sewer** to descend. Follow the tunnel map to any ladder and press **Z** or tap **Climb out** to return to the street. The tunnels follow the main city streets. Zombies can climb down after you and follow you back up. You can shoot and throw grenades underground. The dog waits above ground.
 
-Gold platforms on the back corners of city roofs mark zip lines across the main road. Stand on the higher platform and press **Z** or tap **Ride zip line** to ride downhill. Jump over a roof railing to leave the building. A parachute opens automatically when you start falling from height. Steer with the movement controls until you land. Ocean uses a blue striped canopy, Ember a flame glider, Orchid butterfly wings, Moon Rabbit a bunny parachute, Neon Pilot a rocket glider, Sun King golden feathered wings and Star Dragon glowing dragon wings. All seven steer and descend the same way.
+Gold platforms on the back corners of city roofs mark zip lines across the main road. Stand on the higher platform and press **Z** or tap **Ride zip line** to ride downhill. Jump over a roof railing to leave the building. A parachute opens automatically when you start falling from height. Steer with the movement controls until you land. The most expensive power-up you own determines the canopy design. All your gear stays active.
 
 ## iPad
 
@@ -44,10 +44,10 @@ The first zombie starts climbing out of the ground after five seconds of active 
 - Hold F to use the scope (4× on the sniper rifle, 2× on other guns). In the scope, move the mouse or slide one finger in any direction or use I/K to aim up/down and Q/E to turn. R levels the scope. Release F to leave the scope and reset its tilt. The red sight dot grows when a zombie is on target. The scope slows turning for precision and only hits targets under the crosshair.
 - Hold Space to shoot. A red health bar marks your target and amber bars show other injured zombies. Each zombie starts with 10 HP. The pistol deals 1 damage per shot, the carbine deals 3 and the blaster deals 5 to each of up to three distinct targets. Unscoped shots start level. Tilt the camera to aim uphill or downhill and press R to level your aim. The red dot follows your shot. In Constants.swift, Tuning.autoAimFactor adds unscoped aim assistance in both axes. The default 0.04 allows one extra unit of error at 25 units. Set it to 0 for manual aim. The shotgun has a wider spread. Turn to face nearby zombies before firing. Shots use one round, even if they miss.
 - Press T to freeze time and practise spelling. Listen, type and press Return. Space replays the prompt and 1 shows the spelling. Press → to skip to a different word. Skipping earns no coins and adds no attempt. Earlier submissions still count. Mystery boxes cannot be skipped. Practice and mystery boxes share a ten-word gap between random repeats in each list. Words missed during the current run get priority once that gap has passed. You can still retry the current word straight away. A correct first attempt earns 3, 5 or 8 coins by difficulty. After a wrong answer, solving that word earns 1 coin, however many retries you need. Every five consecutive correct answers in Spell & Earn award 10 extra coins. A wrong answer, skip or leaving practice resets the streak. Replays and hints are allowed. Esc resumes survival.
-- Press B for shops. Switch with the arrow keys and press the number beside an item to buy or equip it. Bandages restore 10 HP for 5 coins, a first aid kit restores 25 HP for 10 coins and a trauma kit restores 45 HP for 15 coins. Healing stops at 50 HP. The shop shows the actual gain, and full health costs nothing. The carbine fires faster and the blaster hits up to three targets.
+- Press B for shops. Switch with the arrow keys and press the number beside an item to buy it. Bandages restore 10 HP for 5 coins, a first aid kit restores 25 HP for 10 coins and a trauma kit restores 45 HP for 15 coins. Healing stops at 50 HP. The shop shows the actual gain, and full health costs nothing. The carbine fires faster and the blaster hits up to three targets.
 - Esc pauses or resumes. Command-Q quits.
 
-Each round starts with a pistol, 10 rounds of ammunition, 3 grenades, 5/50 HP, the default skin and no coins. Spelling history and the five longest survival times are saved locally. Only active play counts towards your time. The bottom-right heart and bar show your remaining health. Each hit costs 3 HP. If you run out of ammo, earn coins with T and buy more in the Ammo Shop.
+Each round starts with a pistol, 10 rounds of ammunition, 3 grenades, 5/50 HP, no power-ups and no coins. Spelling history and the five longest survival times are saved locally. Only active play counts towards your time. The bottom-right heart and bar show your remaining health. Each hit costs 3 HP. If you run out of ammo, earn coins with T and buy more in the Ammo Shop.
 
 Correct spellings play a rising chime. Incorrect spellings play two soft descending notes. Both cues work in practice and mystery boxes.
 
@@ -74,7 +74,7 @@ Each list has separate history and CSV exports, shared by players on this Mac ac
 
 Look for purple and gold boxes across the island. Nearby boxes show up as gold question marks on the radar. Walk close and press X to pause and open one. Space replays the word, example sentence and word again. Type your answer and press Return. There are no hints or retries. A wrong answer or Esc uses up that box for this run. A parachute brings a new box every 30 seconds of active play while fewer than three remain unopened. A box still in the air counts toward the limit. Wait eight seconds for it to land. Unopened boxes stay until the run ends or all weapons are unlocked.
 
-A correct answer has a 1 in 5 chance of earning 10 coins. Otherwise, it unlocks and equips a random weapon you do not own, with five rounds. Weapons reset at the start of each round. Coins can only buy ammo, health or skins.
+A correct answer has a 1 in 5 chance of earning 10 coins. Otherwise, it unlocks and equips a random weapon you do not own, with five rounds. Weapons reset at the start of each round. Coins can only buy ammo, health or power-ups.
 
 Press B and use the arrows to select the Ammo Shop. Press the weapon number (2–9) to refill any unlocked weapon without changing your current selection. On iPad, open Shops, choose Ammo and tap a row. Gun packs contain 20 rounds each. Grenade packs contain three grenades.
 
@@ -89,9 +89,19 @@ Press B and use the arrows to select the Ammo Shop. Press the weapon number (2�
 | 8 | Arc cannon | 4 | 5 | 25 | 10 |
 | 9 | Grenades | Up to 10 | All in blast | 5-unit radius | 6 |
 
-## Skin shop
+## Power-ups
 
-Ocean is free. Ember and Orchid cost 10 coins each. Moon Rabbit costs 25, Neon Pilot costs 40, Sun King costs 60 and Star Dragon costs 90. Skins are cosmetic, stay unlocked for the current round and can be equipped again for free.
+Open **Shops → Power-ups** and tap an item or use keys **1–7**. Each purchase adds visible gear and takes effect immediately. You can collect all seven in one round. Active items cannot be bought twice. Starting a new round clears your gear.
+
+| Gear | Coins | Ability |
+| --- | ---: | --- |
+| Reef Snorkel | 10 | Swim 25% faster. |
+| Ember Belt | 20 | Fire 20% faster. |
+| Glider Scarf | 30 | Steer 60% faster under the parachute. |
+| Spring Boots | 40 | Jump twice as high in open space. |
+| Jet Boosters | 50 | Raise peak sprint speed from 8 to 12 units per second. The walk/run cycle and walking speed stay the same. |
+| Sun Shield | 75 | Automatically block one hit every 12 seconds. |
+| Dragon Wings | 100 | Jump outdoors, then press **J**, click or tap **Fly** again while airborne to climb for two seconds. Steer as you glide back down. Land before flying again. |
 
 ## Build and deploy
 
@@ -108,7 +118,7 @@ Deploy installs the last successful pair without compiling. It copies the Mac ap
 
 ### Local debug game
 
-Run `./Survival/build-debug.sh` from the project root to build and test `Spell to Survive Debug.app`. Open it directly from the project folder. Every run starts with all weapons unlocked, unlimited ammunition, infinite health and immediate maximum movement speed. The debug app has a separate bundle ID and stays out of the deployment process.
+Run `./Survival/build-debug.sh` from the project root to build and test `Spell to Survive Debug.app`. Open it directly from the project folder. Every run starts with all weapons unlocked, unlimited coins and ammunition, infinite health and immediate maximum movement speed. Buying Jet Boosters restores the normal walk/run cycle with the higher sprint speed. The debug app has a separate bundle ID and stays out of the deployment process.
 
 ### Rendering tests
 
@@ -141,7 +151,7 @@ Run `"./Spell to Survive.app/Contents/MacOS/Survival" --smoke` in a graphical se
 
 ## Tuning gameplay
 
-Edit `Constants.swift` and rebuild the game. Changes take effect in the new build. The Mac and iPad targets share the file. For example, increase `Tuning.Dog.approach` to let the dog join from farther away or reduce `Tuning.Enemies.easy.cap` to limit Easy mode. Keep the weapon and skin lists in their existing order because inventories use their indices. Some balance tests check the original values, so review those expectations when deliberately changing the defaults.
+Edit `Constants.swift` and rebuild the game. Changes take effect in the new build. The Mac and iPad targets share the file. For example, increase `Tuning.Dog.approach` to let the dog join from farther away or reduce `Tuning.Enemies.easy.cap` to limit Easy mode. Keep the weapon and power-up lists in their existing order because inventories use their indices. Some balance tests check the original values, so review those expectations when deliberately changing the defaults.
 
 For smoother edges, the renderer uses up to 4× multisample anti-aliasing (MSAA). Set `Tuning.antialiasingSamples` to 2 for lower GPU load or 1 to disable it. The renderer falls back to a supported sample count automatically.
 

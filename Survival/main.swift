@@ -227,7 +227,7 @@ class HUD:NSView,GameControls {
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
             label(Tuning.debugGame ? "\(g.weapon.name)  ×∞":"\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
             rect(x-68,16,136,48,navy,0.93);label(clock,x,26,23)
-            rect(w-197,16,181,48,navy,0.93);label("\(g.bag.coins) COINS",w-106,29,18,gold)
+            rect(w-197,16,181,48,navy,0.93);label("\(g.bag.coinLabel) COINS",w-106,29,18,gold)
         }
         func healthPanel(){
             let left=w-208,top=h-74
@@ -310,7 +310,7 @@ class HUD:NSView,GameControls {
                 return
             }
             if let prompt=g.coop?.reviveLabel {
-                let key=g.bag.coins>=Coop.reviveCost ? "V   ":""
+                let key=g.bag.spendingBalance>=Coop.reviveCost ? "V   ":""
                 rect(x-154,184,308,42,navy)
                 label(key+prompt,x,194,17,gold)
             }
@@ -331,18 +331,26 @@ class HUD:NSView,GameControls {
                 label(g.ladder == nil ? "Z   "+g.ladderAction:"Climbing ladder",x,90,17,gold)
             } else if g.nearbyLine != nil || g.ride != nil || g.parachute {
                 rect(x-129,82,258,38,navy)
-                label(g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line",x,90,17,gold)
+                label(g.flightStatus ?? (g.parachute ? "Parachute deployed":g.ride != nil ? "Zip line":"Z   Ride zip line"),x,90,17,gold)
             }
             if g.time<Tuning.instructionTime {
                 rect(jumpButton.minX,jumpButton.minY-42,132,36,navy)
                 rect(jumpButton.minX,jumpButton.minY,132,44,g.jumpHeight>0 ? 0x42637e:mint)
-                label("J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
+                label(g.canFly ? "J / Click  Fly":"J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
                 if g.coop==nil {
                     rect(w-238,69,222,32,navy,0.90)
                     label("TAB  Switch   •   2–9  Equip",w-127,76,14,mint)
                 }
             }
-            if let building=g.world.house(g.pos) {
+            if g.canFly {
+                rect(x-127,82,254,38,navy)
+                label("J / Click again to fly",x,90,17,mint)
+            }
+            if let status=g.shieldStatus {
+                rect(w-196,h-114,168,34,navy,0.94)
+                label(status,w-112,h-107,15,gold)
+            }
+            if !g.canFly && !g.parachute,let building=g.world.house(g.pos) {
                 let floor=Int(g.ground/building.storeyHeight)+1
                 let level=g.ground>=building.roof ? "ROOFTOP":"FLOOR "+String(floor)
                 rect(x-80,70,160,32,navy)
@@ -410,7 +418,7 @@ class HUD:NSView,GameControls {
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action(g.coop?.progress ?? "ESC   Back to island")
         case .shop:
-            label("←  "+["HEALTH SHOP","AMMO SHOP","SKIN SHOP"][g.tab]+"  →",x,y-174,30,mint)
+            label("←  "+["HEALTH SHOP","AMMO SHOP","POWER-UPS  ·  \(g.bag.powerUps.count)/\(PowerUp.allCases.count)"][g.tab]+"  →",x,y-174,30,mint)
             if g.tab==1 {
                 for (i,item) in Weapon.catalog.enumerated(){
                     let top=y-130+CGFloat(i)*26
@@ -425,26 +433,25 @@ class HUD:NSView,GameControls {
                     label("\(item.price) coins",x+211,top+3,15,gold)
                 }
             } else if g.tab==2 {
-                for (i,skin) in Skin.catalog.enumerated(){
-                    let top=y-124+CGFloat(i)*29
-                    let owned=g.bag.suits & (1<<i) != 0
-                    let equipped=g.bag.suit==i
-                    rect(x-275,top,550,26,equipped ? 0x176554:0x203c56)
-                    rect(x-240,top+5,16,16,skin.color)
+                for (i,power) in PowerUp.allCases.enumerated(){
+                    let top=y-124+CGFloat(i)*29,item=power.info
+                    let active=g.bag.powerUps.contains(power)
+                    rect(x-275,top,550,26,active ? 0x176554:0x203c56)
+                    rect(x-240,top+5,16,16,item.color)
                     label(String(i+1),x-258,top+4,15,gold)
-                    label(skin.name,x-152,top+4,15)
-                    label(skin.detail,x+36,top+4,14)
-                    label(equipped ? "Equipped":owned ? "Equip":"\(skin.price) coins",x+210,top+4,15,gold)
+                    label(item.name,x-152,top+4,15)
+                    label(item.detail,x+36,top+4,14)
+                    label(active ? "Active":"\(item.price) coins",x+210,top+4,15,active ? mint:gold)
                 }
             } else {
-                label("Health   \(g.hp) / \(g.maxHP) HP    •    \(g.bag.coins) coins",x,y-125,15)
+                label("Health   \(g.hp) / \(g.maxHP) HP    •    \(g.bag.coinLabel) coins",x,y-125,15)
                 for (i,row) in g.rows.enumerated(){
                     let top=y-87+CGFloat(i)*41
                     rect(x-238,top,476,36,0x203c56)
                     label("\(i+1)    "+row,x,top+7,17,gold)
                 }
             }
-            let help=g.tab==1 ? "← → Switch shops    •    Press 2–9 to buy ammo":"← → Switch shops • Press a number to buy or equip"
+            let help=g.tab==1 ? "← → Switch shops    •    Press 2–9 to buy ammo":g.tab==2 ? "1–7   Buy gear   •   All purchases stay active this round":"← → Switch shops • Press a number to buy"
             label(g.note.isEmpty ? help:g.note,x,y+85,15)
             action(g.coop==nil ? "ESC   Back to island":"LIVE   •   \(g.hp) HP   •   ESC to return")
         case .dead:
@@ -638,16 +645,17 @@ func test(){
     shop.equip(0);precondition(shop.bag.ammo==22)
     shop.equip(6);precondition(shop.bag.ammo==25)
     shop.tab=2
-    for i in 3..<Skin.catalog.count {
-        shop.bag.coins=Skin.catalog[i].price-1;shop.buy(i)
-        precondition(shop.bag.suit != i)
+    for (i,power) in PowerUp.allCases.enumerated(){
+        shop.bag.coins=power.info.price-1;shop.buy(i)
+        precondition(!shop.bag.powerUps.contains(power))
         shop.bag.coins+=1;shop.buy(i)
-        precondition(shop.bag.coins==0 && shop.bag.suit==i)
-        shop.buy(0);shop.buy(i);precondition(shop.bag.suit==i)
+        precondition(shop.bag.coins==0 && shop.bag.powerUps.count==i+1)
+        shop.bag.coins=100;shop.buy(i)
+        precondition(shop.bag.coins==100 && shop.bag.powerUps.contains(power))
     }
     shop.tab=1
     let saved=shop.bag
-    precondition(saved.guns==255 && saved.gun==6 && saved.suit==6)
+    precondition(saved.guns==255 && saved.gun==6 && saved.powerUps==Set(PowerUp.allCases))
     shop.mode = .play;shop.pos=P(0,6)
     shop.foes=(1...6).map{Zombie(P(0,6-Float($0)))}
     shop.shoot();precondition(shop.foes.map{$0.hp}==[6,6,6,6,6,10])
@@ -839,7 +847,18 @@ if CommandLine.arguments.contains("--test"){
     let debug=Game()
     debug.testing=true
     for seed:UInt64 in [1,2] {
-        debug.start(seed:seed)
+        debug.startRun(seed:seed)
+        precondition(debug.movementSpeed==Pace.maximum)
+        debug.tab=2
+        precondition(debug.bag.coins==0 && debug.bag.coinLabel=="∞")
+        for (i,power) in PowerUp.allCases.enumerated() {
+            debug.buy(i)
+            precondition(debug.bag.powerUps.contains(power) && debug.bag.coins==0)
+        }
+        debug.buy(0)
+        debug.bag.coins+=10
+        debug.bag.spend(Coop.reviveCost)
+        precondition(debug.bag.coins==10 && debug.bag.spendingBalance==Int.max)
         for i in Weapon.catalog.indices {
             debug.equip(i)
             precondition(debug.bag.owns(i) && debug.bag.gun==i && debug.bag.ammo>0)
@@ -852,16 +871,19 @@ if CommandLine.arguments.contains("--test"){
         }
         for _ in 0...debug.maxHP {debug.takeHit()}
         precondition(debug.hp==debug.maxHP && debug.mode == .play)
+        precondition(debug.parachute && debug.movementSpeed==Pace.maximum)
+        for _ in 0..<61 {debug.advancePlayer(.zero,1.0/30)}
+        checkBoosterCycle(debug)
         debug.keys.insert("w")
-        for t:Float in [0,45] {
-            debug.pace.elapsed=t
+        for (second,speed) in [(0,5),(10,12),(45,5)] {
+            debug.pace.elapsed=Float(second)
+            debug.pace.movingTime=4
             let origin=debug.pos
             debug.tick(0.05)
-            let expected=(Tuning.Player.walkSpeed+Tuning.Player.sprintBoost)*0.05
-            precondition(abs(length(debug.pos-origin)-expected)<0.001)
+            precondition(abs(length(debug.pos-origin)-Float(speed)*0.05)<0.001)
         }
     }
-    print("Passed debug weapon, unlimited ammo, invulnerability, movement and restart checks")
+    print("Passed debug unlimited coins, weapon, unlimited ammo, invulnerability, movement and restart checks")
     exit(0)
 }
 #else
@@ -940,7 +962,7 @@ func drawFrame(){
     if smoke && frames==15 {
         precondition(game.seasonChoice == .auto && game.season==Season.current)
         print("Automatic season",game.season.rawValue)
-        clickMenu("return");precondition(game.mode == .play);game.jump()
+        clickMenu("return");precondition(game.mode == .play && game.parachute && game.feet>0)
     }
     if smoke && frames==18 {hud.handle("9");game.shoot()}
     if smoke && frames==21 {
@@ -957,7 +979,7 @@ func drawFrame(){
         precondition(!game.scoped && game.scopePitch==0)
     }
     if smoke && frames==49,let line=game.world.lines.first {
-        game.pos=line.start;game.ground=line.from;game.jumpHeight=0;game.verticalSpeed=0
+        game.pos=line.start;game.ground=line.from;game.jumpHeight=0;game.verticalSpeed=0;game.parachute=false
         game.zip()
     }
     if smoke && frames==83 {
@@ -982,6 +1004,9 @@ func drawFrame(){
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
     if smoke && frames==88 {
+        precondition(game.parachute)
+        for _ in 0..<61 {game.advancePlayer(.zero,1.0/30)}
+        precondition(!game.parachute && game.feet==0)
         game.pos=Sewer.covers[0];hud.handle("z")
         precondition(game.ladder != nil)
         game.climbLadder(0.9)
@@ -1043,6 +1068,7 @@ func drawFrame(){
         game.pos=game.world.churchCenter+Church.south+P(0,5);game.yaw=0;game.levelView()
     }
     if smoke && frames==172 {
+        game.bag.powerUps=Set(PowerUp.allCases)
         game.pos=game.world.mansionCenter+P(21,3);game.yaw = -.pi/2;game.aimVertical(0.3)
     }
     if smoke && frames==173 {
@@ -1080,6 +1106,7 @@ func drawFrame(){
     scene.render();hud.aimPoint=scene.aimPoint;hud.targetIndex=scene.targetIndex;hud.needsDisplay=true
     frames+=1
     if smoke && frames==200 {
+        game.bag.powerUps=[]
         game.pos=P(0,4);game.ground=0;game.yaw=0;game.mode = .play
         game.hp=1;game.hurt=0;game.foes=[Zombie(game.pos+game.forward)]
     }

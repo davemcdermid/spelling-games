@@ -108,7 +108,7 @@ extension GameControls {
                 return
             }
         }
-        if g.mode == .pause && k=="restart" {g.start();return}
+        if g.mode == .pause && k=="restart" {g.startRun();return}
         if g.mode == .review {review.handle(k,g);return}
         if k=="p" && [.intro,.dead,.pause,.play].contains(g.mode) {
             review.open(g);return
@@ -117,7 +117,7 @@ extension GameControls {
             activate(g.progress.list.next);return
         }
         if g.mode == .intro || g.mode == .dead {
-            if k=="return"{g.start()}
+            if k=="return"{g.startRun()}
             return
         }
         if g.mode == .result {

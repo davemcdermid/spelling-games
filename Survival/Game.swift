@@ -8,7 +8,15 @@ struct Spelling {
     var prompt:String {phrase.isEmpty ? text : text+". "+phrase+" [[slnc 1000]] "+text+"."}
 }
 struct Bag:Equatable {
-    var coins=0, guns=1 | (1<<Weapon.grenadeIndex), suits=1, gun=0, suit=0
+    static let shirtColor=0x248ee5
+    var coins=0, guns=1 | (1<<Weapon.grenadeIndex), gun=0
+    var powerUps=Set<PowerUp>()
+    // Keep earned coins separate so rewards never add to the unlimited balance.
+    var spendingBalance:Int {Tuning.debugGame ? Int.max:coins}
+    var coinLabel:String {Tuning.debugGame ? "∞":String(coins)}
+    mutating func spend(_ cost:Int){
+        if !Tuning.debugGame {coins-=cost}
+    }
     private(set) var rounds=Weapon.catalog.map{$0.initial}
     func owns(_ i:Int)->Bool {guns & (1<<i) != 0}
     mutating func consumeRound(){if !Tuning.debugGame {ammo-=1}}
@@ -145,9 +153,15 @@ func smoothProgress(_ value:Float)->Float {
 
 struct Pace {
     var elapsed:Float=0, movingTime:Float=0
-    var speed:Float {
+    var sprintFraction:Float {
         let ramp=elapsed<Tuning.Player.sprintDuration ? smoothProgress(elapsed/Tuning.Player.accelerationTime):1-smoothProgress((elapsed-Tuning.Player.sprintDuration)/Tuning.Player.accelerationTime)
-        return Tuning.Player.walkSpeed+Tuning.Player.sprintBoost*min(ramp,smoothProgress(movingTime/Tuning.Player.accelerationTime))
+        return min(ramp,smoothProgress(movingTime/Tuning.Player.accelerationTime))
+    }
+    static let maximum=Tuning.Player.walkSpeed+Tuning.Player.sprintBoost
+    var speed:Float {speed(boosted:false)}
+    func speed(boosted:Bool)->Float {
+        let peak=boosted ? Self.maximum*1.5:Self.maximum
+        return Tuning.Player.walkSpeed+(peak-Tuning.Player.walkSpeed)*sprintFraction
     }
     mutating func advance(_ dt:Float){
         elapsed=(elapsed+dt).truncatingRemainder(dividingBy:Tuning.Player.paceCycle)
@@ -205,6 +219,35 @@ class Game {
         return world.guides.first{length(pos-$0.pos)<3.2}
     }
     var weapon:Weapon {Weapon.catalog[bag.gun]}
+    var flightRemaining:Float=0,shieldReadyAt:Float=0
+    var flying:Bool {flightRemaining>0}
+    var canFly:Bool {
+        guard bag.powerUps.contains(.flight),jumpHeight>0,!parachute,!pierJump,
+              !underground,!climbingOut,ride==nil,!world.onPier(pos) else{return false}
+        if let room=world.house(pos,margin:0.95) {return room.roofAccessible && ground==room.roof}
+        return !Lighthouse.near(pos) && !Stadium.near(pos)
+    }
+    var shieldStatus:String? {
+        guard bag.powerUps.contains(.shield) else{return nil}
+        return time>=shieldReadyAt ? "Shield ready":"Shield in \(Int(ceil(shieldReadyAt-time)))s"
+    }
+    var flightStatus:String? {
+        if flying {return "Flying · \(Int(ceil(flightRemaining)))s"}
+        if canFly {return "Jump again to fly"}
+        return nil
+    }
+    var boosterThrust:Float {
+        guard bag.powerUps.contains(.sprint),jumpHeight==0,!parachute,!swimming,ride==nil,ladder==nil else{return 0}
+        return pace.sprintFraction
+    }
+    var movementSpeed:Float {
+        if flying {return 10}
+        if parachute {return Tuning.debugGame ? Pace.maximum:(bag.powerUps.contains(.glide) ? 8:5)}
+        if swimming {return Tuning.debugGame ? Pace.maximum:(bag.powerUps.contains(.swim) ? 3.75:3)}
+        let boosted=bag.powerUps.contains(.sprint)
+        if Tuning.debugGame && !boosted {return Pace.maximum}
+        return pace.speed(boosted:boosted && jumpHeight==0)
+    }
     var sniper:Bool {bag.gun==5}
     var dog=Companion()
     lazy var world=Island()
@@ -347,6 +390,14 @@ class Game {
             if bag.guns & (1<<next) != 0 {equip(next);return}
         }
     }
+    // Playable rounds use the normal steerable parachute from the first frame.
+    // The title scene and grounded test fixtures only need the world reset.
+    func startRun(seed:UInt64=UInt64.random(in:1...UInt64.max)){
+        start(seed:seed)
+        parachute=true
+        jumpHeight=6
+        verticalSpeed = -Tuning.Player.descentSpeed
+    }
     func start(seed:UInt64=UInt64.random(in:1...UInt64.max)){
         settingsOpen=false
         wordSessions.removeAll()
@@ -357,6 +408,7 @@ class Game {
         world=Island(seed:seed);dog=Companion()
         explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
+        shieldReadyAt=0;flightRemaining=0
         ladder=nil;ride=nil;rideTime=0;parachute=false
         waterMotion=nil;splash=nil
         deathTime=Self.deathDuration
@@ -378,15 +430,16 @@ class Game {
     }
     func shoot(overshoot:Float=0){
         guard ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
+        let delay=bag.powerUps.contains(.rapidFire) ? weapon.delay/1.2:weapon.delay
         if bag.gun==Weapon.grenadeIndex {
             guard grenade==nil else{return}
             grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
-            cooldown=weapon.delay;bag.consumeRound()
+            cooldown=delay;bag.consumeRound()
             return
         }
         // Only carry time from a cooldown that expired during this frame.
         // Idle time must never accumulate into a burst on the next press.
-        cooldown=max(0,weapon.delay-overshoot)
+        cooldown=max(0,delay-overshoot)
         bag.consumeRound();playSound?(weapon.sound)
         var hits=[Int]()
         for _ in 0..<weapon.targets{
@@ -480,7 +533,7 @@ class Game {
         let v=forward*(longitudinal+stick.y)+right*(lateral+stick.x)
         let before=pos
         let riding=ride != nil
-        let speed=Tuning.debugGame ? Tuning.Player.walkSpeed+Tuning.Player.sprintBoost : (parachute ? 5:swimming ? 3:pace.speed)
+        let speed=movementSpeed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
         if !underground {updateDog(dt)}
         world.wander(dt,player:underground || feet>=2 ? nil:pos)
@@ -620,7 +673,12 @@ class Game {
     }
     func takeHit(){
         if Tuning.debugGame {return}
-        hp=max(0,hp-Tuning.Enemies.damage);hurt=Tuning.Enemies.damageCooldown
+        hurt=Tuning.Enemies.damageCooldown
+        if bag.powerUps.contains(.shield) && time>=shieldReadyAt {
+            shieldReadyAt=time+12
+            return
+        }
+        hp=max(0,hp-Tuning.Enemies.damage)
         guard hp==0 else{return}
         if let team=coop {
             if let box=activeBox {remainingBoxes.insert(box);activeBox=nil;team.controls?.stopVoice()}
@@ -668,13 +726,13 @@ class Game {
             }
         }
         if tab==1 {return Weapon.catalog.map{$0.name}}
-        return Skin.catalog.map{$0.name}
+        return PowerUp.allCases.map{$0.info.name}
     }
     func buy(_ i:Int){
         guard rows.indices.contains(i) else{return}
         func pay(_ n:Int)->Bool {
-            if bag.coins<n {note="Press T to earn more coins";return false}
-            bag.coins-=n;note="Done!";return true
+            if bag.spendingBalance<n {note="Press T to earn more coins";return false}
+            bag.spend(n);note="Done!";return true
         }
         if tab==0 {
             if hp>=maxHP {note="Already healthy";return}
@@ -687,7 +745,13 @@ class Game {
                 bag.refill(i)
                 note="+\(item.pack) "+item.name+(i==Weapon.grenadeIndex ? "":" rounds")
             }
-        } else if pay(bag.suits & (1<<i) == 0 ? Skin.catalog[i].price:0){bag.suits |= 1<<i;bag.suit=i}
+        } else {
+            let item=PowerUp.allCases[i]
+            guard !bag.powerUps.contains(item) else{note="Already active";return}
+            guard pay(item.info.price) else{return}
+            bag.powerUps.insert(item)
+            note=item.info.name+" active • "+item.info.detail
+        }
     }
 }
 

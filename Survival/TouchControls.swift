@@ -112,6 +112,10 @@ func testPanel(){
             if mode == .mystery {precondition(!buttons.contains{$0.action=="right" || $0.action=="1"})}
         }
     }
+    g.mode = .shop;g.tab=2;g.bag.powerUps=[.swim,.glide]
+    panel.layout(g,review,aim:nil,target:nil)
+    precondition(panel.items.filter{$0.text.hasSuffix("Active") && $0.action.isEmpty}.count==2)
+    precondition(panel.items.filter{Int($0.action) != nil}.count==PowerUp.allCases.count-2)
     g.mode = .play;g.settingsOpen=false;g.scoped=true;g.fallingBox=0
     panel.layout(g,review,aim:nil,target:nil)
     precondition(panel.radarFrame.maxX<panel.x && panel.items.allSatisfy{!$0.frame.intersects(panel.radarFrame)})

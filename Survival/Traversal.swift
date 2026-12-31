@@ -82,6 +82,10 @@ extension Game {
             boxes.append(Box(pos,h-strap/2,0.07,strap,0.07,0xff9c22))
         }
         guard parachute else{return}
+        drawParachute(at:pos,feet:feet,yaw:yaw,canopy:bag.powerUps.canopy,into:&boxes)
+    }
+    func drawParachute(at pos:P,feet:Float,yaw:Float,canopy:PowerUp,into boxes:inout [Box]){
+        let forward=P(sin(yaw),-cos(yaw)),right=P(cos(yaw),sin(yaw))
         // Local coordinates are right, up and back from the harness.
         typealias Joint=SIMD3<Float>
         func point(_ q:Joint)->P {pos+right*q.x-forward*q.z}
@@ -98,28 +102,26 @@ extension Game {
         let navy=0x142841,ice=0x52ffff,gold=0xffc128
         for side:Float in [-1,1] {
             let shoulder=Joint(side*0.32,1.39,0.32)
-            switch bag.suit {
-            case 0,3:
-                let rabbit=bag.suit==3
+            switch canopy {
+            case .swim,.highJump:
+                let spring=canopy == .highJump
                 for i in 0...5 where side>0 || i>0 {
                     let x=Float(i)*0.43
-                    let y:Float=3.85-x*x*(rabbit ? 0.19:0.14)
-                    let color=rabbit ? (i%2==0 ? 0xfff4ec:0xff90bc):(i%3==0 ? 0xf2ffff:i%3==1 ? 0x17c9e8:0x1959c1)
-                    let depth:Float=rabbit ? 2.9-0.39*x*x:2.25
+                    let y:Float=3.85-x*x*(spring ? 0.19:0.14)
+                    let color=spring ? (i%2==0 ? 0xa6fa42:0x193e47):(i%3==0 ? 0xf2ffff:i%3==1 ? 0x17c9e8:0x1959c1)
+                    let depth:Float=spring ? 2.9-0.39*x*x:2.25
                     panel(Joint(side*x,y,0),0.48,0.48,depth,color,0.19)
-                    if !rabbit {panel(Joint(side*x,y,1.1),0.29,0.19,0.09,navy)}
+                    if !spring {panel(Joint(side*x,y,1.1),0.29,0.19,0.09,navy)}
                 }
                 for z:Float in [-0.68,0.68] {
                     strut(shoulder,Joint(side*1.72,3.23,z),0.045,navy)
                 }
-                if rabbit {
-                    let ear=Joint(side*(0.88+0.08*beat),4.96,0.18)
-                    strut(Joint(side*0.46,3.83,0),ear,0.43,0xfff4ec)
-                    strut(Joint(side*0.52,4.03,0.21),ear+Joint(0,-0.12,0.21),0.2,0xff75a4)
-                    panel(Joint(side*0.47,3.81,1.46),0.17,0.24,0.09,navy)
-                    panel(Joint(side*0.73,3.68,1.39),0.24,0.1,0.08,0xff7096)
+                if spring {
+                    for h:Float in [3.67,3.95] {
+                        strut(Joint(side*0.55,h-0.22,1.42),Joint(0,h,1.47),0.11,0xffffff,4)
+                    }
                 }
-            case 1:
+            case .rapidFire:
                 // Swept delta sail with a serrated flame border.
                 let nose=Joint(0,3.35,-1.45),tip=Joint(side*3.1,2.83,0.94)
                 strut(nose,tip,0.13,0xffed76)
@@ -131,7 +133,7 @@ extension Game {
                     panel(edge+Joint(0,0,chord/2),0.23,0.14,chord,i%4<2 ? 0xff5922:0xe52d21)
                     panel(edge+Joint(0,0,chord),0.22,0.146,i%2==0 ? 0.65:0.32,gold)
                 }
-            case 2:
+            case .glide:
                 // Two rounded lobes per butterfly wing with contrasting eyespots.
                 for upper in [true,false] {
                     for i in 0..<14 {
@@ -146,7 +148,7 @@ extension Game {
                         if i==9 || i==10 {panel(q+Joint(0,0,0.16),0.19,h*0.38,0.09,0xffed89)}
                     }
                 }
-            case 4:
+            case .sprint:
                 // Extend the pilot's rocket pack into a rigid glider.
                 let tip=Joint(side*2.65,1.86,0.84)
                 strut(shoulder,tip,0.31,navy)
@@ -157,7 +159,7 @@ extension Game {
                 panel(jet,0.56,0.68,0.69,0x37506a,0.17)
                 panel(jet+Joint(0,-0.34,0),0.45,0.14,0.48,ice,0.06,4)
                 panel(jet+Joint(0,-0.7,0),0.24,0.66+0.14*sin(time*23),0.26,ice,0.1,4)
-            case 5:
+            case .shield:
                 // Fan of overlapping gilded flight feathers.
                 let wrist=Joint(side*1.55,2.34+beat*0.15,0.48)
                 strut(shoulder,wrist,0.31,gold)
@@ -168,7 +170,7 @@ extension Game {
                     strut(root,end,0.29,i%2==0 ? 0xffdf60:0xffab26)
                     strut(end+(root-end)*0.23,end,0.3,0xfff2bb)
                 }
-            default:
+            case .flight:
                 // Hinged dragon wings with scalloped membranes and luminous spars.
                 let wrist=Joint(side*1.46,2.38+beat*0.23,0.59)
                 let tip=Joint(side*2.98,1.86+beat*0.59,0.95)

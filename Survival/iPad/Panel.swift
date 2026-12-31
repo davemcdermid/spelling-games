@@ -198,7 +198,7 @@ struct Panel {
             add("Back to island",x,y+100,375,62,"return",.primary)
         case .shop:
             title((g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coins) coins     •     \(g.hp) HP",y-270,24,gold)
-            for (i,label) in ["Health","Ammo","Skins"].enumerated(){
+            for (i,label) in ["Health","Ammo","Power-ups"].enumerated(){
                 add(label,x+CGFloat(i-1)*238,y-212,230,48,"shop\(i)",g.tab==i ? .primary:.button)
             }
             for (i,name) in g.rows.enumerated(){
@@ -210,11 +210,16 @@ struct Panel {
                     add(row,x,y-155+CGFloat(i)*50,700,46,String(i+2),g.bag.gun==i ? .primary:.button)
                     continue
                 } else if g.tab==2 {
-                    let skin=Skin.catalog[i]
-                    detail+="   •   "+skin.detail+"   •   "+(g.bag.suit==i ? "Equipped":g.bag.suits & (1<<i) != 0 ? "Equip":"\(skin.price) coins")
+                    let power=PowerUp.allCases[i],active=g.bag.powerUps.contains(power)
+                    detail+="   •   "+power.info.detail+"   •   "+(active ? "Active":"\(power.info.price) coins")
+                    add(detail,x,y-155+CGFloat(i)*50,700,46,active ? "":String(i+1),active ? .panel:.button,active ? mint:0xffffff)
+                    continue
                 }
                 if g.tab==0 {detail="\(i+1)    "+detail}
                 add(detail,x,y-155+CGFloat(i)*50,700,46,String(i+1))
+            }
+            if g.tab==2 {
+                add("\(g.bag.powerUps.count) of \(PowerUp.allCases.count) active   •   Keep every purchase this round",x,y+198,700,40,"",.text,mint,16)
             }
             add(g.note,x-127,y+260,470,50,"",.text,gold,17)
             add("Back to island",x+243,y+260,219,52,"esc",.primary)
@@ -259,7 +264,7 @@ struct Panel {
         if g.nearbyCover != nil {add(g.ladderAction,x,122,272,54,"z",.primary)}
         else if g.nearbyBox != nil {add("Open mystery box",x,122,272,54,"x",.primary)}
         else if g.nearbyLine != nil {add("Ride zip line",x,122,272,54,"z",.primary)}
-        else if g.parachute {add("Parachute deployed",x,122,246,44,"",.panel,gold)}
+        else if g.parachute {add(g.flightStatus ?? "Parachute deployed",x,122,246,44,"",.panel,gold)}
         else if let guide=g.nearbyGuide {add(guide.tip,x,122,330,44,"",.panel,mint,16)}
         if g.scoped {add("Level aim",radarFrame.midX,radarFrame.maxY+(g.fallingBox==nil ? 38:82),138,52,"r")}
         if let index=target,g.foes.indices.contains(index){
@@ -272,7 +277,10 @@ struct Panel {
         add("",joystick.x,joystick.y,194,194,"move",.circle)
         add("",joystick.x+CGFloat(g.stick.x)*66,joystick.y-CGFloat(g.stick.y)*66,72,72,"",.circle,mint)
         add(g.bag.gun==Weapon.grenadeIndex ? "Throw":"Fire",width-106,height-190,126,126,"fire",.warning)
-        add("Jump",width-244,height-154,114,76,"j")
+        add(g.canFly ? "Fly":"Jump",width-244,height-154,114,76,"j")
+        if let status=g.shieldStatus {
+            add(status,width-98,height-286,146,40,"",.panel,gold,15)
+        }
         if g.bag.gun != Weapon.grenadeIndex {add(g.scoped ? "Unscope":"Scope",width-242,height-265,124,78,"f",g.scoped ? .primary:.button)}
         add("♥   \(g.hp) / \(g.maxHP) HP",width-126,height-56,204,58,"",.panel,0xff8399,22)
     }

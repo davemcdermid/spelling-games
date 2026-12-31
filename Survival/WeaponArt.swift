@@ -152,13 +152,14 @@ struct WeaponArt {
 
 extension Game {
     func drawWeapon(at p:P, elevation:Float, mate:Teammate?=nil, into boxes:inout [Box]){
-        let gun=mate?.gun ?? bag.gun, suit=mate?.suit ?? bag.suit
+        let gun=mate?.gun ?? bag.gun
         let yaw=mate?.yaw ?? self.yaw, scoped=mate?.scoped ?? self.scoped
         let right=P(cos(yaw),sin(yaw)),forward=P(sin(yaw),-cos(yaw))
         let model=WeaponArt.models[gun],weapon=Weapon.catalog[gun]
         let cooldown=mate?.cooldown ?? self.cooldown
         let held=mate?.firing ?? keys.contains(" ")
-        let age=weapon.delay-cooldown
+        let rapid=(mate?.powerUps ?? bag.powerUps).contains(.rapidFire)
+        let age=(rapid ? weapon.delay/1.2:weapon.delay)-cooldown
         let kick:Float=held && age>=0 ? max(0,1-age/0.13):0
         let angle=yaw+(held || scoped ? 0:0.29)
         let side=P(cos(angle),sin(angle)),axis=P(sin(angle),-cos(angle))
@@ -180,7 +181,7 @@ extension Game {
             let d=b-a
             boxes.append(Box((a+b)*0.5,height,0.265,0.265,length(d)+0.1,color,atan2(d.x,-d.y),radius:0.078))
         }
-        limb(shoulder,elbow,elevation+1.14,Skin.catalog[suit].color)
+        limb(shoulder,elbow,elevation+1.14,Bag.shirtColor)
         limb(elbow,palm,elevation+1.17,0xffbb80)
         boxes.append(Box(palm,base-0.215,0.28,0.3,0.31,0x192744,angle,radius:0.088))
         if gun != Weapon.grenadeIndex && kick>0.53 {
