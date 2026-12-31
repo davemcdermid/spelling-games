@@ -889,6 +889,29 @@ func testExploration(){
                 precondition(down.1==0 && length(down.0-edge+step*0.6)<0.01)
             }
         }
+        if seed==1 {
+            for side:Float in [-1,1] {
+                for (offset,along,outward) in [(P(21*side,0),P(0,1),P(side,0)),(P(0,29*side),P(1,0),P(0,side))] {
+                    let walker=Game()
+                    walker.mode = .play
+                    for shift:Float in [-0.19,0.4,0.99] {
+                        let middle=Stadium.center+offset+outward*shift
+                        walker.pos=middle-along*4
+                        walker.ground=Stadium.terrace(walker.pos)
+                        for direction:Float in [1,-1] {
+                            for _ in 1...80 {
+                                walker.advancePlayer(along*(0.1*direction),1/60)
+                                precondition(walker.jumpHeight==0 && walker.ground==5*Stadium.rowRise)
+                            }
+                            precondition(length(walker.pos-middle-along*(4*direction))<0.01)
+                        }
+                    }
+                    let top=walker.ground
+                    walker.advancePlayer(outward*1.1,1/60)
+                    precondition(walker.ground==0 && walker.jumpHeight>top-0.1 && walker.jumpHeight<top)
+                }
+            }
+        }
         let fan=Game()
         fan.mode = .play
         fan.pos=Stadium.center+P(15.8,10)

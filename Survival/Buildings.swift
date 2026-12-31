@@ -448,11 +448,16 @@ extension Game {
                     p=next
                     continue
                 }
-                if (player || avoidingFurniture) && Stadium.blocked(next,0.45) {
+                if (player || avoidingFurniture) && (Stadium.blocked(next,0.45) || Stadium.onHeader(next)) {
                     if Stadium.hitsMast(next,pad:0.45) {continue}
                     let terrace=Stadium.terrace(next)
                     // Climb one row on foot. In flight, clear the riser before crossing it.
                     let reach=lift>0 ? base+lift : floorY+Stadium.rowRise
+                    if Stadium.onHeader(next) && reach>=Stadium.gateTop {
+                        floorY=Stadium.gateTop
+                        p=next
+                        continue
+                    }
                     guard terrace<=reach+0.001 else{continue}
                     floorY=terrace
                     p=next
@@ -516,11 +521,13 @@ extension Game {
         var step=displacement
         if pierJump {step.y=max(step.y,4*dt)}
         (pos,ground)=walk(pos,step,ground,jumpHeight,player:true)
-        if previous != ground && (Stadium.terrace(origin)>0 || Stadium.terrace(pos)>0) {
+        if previous != ground && Stadium.near(origin) && (Stadium.terrace(origin)>0 || Stadium.terrace(pos)>0 || Stadium.onHeader(origin) || Stadium.onHeader(pos)) {
             // Changing the supporting row must not add height to a jump.
             if jumpHeight>0 || previous-ground>Stadium.rowRise+0.001 {
                 jumpHeight=max(0,previous+jumpHeight-ground)
             }
+        } else if previous-ground>0.4 && world.house(pos)==nil {
+            jumpHeight+=previous-ground
         }
         if wasSwimming && !swimming && pos != origin {
             waterMotion=WaterMotion(exitDirection:normalize(pos-origin))
@@ -529,7 +536,6 @@ extension Game {
         if !wasSwimming && swimming && verticalSpeed==0 && previous==0 {
             verticalSpeed=4.5
         }
-        if previous-ground>0.4 && world.house(pos)==nil {jumpHeight+=previous-ground}
         if verticalSpeed != 0 || jumpHeight>0 {
             verticalSpeed-=Tuning.Player.gravity*dt
             if ground==0 && jumpHeight>2 && verticalSpeed<0 {parachute=true}

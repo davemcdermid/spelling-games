@@ -1082,6 +1082,11 @@ enum Stadium {
         return nil
     }
     static let rowDepth:Float=1.2,rowRise:Float=0.93
+    static let gateTop:Float=5*rowRise
+    static func onHeader(_ p:P)->Bool {
+        let d=simd_abs(p-center)
+        return (d.x>=22-rowDepth && d.x<22 && d.y<=3) || (d.y>=30-rowDepth && d.y<30 && d.x<=3)
+    }
     static func terrace(_ p:P)->Float {
         guard blocked(p,0) else{return 0}
         let d=simd_abs(p-center)-P(16,24)
@@ -1155,11 +1160,23 @@ extension Island {
                 }
                 stadiumCorner(P(t,s))
             }
-            // Gateway headers, high enough to run under in either direction.
-            blocks.append(Box(c+P(0,29*s),4.85,6.4,1,1.4,steel))
-            blocks.append(Box(c+P(21*s,0),4.85,1.4,1,6.4,steel))
-            blocks.append(Box(c+P(0,29*s),4.31,6,0.08,1,0xa2ffcf,material:7))
-            blocks.append(Box(c+P(21*s,0),4.31,1,0.08,6,0xa2ffcf,material:7))
+        }
+        func addSeat(_ seat:P,_ outward:P,_ h:Float,_ paint:Int){
+            let long=outward.x != 0
+            blocks.append(Box(seat,h+0.14,long ? 0.7:0.85,0.28,long ? 0.85:0.7,paint,radius:0.08))
+            blocks.append(Box(seat+outward*0.34,h+0.5,long ? 0.16:0.85,0.7,long ? 0.85:0.16,paint))
+        }
+        // Continue the fifth tread across each opening, leaving the passage below clear.
+        for outward in [P(1,0),P(-1,0),P(0,1),P(0,-1)] {
+            let long=outward.x != 0
+            let p=c+outward*((long ? 22:30)-Stadium.rowDepth/2)
+            let h=Stadium.gateTop
+            blocks.append(Box(p,h-0.3,long ? Stadium.rowDepth:6,0.6,long ? 6:Stadium.rowDepth,0x8393a8))
+            blocks.append(Box(p,h-0.64,long ? 1:6,0.08,long ? 6:1,0xa2ffcf,material:7))
+            for i in 0..<6 {
+                let seat=p+P(-outward.y,outward.x)*(Float(i)-2.5)
+                addSeat(seat,outward,h,seat.x<c.x ? 0xd73c48:0x2560bf)
+            }
         }
         for (offset,size) in Stadium.stands {
             let long=size.x<size.y
@@ -1175,8 +1192,7 @@ extension Island {
                 for i in 0..<count where i != count/2 {
                     let seat=p+along*Float(i-count/2)
                     let paint=row==2 ? white:offset.x<0 ? 0xd73c48:0x2560bf
-                    blocks.append(Box(seat,h+0.14,long ? 0.7:0.85,0.28,long ? 0.85:0.7,paint,radius:0.08))
-                    blocks.append(Box(seat+outward*0.34,h+0.5,long ? 0.16:0.85,0.7,long ? 0.85:0.16,paint))
+                    addSeat(seat,outward,h,paint)
                 }
             }
         }

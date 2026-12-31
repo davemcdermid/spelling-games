@@ -106,7 +106,8 @@ extension Game {
         let edge=d-P(16,24)
         let depth=edge.x>0 && edge.y>0 ? length(edge):max(edge.x,edge.y)
         guard depth >= -Stadium.rowDepth/2, d.x<22, d.y<30,
-              d.x>3, d.y>3, ground==Stadium.terrace(pos) else{return 0}
+              (d.x>3 && d.y>3 && ground==Stadium.terrace(pos)) ||
+              (ground==Stadium.gateTop && Stadium.onHeader(pos)) else{return 0}
         let slope=min(5,depth/Stadium.rowDepth+0.5)*Stadium.rowRise
         return (slope-ground)*max(0,1-jumpHeight/Stadium.rowRise)
     }
