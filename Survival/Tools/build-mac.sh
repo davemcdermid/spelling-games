@@ -27,7 +27,7 @@ cat > "$app/Info.plist" <<PLIST
     <key>LSSupportsGameMode</key><true/>
     <key>GCSupportsGameMode</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Find and play with teammates on this local network.</string>
-<key>NSBonjourServices</key><array><string>_spellcoop6._tcp</string></array>
+<key>NSBonjourServices</key><array><string>_spellcoop7._tcp</string></array>
 <key>CFBundleExecutable</key><string>Survival</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleIconFile</key><string>Survive.icns</string>

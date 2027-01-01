@@ -180,6 +180,7 @@ func projectAim(_ target:P,camera:[V],height:Float=1.22)->P? {
 }
 
 struct ShotTarget {
+    let headshot:Bool
     let index:Int,point:P,height:Float,error:Float,distance:Float
 }
 
@@ -216,7 +217,9 @@ extension Game {
             let height=min(top,max(bottom,aimY))
             let distance=length(SIMD3<Float>(point.x-pos.x,height-eye,point.y-pos.y))
             guard distance<=weapon.range else{continue}
-            candidates.append(ShotTarget(index:i,point:point,height:height,error:error,distance:distance))
+            // The rendered head is centred at 1.82 and is 0.72 units tall.
+            let headshot=height>=base+1.46
+            candidates.append(ShotTarget(headshot:headshot,index:i,point:point,height:height,error:error,distance:distance))
         }
         // Prefer a direct hit over an assisted one, then the nearer zombie.
         candidates.sort{$0.error==$1.error ? $0.distance<$1.distance:$0.error<$1.error}

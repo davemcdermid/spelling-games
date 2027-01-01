@@ -47,7 +47,7 @@ extension Game {
         } else if awardCoins {
             earn(10)
             note="You found 10 coins!"
-        } else if let i=lockedGuns.randomElement(){
+        } else if let i=lockedGuns.min(by: {Weapon.catalog[$0].price < Weapon.catalog[$1].price}){
             bag.guns |= 1<<i;bag.gun=i
             note="Unlocked and equipped "+weapon.name+"!"
             if lockedGuns.isEmpty {remainingBoxes.removeAll();fallingBox=nil}

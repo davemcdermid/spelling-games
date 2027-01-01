@@ -235,7 +235,13 @@ struct Panel {
             title(g.note,y-23,23)
             add("Back to island",x,y+100,375,62,"return",.primary)
         case .shop:
-            title((g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coinLabel) coins     •     \(g.hp) HP",y-270,24,gold)
+            let paused=g.coop?.shopping==true
+            if g.downed {
+                title("You need a teammate to revive you",y-50,24,gold)
+                add("Done",x,y+50,240,52,"return",.primary)
+                return
+            }
+            title((paused ? "SHOPS   •   PAUSED":g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coinLabel) coins     •     \(g.hp) HP",y-270,24,gold)
             for (i,label) in ["Health","Ammo","Power-ups"].enumerated(){
                 add(label,x+CGFloat(i-1)*238,y-212,230,48,"shop\(i)",g.tab==i ? .primary:.button)
             }
@@ -260,7 +266,7 @@ struct Panel {
                 add("\(g.bag.powerUps.count) of \(PowerUp.allCases.count) active   •   Keep every purchase this round",x,y+198,700,40,"",.text,mint,16)
             }
             add(g.note,x-127,y+260,470,50,"",.text,gold,17)
-            add("Back to island",x+243,y+260,219,52,"esc",.primary)
+            add(paused ? "Done":"Back to island",x+243,y+260,219,52,paused ? "return":"esc",.primary)
         case .review:
             title("SPELLING PROGRESS   •   \(review.completed)/\(review.available)",y-268,26,gold)
             add("Filter   •   "+review.filters[review.filter],x-152,y-206,360,50,"down")

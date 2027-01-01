@@ -487,9 +487,9 @@ class Game {
         bag.consumeRound();playSound?(weapon.sound)
         var hits=[Int]()
         for _ in 0..<weapon.targets{
-            guard let i=target(excluding:hits) else {break}
-            hits.append(i)
-            damageEnemy(i,weapon.damage)
+            guard let hit=shotTarget(excluding:hits) else {break}
+            hits.append(hit.index)
+            damageEnemy(hit.index,hit.headshot ? weapon.damage*2 : weapon.damage)
         }
         let previousKills=kills
         for i in hits.sorted(by: >) where foes[i].hp<=0 {
@@ -552,7 +552,7 @@ class Game {
     }
 
     func tick(_ dt:Float){
-        if coop?.reconnecting==true || coop?.boxOwner != nil {return}
+        if coop?.reconnecting==true || coop?.boxOwner != nil || coop?.shopping==true {return}
         if mode == .spell {coop?.tickCountdown(dt);return}
         if showingDeath {
             deathTime=min(Self.deathDuration,deathTime+dt)
@@ -795,7 +795,7 @@ class Game {
     func buy(_ i:Int){
         guard rows.indices.contains(i) else{return}
         func pay(_ n:Int)->Bool {
-            if bag.spendingBalance<n {note="Press T to earn more coins";return false}
+            if bag.spendingBalance<n {note=coop?.shopping==true ? "Not enough coins":"Press T to earn more coins";return false}
             bag.spend(n);note="Done!";return true
         }
         if tab==0 {

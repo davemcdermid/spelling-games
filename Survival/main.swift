@@ -438,6 +438,11 @@ class HUD:NSView,GameControls {
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action(g.practicing ? "ESC   Back to title":g.coop?.progress ?? "ESC   Back to island")
         case .shop:
+            if g.downed {
+                label("You need a teammate to revive you",x,y,21,gold)
+                action("PAUSED   •   RETURN   Done")
+                return
+            }
             label("←  "+["HEALTH SHOP","AMMO SHOP","POWER-UPS  ·  \(g.bag.powerUps.count)/\(PowerUp.allCases.count)"][g.tab]+"  →",x,y-179,25,mint)
             label("\(g.bag.coinLabel) coins",x+227,y-174,17,gold)
             if g.tab==1 {
@@ -474,7 +479,7 @@ class HUD:NSView,GameControls {
             }
             let help=g.tab==1 ? "← → Switch shops    •    Press 2–9 to buy ammo":g.tab==2 ? "1–7   Buy gear   •   All purchases stay active this round":"← → Switch shops • Press a number to buy"
             label(g.note.isEmpty ? help:g.note,x,y+85,15)
-            action(g.coop==nil ? "ESC   Back to island":"LIVE   •   \(g.hp) HP   •   ESC to return")
+            action(g.coop?.shopping==true ? "PAUSED   •   RETURN   Done":g.coop==nil ? "ESC   Back to island":"LIVE   •   \(g.hp) HP   •   ESC to return")
         case .dead:
             label("GAME OVER",x,y-181,36,gold)
             label("Survived "+clock+"    •    \(g.kills) zombies stopped",x,y-132,19)
@@ -642,6 +647,17 @@ func test(){
     pacing.playSound=nil
     pacing.start()
     precondition(pacing.foes.isEmpty && pacing.spawn==initialDelay && pacing.zombieLimit==Tuning.Enemies.startingLimit)
+    do {
+        let trial=Game()
+        trial.testing=true;trial.start();trial.bag.gun=2
+        trial.foes=[Zombie(trial.pos+P(0,-4)),Zombie(trial.pos+P(0,-7))]
+        trial.foes[1].height=1.0
+        trial.aimVertical(atan(0.6/4)/Tuning.Player.tiltSensitivity)
+        trial.shoot()
+        precondition(trial.kills==1 && trial.foes.count==1)
+        precondition(trial.foes[0].height==1.0 && trial.foes[0].hp==Zombie.maxHP-trial.weapon.damage)
+        print("Passed simultaneous headshot and body damage checks")
+    }
     for gun in Weapon.catalog.indices where gun != Weapon.grenadeIndex {
         let trial=Game()
         trial.testing=true;trial.start();trial.bag.gun=gun;trial.bag.ammo=20
@@ -697,10 +713,12 @@ func test(){
     precondition(shop.mode == .result && shop.bag==expected && shop.note.contains("10 coins"))
     precondition(!shop.remainingBoxes.contains(12))
     shop.bag.coins=999
+    let unlockOrder=["Carbine","SMG","Blaster","Shotgun","Sniper rifle","Arc cannon"]
     for i in 1...shop.lockedGuns.count {
         shop.mode = .play;shop.pos=shop.world.crates[i];shop.openBox()
         let previous=shop.bag.guns
         shop.answer=shop.word.text;shop.finishBox(awardCoins:false)
+        precondition(shop.weapon.name==unlockOrder[i-1])
         precondition(shop.mode == .result && shop.bag.guns==previous | (1<<shop.bag.gun))
         precondition(shop.bag.guns.nonzeroBitCount==i+2 && shop.bag.coins==999)
     }

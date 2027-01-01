@@ -58,12 +58,16 @@ struct Explosion {
 struct Grenade {
     static let radius=Tuning.grenadeRadius
     var pos:P, height:Float
-    let velocity:P
+    var velocity:P
+    var fuse:Double=2
+    var landed=false
+    var roll:Float=0, yaw:Float=0
     var rise:Float=6
     func draw(into boxes:inout [Box]){
-        boxes.append(Box(pos,height,0.43,0.48,0.43,0x35583a,radius:0.16))
-        boxes.append(Box(pos,height,0.45,0.12,0.45,0xffb21a,radius:0.06,material:4))
-        boxes.append(Box(pos,height+0.27,0.18,0.12,0.18,0xff582b,material:4))
+        boxes.append(Box(pos,height,0.43,0.48,0.43,0x35583a,yaw,radius:0.16,pitch:roll))
+        boxes.append(Box(pos,height,0.45,0.12,0.45,0xffb21a,yaw,radius:0.06,material:4,pitch:roll))
+        let cap=pos+P(-sin(yaw),cos(yaw))*(0.27*sin(roll))
+        boxes.append(Box(cap,height+0.27*cos(roll),0.18,0.12,0.18,0xff582b,yaw,material:4,pitch:roll))
     }
 }
 
@@ -71,38 +75,60 @@ extension Game {
     func advanceGrenade(_ dt:Float){
         guard var shot=grenade else{return}
         // Substep to catch walls, narrow landings and targets between frames.
-        let count=max(1,Int(ceil(dt*100)))
-        let step=dt/Float(count)
+        let travel=min(dt,Float(shot.fuse))
+        shot.fuse-=Double(dt)
+        let count=max(1,Int(ceil(travel*100)))
+        let step=travel/Float(count)
         for _ in 0..<count {
-            let next=shot.pos+shot.velocity*step
-            let y=shot.height+shot.rise*step-9*step*step
+            var next=shot.pos+shot.velocity*step
+            var y=shot.height+shot.rise*step-9*step*step
             shot.rise-=18*step
             let below=shot.height<Island.beachLevel
-            if below ? (!Sewer.fits(next,0.32) || y>Sewer.floor+3.5) : world.solidObstacle(next,0.18,y) {
-                detonate(shot.pos,shot.height);return
+            func blocked(_ p:P)->Bool {
+                if below {return !Sewer.fits(p,0.32)}
+                if world.solidObstacle(p,0.21,y) {return true}
+                return world.house(p)?.liftBlocks(from:shot.pos,height:shot.height,to:p,height:y,time:time) ?? false
+            }
+            if blocked(next) {
+                // Reflect only the obstructed component on a glancing hit.
+                let hitX=blocked(P(next.x,shot.pos.y))
+                let hitZ=blocked(P(shot.pos.x,next.y))
+                if hitX || !hitZ {shot.velocity.x *= -0.55}
+                if hitZ || !hitX {shot.velocity.y *= -0.55}
+                next=shot.pos
             }
             let house=below ? nil:world.house(next)
-            if let b=house,b.liftBlocks(from:shot.pos,height:shot.height,to:next,height:y,time:time) {
-                detonate(shot.pos,shot.height);return
-            }
+            let floor:Float
+            var ceiling:Float=below ? Sewer.floor+3.5:.infinity
             if let b=house,b.inLift(b.local(next)) {
-                let lift=OfficeLift(b,time,OfficeLift.lane(b.local(next).y))
-                if y<=lift.height+0.2 || y>=b.roof+4.1 {detonate(shot.pos,shot.height);return}
+                floor=OfficeLift(b,time,OfficeLift.lane(b.local(next).y)).height
+                ceiling=b.roof+4.1
             } else {
-                let floor=below ? Sewer.floor:(house?.surface(next,below:shot.height) ?? world.beachHeight(next))
-                if y<=floor+0.2 {
-                    detonate(next,floor+0.2);return
-                }
-                if let b=house,shot.height<b.roof,!b.stair(b.local(next)),y>=floor+b.storeyHeight-0.38 {
-                    detonate(next,shot.height);return
+                floor=below ? Sewer.floor:(house?.surface(next,below:shot.height) ?? world.beachHeight(next))
+                if let b=house,shot.height<b.roof,!b.stair(b.local(next)) {
+                    ceiling=floor+b.storeyHeight-0.38
                 }
             }
-            if foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.bodyBase(in:world,time:time)+2.4}) {
-                detonate(next,y);return
+            if y>=ceiling {y=ceiling;shot.rise=min(0,shot.rise)}
+            if y<=floor+0.24 {
+                y=floor+0.24;shot.rise=0
+                // Shed speed on landing, then coast about one unit on level ground.
+                if !shot.landed {shot.velocity *= 0.4}
+                else if shot.velocity != .zero {
+                    let speed=length(shot.velocity)
+                    shot.yaw=atan2(-shot.velocity.x,shot.velocity.y)
+                    shot.roll+=length(next-shot.pos)/0.24
+                    shot.velocity *= max(0,1-8*step/speed)
+                }
+                shot.landed=true
+            } else {shot.landed=false}
+            if shot.velocity != .zero && foes.contains(where:{$0.underground==below && length($0.pos-next)<0.7 && y >= $0.height && y <= $0.bodyBase(in:world,time:time)+2.4}) {
+                shot.velocity = .zero;shot.rise=min(0,shot.rise)
             }
             shot.pos=next;shot.height=y
         }
-        grenade=shot
+        if shot.fuse<=0.0000001 {detonate(shot.pos,shot.height)}
+        else {grenade=shot}
     }
     func detonate(_ p:P,_ height:Float){
         grenade=nil
@@ -138,12 +164,30 @@ func testGrenades(){
     g.mode = .pause;g.tick(2)
     precondition(g.grenade?.pos==g.pos)
     g.mode = .play
-    for _ in 0..<60 {g.advanceGrenade(1/60)}
+    for _ in 0..<119 {g.advanceGrenade(1/60)}
+    precondition(g.grenade?.velocity == .zero && g.kills==0 && g.explosions.isEmpty)
+    g.advanceGrenade(1/60)
     precondition(g.grenade==nil && g.kills==2 && g.foes.count==3)
     precondition(g.foes[0].hp<10 && g.foes[1].hp==10 && g.foes[2].hp==10)
+    g.foes=[]
+    g.grenade=Grenade(pos:g.pos,height:0.25,velocity:P(0,-10),rise:-1)
+    g.advanceGrenade(0.1)
+    let rolling=g.grenade!
+    precondition(rolling.landed && rolling.roll>0 && rolling.velocity.y<0)
+    g.advanceGrenade(0.7)
+    let stopped=g.grenade!
+    precondition(stopped.velocity == .zero && stopped.pos.y<rolling.pos.y)
+    precondition((0.8...1.3).contains(length(stopped.pos-g.pos)))
+    g.grenade=nil
     g.world.walls.append((P(0,4),0.5))
+    g.grenade=Grenade(pos:g.pos,height:1.4,velocity:P(2,-10))
+    g.advanceGrenade(0.2)
+    precondition(g.grenade!.velocity==P(2,5.5) && g.grenade!.pos.y>4.7)
+    g.grenade=nil
     g.foes=[Zombie(P(0,3))]
-    g.cooldown=0;g.shoot();g.advanceGrenade(1)
+    g.cooldown=0;g.shoot();g.advanceGrenade(0.5)
+    precondition(g.grenade!.velocity.y>0 && g.foes[0].hp==10)
+    g.advanceGrenade(1.5)
     precondition(g.grenade==nil && g.foes[0].hp==10)
     g.bag.ammo=0;g.cooldown=0;g.shoot();precondition(g.grenade==nil)
     g.tab=1;g.bag.coins=5;g.buy(7);precondition(g.bag.ammo==0 && g.bag.coins==5)
@@ -151,6 +195,6 @@ func testGrenades(){
     precondition(g.bag.ammo==3 && g.bag.coins==0 && g.bag.rounds[0]==10)
     g.cooldown=0;g.shoot();g.start()
     precondition(g.bag.rounds[7]==3 && g.grenade==nil)
-    print("Passed grenade impact, splash damage, cover and inventory tests")
+    print("Passed grenade rebounds, rolling, two-second fuse, splash damage, cover and inventory tests")
 }
 #endif

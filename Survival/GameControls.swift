@@ -68,11 +68,15 @@ extension GameControls {
                 if k=="esc" {team.request(.pause(false))}
                 return
             }
+            if team.shopping {
+                if ["return","esc","b"].contains(k) {team.finishShopping();return}
+                if k=="t" || g.downed {return}
+            }
             if g.mode == .spell {
                 if team.countdown>0 || team.waiting || k=="esc" {return}
                 if k=="right" {
                     stopVoice();g.streak=0;team.advance()
-                    if team.spelling && !team.waiting {g.nextWord();say()}
+                    if team.completed<5 {g.nextWord();say()}
                     return
                 }
                 if k=="return" {
@@ -82,7 +86,7 @@ extension GameControls {
                     g.check()
                     if correct {
                         team.advance()
-                        if team.spelling && !team.waiting {nextPrompt()}
+                        if team.completed<5 {nextPrompt()}
                     }
                     return
                 }

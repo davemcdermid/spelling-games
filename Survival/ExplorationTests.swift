@@ -194,6 +194,15 @@ func testExploration(){
         print("Passed all seven parachute designs and landing cleanup")
     }
     var traffic=CityCar(center:P(20,-28),paint:0,distance:15)
+    do {
+        var parts=[Box]()
+        traffic.draw(into:&parts)
+        let split=Box.groupByMesh(&parts)
+        precondition(split>0 && split<parts.count)
+        precondition(parts[..<split].allSatisfy{$0.style.x>0})
+        precondition(parts[split...].allSatisfy{$0.style.x==0})
+        print("Passed car mesh grouping checks")
+    }
     for (region,left) in [("GB",true),("AU",true),("JP",true),("US",false),("FR",false)] {
         traffic.keepLeft=CityCar.drivesOnLeft(region)
         let distance=left ? 4*CityCar.quarter-15:15
@@ -357,11 +366,11 @@ func testExploration(){
         precondition(g.foes[0].pos.y>corner.y-1.5)
         g.foes=[z]
         g.grenade=Grenade(pos:g.pos,height:g.feet+1.4,velocity:g.forward*10)
-        g.advanceGrenade(1)
+        g.advanceGrenade(2)
         precondition(g.grenade==nil && g.foes[0].hp==Zombie.maxHP)
         g.pos=corner+P(0,1)
         g.grenade=Grenade(pos:g.pos,height:g.feet+1.4,velocity:P(0,-10))
-        g.advanceGrenade(1)
+        g.advanceGrenade(2)
         precondition(g.grenade==nil && (g.foes.first?.hp ?? 0)<Zombie.maxHP)
         print("Passed sewer roads, pursuit, camera and combat checks")
     }

@@ -118,10 +118,11 @@ final class Coop {
         return "Waiting for P"+String(owner+1)+" to spell one word"
     }
     var lastSpellingWord:Bool {spelling && completed==4}
-    var waiting:Bool {spelling && completed==5}
+    private(set) var waiting=false
+    var shopping:Bool {spelling && completed==5 && !waiting}
     var progress:String {
         if countdown>0 {return "Team spelling in "+String(Int(ceil(countdown)))+"…"}
-        return waiting ? "5/5   •   Waiting for teammates…":"Team spelling   •   Word \(completed+1) of 5"}
+        return waiting ? "Done   •   Waiting for teammates…":"Team spelling   •   Word \(completed+1) of 5"}
     private var previous=Mode.play
     private var elapsed:Float=0
     private var clockError:Float=0
@@ -317,7 +318,6 @@ final class Coop {
         guard let c=controls else{return}
         let g=c.g
         round=n;finished.removeAll();completed=0;spelling=true
-        previous=g.mode
         g.keys.removeAll();g.stick = .zero;g.mode = .spell
         c.stopVoice();countdown=2
         g.answer="";g.note=""
@@ -328,19 +328,30 @@ final class Coop {
         if countdown==0 {controls?.g.nextWord();controls?.say()}
     }
     func advance(){
-        guard spelling,countdown==0,!waiting else{return}
+        guard spelling,countdown==0,completed<5 else{return}
         completed+=1
-        if waiting {controls?.stopVoice();request(.done(round))}
+        if shopping,let c=controls {
+            c.stopVoice()
+            c.g.mode = .shop
+            c.g.note=""
+        }
+    }
+    func finishShopping(){
+        guard shopping,let g=controls?.g else{return}
+        // Stay in the paused round until the host releases every player.
+        waiting=true
+        g.mode = .spell
+        request(.done(round))
     }
     private func releaseIfReady(){
         guard host,spelling,members.isSubset(of:finished) else{return}
         send(.resume(round));endRound()
     }
     private func endRound(){
-        spelling=false
+        spelling=false;waiting=false
         guard let c=controls else{return}
         let g=c.g
-        g.mode=previous;g.note=""
+        g.mode = .play;g.note=""
     }
     func update(_ dt:Float,_ g:Game){
         for slot in fallen.keys {fallTime[slot]=min(Game.deathDuration,(fallTime[slot] ?? 0)+dt)}
@@ -376,7 +387,7 @@ final class LAN {
         var sendingFrame=false
         init(_ link:NWConnection){self.link=link}
     }
-    private let service="_spellcoop6._tcp"
+    private let service="_spellcoop7._tcp"
     private var gameID=UUID().uuidString
     private var listener:NWListener?,browser:NWBrowser?
     private var timer:DispatchSourceTimer?
@@ -680,6 +691,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         for i in [0,2] {
             devices[i].g.tick(2)
             for _ in 0..<5 {devices[i].handle("right")}
+            devices[i].handle("return")
         }
         links[0].gracePeriod=0.1
         links[1].disconnectForTest(0)
@@ -847,12 +859,25 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     a.g.answer=fifth;a.handle("return")
     precondition(a.g.word.text==fifth)
     for _ in 1...4 {b.handle("right")}
-    a.handle("right");a.handle("esc")
-    precondition(host.waiting && guest.completed==4 && a.g.mode == .spell)
+    precondition(host.shopping && guest.completed==4 && a.g.mode == .shop && b.g.mode == .spell)
+    let pausedTimes=[a.g.time,b.g.time]
+    a.g.tab=1
+    let ammo=a.g.bag.ammo
+    a.handle("2");a.handle("t")
+    precondition(a.g.bag.ammo>ammo && host.shopping)
     interrupt(guest)
-    precondition(host.waiting && guest.completed==4)
+    precondition(host.shopping && guest.completed==4)
     b.handle("right")
-    waitUntil{a.g.mode == .shop && b.g.mode == .play}
+    precondition(guest.shopping && b.g.mode == .shop)
+    var shopPanel=Panel(width:940,height:680)
+    shopPanel.layout(b.g,b.review,aim:nil,target:nil)
+    b.handle(shopPanel.items.first{$0.text=="Done"}!.action)
+    precondition(guest.waiting && host.shopping)
+    a.g.tick(3);b.g.tick(3)
+    precondition([a.g.time,b.g.time]==pausedTimes)
+    a.handle("return")
+    waitUntil{a.g.mode == .play && b.g.mode == .play}
+    a.handle("b")
     let box=b.g.world.crates.count
     b.g.world.crates.append(b.g.pos);b.g.remainingBoxes=[box]
     b.handle("x")
@@ -885,8 +910,11 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     waitUntil{guest.spelling && host.completed==0}
     finishCountdown()
     for _ in 1...5 {b.handle("right")}
+    precondition(guest.shopping && a.g.mode == .spell)
+    b.handle("esc")
     precondition(guest.waiting)
     for _ in 1...5 {a.handle("right")}
+    a.handle("return")
     waitUntil{!guest.spelling && !host.spelling}
     if !live {
         // A third participant disconnecting must release a completed pair.
@@ -896,11 +924,12 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         }
         a.handle("t");finishCountdown()
         for _ in 1...5 {a.handle("right");b.handle("right")}
+        a.handle("return");b.handle("return")
         precondition(host.waiting && guest.waiting)
         host.lost(3)
         precondition(!host.spelling && !guest.spelling)
     }
-    // Down the host while shopping. The guest cannot spend nine coins.
+    // Down the host during play. The guest cannot spend nine coins.
     a.g.hp=1;a.g.takeHit()
     waitUntil{guest.reviveTarget==0}
     precondition(a.g.downed && a.g.mode == .play && guest.health[0]==0)
@@ -924,6 +953,10 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     waitUntil{host.spelling && guest.spelling}
     finishCountdown()
     for _ in 1...5 {a.handle("right");b.handle("right")}
+    precondition(host.shopping && guest.shopping)
+    a.handle("1");a.handle("return")
+    precondition(a.g.downed && host.waiting && guest.shopping)
+    b.handle("return")
     waitUntil{!host.spelling && !guest.spelling}
     b.g.bag.coins=10
     var panel=Panel(width:940,height:680)

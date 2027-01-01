@@ -1,4 +1,10 @@
 import MetalKit
+extension Box {
+    static func groupByMesh(_ boxes:inout [Box])->Int {
+        boxes.partition { $0.style.x <= 0 }
+    }
+}
+
 class Scene:MTKView {
     let g:Game
     var pipeline:MTLRenderPipelineState!, depth:MTLDepthStencilState!, queue:MTLCommandQueue!
@@ -406,8 +412,6 @@ class Scene:MTKView {
             }
             person(zombie.pos,zombie.facing(zombie.focus?.pos ?? zombie.remoteFocus ?? g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
         }
-        // Water, active lamps and explosion fragments use the plain cube path.
-        let roundedCount=boxes.count
         if !g.underground {
             for office in g.world.buildings where office.office && length_squared(office.center-g.pos)<80*80 {
                 office.drawLift(at:g.time,into:&boxes)
@@ -417,6 +421,9 @@ class Scene:MTKView {
             g.drawSeason(into:&boxes)
         }
         for burst in g.explosions where (burst.floor<Island.beachLevel)==g.underground {burst.draw(at:g.time,into:&boxes)}
+        // Moving objects mix flat and rounded parts. The shader decodes
+        // vertex IDs differently for each mesh in both render passes.
+        let roundedCount=Box.groupByMesh(&boxes)
         // Reuse a buffer only after the corresponding GPU work has finished.
         slots.wait()
         var submitted=false
