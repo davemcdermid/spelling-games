@@ -97,7 +97,7 @@ Open **Shops → Power-ups** and tap an item or use keys **1–7**. Each purchas
 | --- | ---: | --- |
 | Reef Snorkel | 10 | Swim 25% faster. |
 | Ember Belt | 20 | Fire 20% faster. |
-| Glider Scarf | 30 | Steer 60% faster under the parachute. |
+| Ammo Rig | 30 | Every third shot with each weapon costs no ammo. Steer 60% faster under the parachute. |
 | Spring Boots | 40 | Jump twice as high in open space. |
 | Jet Boosters | 50 | Raise peak sprint speed from 8 to 12 units per second. The walk/run cycle and walking speed stay the same. |
 | Sun Shield | 75 | Automatically block one hit every 12 seconds. |

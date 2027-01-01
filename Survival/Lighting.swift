@@ -235,7 +235,7 @@ float3 stadiumLighting(float3 p,float3 n,float3 col,float4 layoutData,float4 aim
     }
     return float3(0.91,0.97,1.0)*(col+0.045)*min(power,1.3)*0.88;
 }
-fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1)]],depth2d<float> shadows [[texture(0)]],constant float4 *cam [[buffer(0)]]){
+fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1)]],depth2d<float> shadows [[texture(0)]],texture2d<float> swimMask [[texture(1)]],constant float4 *cam [[buffer(0)]]){
     float3 n=normalize(o.normal),v=normalize(o.view);
     float day=cam[4].w, dusk=cam[5].z, lamps=cam[6].w;
     float3 sun=normalize(float3(-cam[5].x,1,-cam[5].y));
@@ -325,6 +325,11 @@ fragment float4 paint(Out o [[stage_in]],device const LightCell *grid [[buffer(1
         float moonPath=length(reflection-cam[6].xyz);
         float glitter=0.35+0.65*smoothstep(-0.3,0.9,wave);
         color=mix(color,haze,0.38+rim*0.34);
+        if(o.world.y<0.0){
+            constexpr sampler coast(coord::normalized,filter::linear,address::clamp_to_edge);
+            float safe=swimMask.sample(coast,0.5+p*(2.0/float(swimMask.get_width())),level(0)).r;
+            color=mix(color*float3(0.22,0.38,0.72),color,safe);
+        }
         color+=glitter*(float3(1,0.65,0.27)*exp(-sunPath*9)*day*2+float3(0.53,0.8,1)*exp(-moonPath*8)*lamps);
         fog*=0.48;
     }

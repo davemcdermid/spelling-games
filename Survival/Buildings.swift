@@ -262,17 +262,17 @@ extension Island {
             blocks.append(block(0,4.8,6.41,1.18,0.91,0.1,0xffcd42))
         }
         if house.office {
-            let shaft=house.roof+4.1
+            let shaft=house.roof+OfficeLift.shaftHeight
             for divider:Float in [-3,0,3] {
                 blocks.append(block(4.05,shaft/2,divider,3.3,shaft,0.16,0x607791))
                 blocks.append(block(2.39,shaft/2,divider,0.22,shaft,0.24,dark))
             }
             blocks.append(block(5.63,shaft/2,0,0.12,shaft,5.96,dark))
-            blocks.append(block(4.04,shaft+0.08,0,3.56,0.16,6.34,dark))
+            blocks.append(block(4.04,shaft+OfficeLift.capThickness/2,0,3.56,OfficeLift.capThickness,6.34,dark))
             for floor in 0...n {
                 let y=Float(floor)*Building.rise
                 let header:Float=floor==n ? 1.16:1.4
-                blocks.append(block(2.42,y+2.92+header/2,0,0.19,header,5.94,dark))
+                blocks.append(block(2.42,y+OfficeLift.header+header/2,0,0.19,header,5.94,dark))
                 for lane in OfficeLift.lanes {
                     let z=lane/house.scale
                     blocks.append(block(2.47,y-0.045,z,0.18,0.14,2.7,0x607791))
@@ -427,7 +427,12 @@ extension Island {
     }
 }
 extension Game {
-    var feet:Float {ground+jumpHeight}
+    // Keep the navigation floor at zero so the shore remains walkable.
+    var feet:Float {
+        guard ground==0 else{return ground+jumpHeight}
+        let shore=swimming ? (waterMotion?.entryHeight ?? 0):world.beachHeight(pos)
+        return jumpHeight+shore*(1-immersion)
+    }
     func jump(){
         guard !downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil else{return}
         if canFly {
@@ -437,6 +442,11 @@ extension Game {
             return
         }
         guard jumpHeight==0 && verticalSpeed==0 else{return}
+        // Give Spring Boots enough clearance to jump onto the rooftop enclosure.
+        if bag.powerUps.contains(.highJump),let b=world.house(pos),b.office,ground==b.roof,!b.inLift(b.local(pos)) {
+            verticalSpeed=sqrt(2*Tuning.Player.gravity*(b.liftRoof-ground+0.7))
+            return
+        }
         pierJump=world.onPier(pos) && pos.y>Island.pierEnd-2 && forward.y>0.5
         verticalSpeed=Tuning.Player.jumpSpeed*(bag.powerUps.contains(.highJump) ? sqrt(2):1)
     }
@@ -473,6 +483,10 @@ extension Game {
                 // A powered launch must clear the roof before crossing a doorway.
                 if player && flying && floorY==0,let room=world.house(next,margin:0.46),
                    lift<room.roof+0.72 {continue}
+                // Airborne movement skips floor checks above the parapet, but
+                // must still respect the solid sides of a rooftop lift.
+                if floorY==0 && lift>0,let office=world.house(next,margin:OfficeLift.radius),
+                   lift>=office.roof+0.72 && office.overlapsLiftHousing(next,feet:lift) {continue}
                 // Keep parachutes outside the closed cottage roof and its overhang.
                 if player && lift>2,let home=world.house(next,margin:0.95),!home.roofAccessible {continue}
                 let swimmer=(player || avoidingFurniture) && (abs(next.y-20)<11 || length_squared(next)>90*90)
@@ -484,7 +498,7 @@ extension Game {
                           length(next-home.center)<length(p-home.center) else {continue}
                 }
                 if abs(next.y-20)<Island.bridgeReach && (player || avoidingFurniture) {
-                    guard let deck=world.bridgeSurface(from:p,to:next,height:floorY) else{continue}
+                    guard let deck=world.bridgeSurface(from:p,to:next,height:floorY,airborneFeet:player && lift>0 ? base+lift:nil) else{continue}
                     floorY=deck
                 } else if let balcony=world.balcony(next,level:floorY) {
                     let d=balcony.local(next)
@@ -492,14 +506,15 @@ extension Game {
                 } else if let house=world.house(next) {
                     if avoidingFurniture && !pushing && world.furnitureBlocks(house,p,next,floorY) {continue}
                     // Above the parapet, a falling player is clear of every flight.
-                    if floorY==0 && lift>=house.roof+0.72 {
+                    if (floorY==0 && lift>=house.roof+0.72) ||
+                        (house.office && floorY>=house.roof && floorY+lift>=house.liftRoof) {
                         p=next
                         continue
                     }
                     let local=house.local(next)
                     let y:Float
                     if house.office {
-                        guard let level=house.liftStep(from:house.local(p),to:local,level:floorY,time:time) else{continue}
+                        guard let level=house.liftStep(from:house.local(p),to:local,level:floorY,time:time,jump:lift) else{continue}
                         y=level
                     } else {
                         y=house.surface(next,below:floorY+0.32)
@@ -518,6 +533,9 @@ extension Game {
                 p=next
             }
         }
+        if let b=world.house(p),b.office,floorY==b.liftRoof,!b.overLift(p) {
+            floorY=b.roof
+        }
         return (p,floorY)
     }
     func advancePlayer(_ displacement:P,_ dt:Float) {
@@ -531,12 +549,15 @@ extension Game {
         var step=displacement
         if pierJump {step.y=max(step.y,4*dt)}
         (pos,ground)=walk(pos,step,ground,jumpHeight,player:true)
-        if previous != ground && Stadium.near(origin) && (Stadium.terrace(origin)>0 || Stadium.terrace(pos)>0 || Stadium.onHeader(origin) || Stadium.onHeader(pos)) {
+        if previous != ground && jumpHeight>0 && (abs(origin.y-20)<Island.bridgeReach || abs(pos.y-20)<Island.bridgeReach)
+           && Island.bridgeX.contains(where:{abs(origin.x-$0)<4 || abs(pos.x-$0)<4}) {
+            jumpHeight=max(0,previous+jumpHeight-ground)
+        } else if previous != ground && Stadium.near(origin) && (Stadium.terrace(origin)>0 || Stadium.terrace(pos)>0 || Stadium.onHeader(origin) || Stadium.onHeader(pos)) {
             // Changing the supporting row must not add height to a jump.
             if jumpHeight>0 || previous-ground>Stadium.rowRise+0.001 {
                 jumpHeight=max(0,previous+jumpHeight-ground)
             }
-        } else if previous-ground>0.4 && world.house(pos)==nil {
+        } else if previous-ground>0.4 && (world.house(pos)==nil || previous==world.house(origin)?.liftRoof) {
             jumpHeight+=previous-ground
         }
         if wasSwimming && !swimming && pos != origin {
@@ -555,10 +576,15 @@ extension Game {
             if parachute {
                 verticalSpeed=max(-Tuning.Player.descentSpeed,verticalSpeed)
             }
+            let previousFeet=ground+jumpHeight
             jumpHeight=max(0,jumpHeight+verticalSpeed*dt)
             if verticalSpeed<=0 && jumpHeight<=Mansion.railHeight,let house=world.balcony(pos,level:ground) {
                 let d=house.local(pos),limit=Mansion.railX-0.56
                 pos=house.point(P(min(limit,max(-limit,d.x)),max(0.56-Mansion.railZ,d.y)))
+            }
+            if ground>0 && verticalSpeed<=0 && jumpHeight<=1.35 && abs(pos.y-20)<Island.bridgeReach,
+               let x=Island.bridgeX.first(where:{abs(pos.x-$0)<4}) {
+                pos.x=x+max(-2.65,min(2.65,pos.x-x))
             }
             // A short jump onto the railing lands back inside the lookout.
             if ground==Lighthouse.top && Lighthouse.near(pos) && jumpHeight<=Lighthouse.railHeight && verticalSpeed<=0 {
@@ -570,15 +596,17 @@ extension Game {
                 jumpHeight=vehicle.height
                 verticalSpeed=0;parachute=false
             }
-            if parachute {
+            // Land on the cap from either a rooftop jump or a high descent.
+            if verticalSpeed<=0,let office=world.house(pos),office.overLift(pos),
+               (ground==office.roof || (ground==0 && parachute)),
+               previousFeet>=office.liftRoof,ground+jumpHeight<=office.liftRoof {
+                ground=office.liftRoof
+                jumpHeight=0
+            } else if parachute {
                 if ground==0,verticalSpeed<=0,let roof=world.house(pos,margin:0.45),roof.roofAccessible,jumpHeight<=roof.roof+0.72 {
                     // Land inside the parapet so the wall cannot pin us against the stairwell.
                     let inset=P(repeating:roof.halfWidth-0.8)
                     pos=roof.center+clamp(pos-roof.center,min: -inset,max:inset)
-                    let landing=roof.local(pos)
-                    if roof.office && landing.x>1.9 && abs(landing.y)<4.1 {
-                        pos=roof.point(P(1.6,landing.y))
-                    }
                     ground=roof.surface(pos,below:roof.roof)
                     jumpHeight=0
                 }
@@ -590,7 +618,7 @@ extension Game {
                 verticalSpeed=0;parachute=false;pierJump=false;flightRemaining=0
                 if swimming {
                     landingTime=0
-                    waterMotion=WaterMotion(exitDirection:nil)
+                    waterMotion=WaterMotion(exitDirection:nil,entryHeight:world.beachHeight(origin))
                 } else {landingTime=0.18}
             }
         }
@@ -626,6 +654,22 @@ extension Game {
             } else {
                 zombie.height=max(building.roof,zombie.height-travel)
                 if zombie.height==building.roof {zombie.climb=nil}
+            }
+            return true
+        }
+        if let b=world.house(zombie.pos),b.office,zombie.height>=b.roof,zombie.height<b.liftRoof,
+           zombie.height>b.roof || (ground==b.liftRoof && b.contains(pos) && !b.inLift(b.local(zombie.pos))) {
+            // Approach the nearest face, then climb vertically before crossing the lip.
+            let d=b.local(zombie.pos)
+            let edge=b.point(clamp(d,min:b.liftMin,max:b.liftMax))
+            let distance=length(edge-zombie.pos)
+            if distance>0.02 && zombie.height==b.roof {
+                zombie.pos+=(edge-zombie.pos)*(min(distance,travel)/distance)
+            } else {
+                zombie.height=min(b.liftRoof,zombie.height+travel)
+                if zombie.height==b.liftRoof {
+                    zombie.pos+=normalize(b.point(P(4,0))-zombie.pos)*0.15
+                }
             }
             return true
         }
@@ -701,8 +745,9 @@ extension Game {
         let exitEnd:Float=b.use == .warehouse && here.y<0 ? -1:1
         let target=inside ? b.local(pos):P(0,exitEnd*(b.halfDepth-1.7))
         if b.office {
-            let riding=b.inLift(here),goalRiding=inside && b.inLift(target)
-            let destination=inside ? ground:0
+            if zombie.height==b.liftRoof {return inside && ground==b.liftRoof ? pos:b.center}
+            let riding=b.inLift(here),goalRiding=inside && ground<=b.roof && b.inLift(target)
+            let destination=inside ? min(ground,b.roof):0
             if riding {
                 let lane=OfficeLift.lane(here.y)
                 let lift=OfficeLift(b,time,lane)
@@ -1129,6 +1174,13 @@ struct OfficeLift {
     static let slideTime:Float=0.5,doorHalfWidth:Float=1.06
     let opening:Float
     static let entry:Float=2.4*Building.officeScale,halfDepth:Float=1.5*Building.officeScale
+    // The avatar must clear both tracks, including the fixed outer jamb.
+    static let radius:Float=0.45
+    static let lobbyLimit=entry-0.16-0.09/2-radius
+    static let carLimit=entry+0.09+0.085/2+radius
+    static let backLimit=(5.48-0.09/2)*Building.officeScale-radius
+    static let sideClearance=0.12*Building.officeScale+radius
+    static let header:Float=2.92,shaftHeight:Float=4.1,capThickness:Float=0.16
     static let lanes=[halfDepth,-halfDepth]
     static func lane(_ z:Float)->Float {z>=0 ? halfDepth:-halfDepth}
     // Pick the next arriving platform while waiting, keeping a rider in their lane.
@@ -1159,21 +1211,39 @@ struct OfficeLift {
         stopped && abs(height-floor)<0.01 ? Self.doorHalfWidth*opening:0
     }
     func open(at floor:Float,offset:Float=0)->Bool {
-        gap(at:floor)>abs(offset)+0.45
+        gap(at:floor)>abs(offset)+Self.radius
     }
 }
 
 extension Building {
     func inLift(_ d:P)->Bool {office && d.x>=OfficeLift.entry && d.x<5.7*scale && abs(d.y)<2*OfficeLift.halfDepth}
-    func liftStep(from a:P,to b:P,level:Float,time:Float)->Float? {
-        let aboard=inLift(a)
-        let lift=OfficeLift(self,time,OfficeLift.lane(b.y))
-        // The side walls and their ends stay solid even on the roof.
-        if b.x>OfficeLift.entry-0.45 && (abs(b.y)<0.55 || abs(abs(b.y)-2*OfficeLift.halfDepth)<0.55) {return nil}
-        if aboard && b.x>6.02 {return nil}
-        if !lift.open(at:level,offset:b.y-OfficeLift.lane(b.y)) && abs(b.y)<2*OfficeLift.halfDepth {
-            let limit=OfficeLift.entry+(aboard ? 0.45:-0.45)
-            if (aboard && b.x<limit) || (!aboard && b.x>limit) {return nil}
+    // The lift enclosure rises higher than the railing around the roof.
+    var liftRoof:Float {roof+OfficeLift.shaftHeight+OfficeLift.capThickness}
+    var liftMin:P {P(OfficeLift.lobbyLimit,-liftMax.y)}
+    var liftMax:P {P(5.82*scale,3.17*scale)+P(repeating:OfficeLift.radius)}
+    func overlapsLiftHousing(_ p:P,feet:Float)->Bool {feet<liftRoof && overLift(p)}
+    func overLift(_ p:P)->Bool {
+        guard office else{return false}
+        let d=local(p)
+        return d.x>liftMin.x && d.x<liftMax.x && abs(d.y)<liftMax.y
+    }
+    func liftStep(from a:P,to b:P,level:Float,time:Float,jump:Float=0)->Float? {
+        let aboard=inLift(a),lane=OfficeLift.lane(b.y)
+        let offset=b.y-lane
+        let lift=OfficeLift(self,time,lane)
+        if aboard {
+            // A passenger cannot cross the partition, leave through the back,
+            // or change floors independently of the platform.
+            guard OfficeLift.lane(a.y)==lane,abs(lift.height-level)<0.01 else{return nil}
+        } else {
+            if b.x<=OfficeLift.lobbyLimit || abs(b.y)>=2*OfficeLift.halfDepth+OfficeLift.sideClearance {return level}
+            // Only a step from the lobby can enter a car, never from behind.
+            guard a.x<OfficeLift.entry else{return nil}
+        }
+        guard abs(offset)<OfficeLift.halfDepth-OfficeLift.sideClearance,
+              b.x<=OfficeLift.backLimit else{return nil}
+        if !aboard || b.x<OfficeLift.carLimit {
+            guard jump+2.32<OfficeLift.header,lift.open(at:level,offset:offset) else{return nil}
         }
         return inLift(b) ? lift.height:level
     }
@@ -1188,9 +1258,9 @@ extension Building {
             if (0...1).contains(t) && abs(z)<2*OfficeLift.halfDepth {
                 let lift=OfficeLift(self,time,OfficeLift.lane(z))
                 let y=h+t*(k-h)
-                let clear=lift.stopped && y>=lift.height && y<lift.height+2.92 &&
+                let clear=lift.stopped && y>=lift.height && y<lift.height+OfficeLift.header &&
                     abs(z-OfficeLift.lane(z))<lift.gap(at:lift.height)
-                if y>=0 && y<roof+4.1 && !clear {return true}
+                if y>=0 && y<roof+OfficeLift.shaftHeight && !clear {return true}
             }
         }
         if k != h {
@@ -1251,22 +1321,22 @@ extension Game {
     // the threshold on the side occupied by their centre.
     func carryLiftPassengers(){
         func carry(_ p:P,_ level:Float)->(P,Float){
-            guard level>=0,let b=world.house(p),b.office else{return (p,level)}
+            guard level>=0,let b=world.house(p),b.office,level<=b.roof else{return (p,level)}
             var d=b.local(p)
             guard abs(d.y)<2*OfficeLift.halfDepth else{return (p,level)}
             let lift=OfficeLift(b,time,OfficeLift.lane(d.y))
             let clear=lift.open(at:level,offset:d.y-OfficeLift.lane(d.y))
             if b.inLift(d) {
-                if !clear {d.x=max(d.x,OfficeLift.entry+0.46)}
+                if !clear {d.x=max(d.x,OfficeLift.carLimit+0.01)}
                 return (b.point(d),lift.height)
             }
-            if !clear && d.x>OfficeLift.entry-0.45 && d.x<OfficeLift.entry {
-                d.x=OfficeLift.entry-0.46
+            if !clear && d.x>OfficeLift.lobbyLimit && d.x<OfficeLift.entry {
+                d.x=OfficeLift.lobbyLimit-0.01
                 return (b.point(d),level)
             }
             return (p,level)
         }
-        if ride==nil && !underground && !parachute {
+        if ride==nil && !underground && !parachute && jumpHeight<OfficeLift.shaftHeight {
             (pos,ground)=carry(pos,ground)
         }
         for i in foes.indices where foes[i].climb==nil && !foes[i].underground {

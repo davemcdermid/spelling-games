@@ -429,6 +429,13 @@ extension Island {
 
     // Split only at changes of surface. Road, path and grass now share one
     // continuous ground plane instead of thin layers fighting for depth.
+    // Leave a small clearance above the sea plane to prevent depth flicker.
+    static let beachLevel:Float = -0.99
+    func beachHeight(_ p:P)->Float {
+        guard length_squared(p)>90*90 else{return 0}
+        let tile=tileCenter(p)
+        return beaches.contains(tile) && !inRiver(tile,pad:Self.tileSize) ? Self.beachLevel:0
+    }
     mutating func terrainTile(_ p:P,color:Int,grass:Bool,coverage:[P:Int]){
         let corner=p-P(repeating:2)
         var cells=[Int]()
@@ -448,7 +455,8 @@ extension Island {
             let size=P(Float(w),Float(d))
             let center=corner+P(Float(x),Float(z))+size/2
             let lawn=grass && paint==color
-            blocks.append(Box(center,-1,size.x,2,size.y,paint,material:lawn ? 1:0,landscape:lawn ? .grass:.fixed))
+            let top=paint==color ? beachHeight(p):0
+            blocks.append(Box(center,top-1,size.x,2,size.y,paint,material:lawn ? 1:0,landscape:lawn ? .grass:.fixed))
         }
     }
     mutating func paveBlock(_ center:P){
@@ -586,9 +594,21 @@ extension Island {
         return bridgeRise*min(1,max(0,(half-abs(z-20))/(half-channelHalfWidth(x))))
     }
     // Arriving from the bank takes the ramp. River traffic stays below the deck.
-    func bridgeSurface(from p:P,to q:P,height:Float)->Float? {
+    func bridgeSurface(from p:P,to q:P,height:Float,airborneFeet:Float?=nil)->Float? {
         guard abs(q.y-20)<Self.bridgeReach,let x=Self.bridgeX.first(where:{abs(q.x-$0)<4}) else{return 0}
         let d=abs(q.y-20),half=Self.bridgeHalfSpan(x)
+        if let feet=airborneFeet,d<half+0.45 {
+            let deck=Self.deckHeight(x,q.y)
+            let rail:Float=d>half-0.8 ? 2.57:deck+1.35
+            if feet>=rail {
+                return abs(q.x-x)<=3.26 ? deck:0
+            }
+            // Below rail height, keep airborne players on their side of the rail.
+            if height>0 && abs(q.x-x)>2.65 && abs(q.x-x)>abs(p.x-x) {return nil}
+            if height==0 && feet>=deck && abs(p.x-x)>3.26 {
+                return abs(q.x-x)>3.26 ? 0:nil
+            }
+        }
         if height==0 && inRiver(p) {
             return d<=Self.channelHalfWidth(x) ? 0:nil
         }
@@ -710,6 +730,36 @@ extension Island {
             }
         }
         return false
+    }
+    // Two samples per world unit. Cover every possible shoreline plus the pier.
+    static let swimMapSize=1200
+    func swimMap()->[UInt8] {
+        let size=Self.swimMapSize,mid=size/2
+        var pixels=[UInt8](repeating:0,count:size*size)
+        func point(_ x:Int,_ y:Int)->P {P(Float(x)+0.5,Float(y)+0.5)*0.5}
+        func mark(_ x:Int,_ y:Int){pixels[(mid+y)*size+mid+x]=255}
+        // Rasterise the same rounded squares as nearBeach, once per island.
+        let reach=Int(ceil((Self.swimLimit+Self.tileSize/2)*2))
+        var offsets=[(Int,Int)]()
+        for y in -reach..<reach {
+            for x in -reach..<reach where tileDistance(point(x,y),.zero)<=Self.swimLimit {
+                offsets.append((x,y))
+            }
+        }
+        for tile in beaches {
+            let x=Int(tile.x*2),y=Int(tile.y*2)
+            for (dx,dy) in offsets {mark(x+dx,y+dy)}
+        }
+        for y in Int((Self.pierStart-Self.swimLimit)*2)...Int((Self.pierEnd+Self.swimLimit)*2) {
+            for x in -reach..<reach where nearPier(point(x,y)) {mark(x,y)}
+        }
+        for y in 20..<60 {
+            for x in -mid..<mid {
+                let p=point(x,y)
+                if inRiver(p) && length(p)<=shore(p) {mark(x,y)}
+            }
+        }
+        return pixels
     }
     func water(_ p:P,height:Float=0)->Bool {
         height==0 && (inRiver(p) || ocean(p))

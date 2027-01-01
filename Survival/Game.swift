@@ -19,7 +19,15 @@ struct Bag:Equatable {
     }
     private(set) var rounds=Weapon.catalog.map{$0.initial}
     func owns(_ i:Int)->Bool {guns & (1<<i) != 0}
-    mutating func consumeRound(){if !Tuning.debugGame {ammo-=1}}
+    private var rigShots=Weapon.catalog.map{_ in 0}
+    mutating func consumeRound(){
+        guard !Tuning.debugGame else{return}
+        if powerUps.contains(.ammoRig) {
+            rigShots[gun]=(rigShots[gun]+1)%3
+            if rigShots[gun]==0 {return}
+        }
+        ammo-=1
+    }
     mutating func refill(_ i:Int){rounds[i]+=Weapon.catalog[i].pack}
     var ammo:Int {
         get {rounds[gun]}
@@ -135,10 +143,11 @@ struct Zombie {
         let t=emergence(time)
         if t<1 {
             // Break the surface, pull up to the waist, then push off the ground.
-            return -2.36+0.72*smoothProgress(t/0.33)+0.86*smoothProgress((t-0.29)/0.36)
+            return world.beachHeight(pos)-2.36+0.72*smoothProgress(t/0.33)+0.86*smoothProgress((t-0.29)/0.36)
                 + 0.78*smoothProgress((t-0.64)/0.36)
         }
-        return height==0 && world.water(pos) ? Island.swimBase(time):height
+        guard height==0 else{return height}
+        return world.water(pos) ? Island.swimBase(time):world.beachHeight(pos)
     }
     func facing(_ target:P)->Float {
         let direction=lighthouseWall.map{-$0} ?? climb.map { -$0.normal } ?? (target-pos)
@@ -242,7 +251,7 @@ class Game {
     }
     var movementSpeed:Float {
         if flying {return 10}
-        if parachute {return Tuning.debugGame ? Pace.maximum:(bag.powerUps.contains(.glide) ? 8:5)}
+        if parachute {return Tuning.debugGame ? Pace.maximum:(bag.powerUps.contains(.ammoRig) ? 8:5)}
         if swimming {return Tuning.debugGame ? Pace.maximum:(bag.powerUps.contains(.swim) ? 3.75:3)}
         let boosted=bag.powerUps.contains(.sprint)
         if Tuning.debugGame && !boosted {return Pace.maximum}
@@ -258,9 +267,9 @@ class Game {
     var streak=0
     var streakLabel:String {"Streak \(streak)/\(Tuning.Spelling.streakLength)   •   +\(Tuning.Spelling.bonus) bonus coins"}
     var bag=Bag(), keys=Set<String>()
-    var helpOpen=false
+    var helpOpen=false,bestTimesOpen=false
     var mode=Mode.intro {
-        didSet {if mode != .pause {helpOpen=false}}
+        didSet {if mode != .pause {helpOpen=false};if mode != .intro {bestTimesOpen=false}}
     }
     var endRunLabel:String {
         guard let team=coop else{return "End Game"}
@@ -425,11 +434,11 @@ class Game {
         shotTarget(excluding:hits)?.index
     }
     func beginFire(){
-        guard !downed,mode == .play,keys.insert(" ").inserted else{return}
+        guard !downed,!swimming,!climbingOut,mode == .play,keys.insert(" ").inserted else{return}
         shoot()
     }
     func shoot(overshoot:Float=0){
-        guard ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
+        guard !swimming, !climbingOut,ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
         let delay=bag.powerUps.contains(.rapidFire) ? weapon.delay/1.2:weapon.delay
         if bag.gun==Weapon.grenadeIndex {
             guard grenade==nil else{return}

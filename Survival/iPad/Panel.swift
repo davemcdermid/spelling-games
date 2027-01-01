@@ -12,11 +12,11 @@ struct Panel {
     private(set) var shownMode:Mode?
     private(set) var shownTab:Int?
     private var shownReconnect=false
-    private var shownHelp=false
+    private var shownHelp=false,shownBestTimes=false
     private(set) var shownSettings:Bool?
     // A second touch can arrive after a state change but before redraw.
     func acceptsTouches(for game:Game)->Bool {
-        shownReconnect==(game.coop?.reconnecting==true) && shownMode==game.mode && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
+        shownReconnect==(game.coop?.reconnecting==true) && shownMode==game.mode && shownBestTimes==game.bestTimesOpen && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
             (game.mode != .shop || shownTab==game.tab)
     }
     let width:CGFloat,height:CGFloat
@@ -37,6 +37,18 @@ struct Panel {
         add(text,x,cy,740,44,"",.text,color,size)
     }
     func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+    mutating func leaderboard(_ g:Game){
+        title("BEST TIMES",y-153,32,Self.gold)
+        title("Top 5 survival times on this device",y-112,17,Self.mint)
+        if g.bestTimes.isEmpty {title("Finish a game to record your first time.",y,19)}
+        for (i,score) in g.bestTimes.prefix(5).enumerated(){
+            let row=y-68+CGFloat(i)*37
+            let color=i==0 ? Self.gold:0xffffff
+            add("#"+String(i+1),x-83,row,70,32,"",.text,color,21)
+            add(duration(score),x+43,row,150,32,"",.text,color,22)
+        }
+        add("Back to main menu",x,y+140,310,48,"back",.primary)
+    }
     mutating func settings(_ g:Game){
         title("SETTINGS",y-156,32,Self.gold)
         title("Difficulty  •  Up to "+String(g.difficulty.cap)+" zombies",y-112,16,Self.mint)
@@ -70,7 +82,7 @@ struct Panel {
         }
     }
     mutating func layout(_ g:Game,_ review:Review,aim:P?,target:Int?){
-        shownHelp=g.helpOpen;shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
+        shownBestTimes=g.bestTimesOpen;shownHelp=g.helpOpen;shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
         shownReconnect=g.coop?.reconnecting==true
@@ -95,6 +107,7 @@ struct Panel {
         let startMenu=g.mode == .intro && g.coop==nil && !g.settingsOpen
         add("",x,y,790,startMenu ? 508:626,"",.panel)
         if let team=g.coop,team.running {teamHealth(team,top:6,horizontal:true)}
+        if g.bestTimesOpen {leaderboard(g);return}
         if g.settingsOpen {settings(g);return}
         if g.helpOpen {
             title("HELP",y-245,40,gold)
@@ -140,7 +153,8 @@ struct Panel {
                 title(g.lanNote,y-140,16,gold)
                 add("Host LAN",x-151,y-92,286,60,"h")
                 add("Join LAN",x+151,y-92,286,60,"j")
-                add("Settings",x,y,588,60,"settings")
+                add("Settings",x-151,y,286,60,"settings")
+                add("Best Times",x+151,y,286,60,"bestTimes",.button,gold)
             }
             let listY=y+(paused ? 36:startMenu ? 92:151)
             add("List   •   "+g.progress.list.rawValue,x-151,listY,286,60,"l")
@@ -197,7 +211,7 @@ struct Panel {
             title(g.note,y-23,23)
             add("Back to island",x,y+100,375,62,"return",.primary)
         case .shop:
-            title((g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coins) coins     •     \(g.hp) HP",y-270,24,gold)
+            title((g.coop==nil ? "SHOPS":"SHOPS   •   LIVE")+"     •     \(g.bag.coinLabel) coins     •     \(g.hp) HP",y-270,24,gold)
             for (i,label) in ["Health","Ammo","Power-ups"].enumerated(){
                 add(label,x+CGFloat(i-1)*238,y-212,230,48,"shop\(i)",g.tab==i ? .primary:.button)
             }
@@ -247,7 +261,7 @@ struct Panel {
     mutating func play(_ g:Game,aim:P?,target:Int?){
         let mint=Self.mint,gold=Self.gold
         add("\(g.weapon.name)   ×\(g.bag.ammo)   ⇄",116,46,194,56,"tab")
-        add("\(g.bag.coins) coins",300,46,148,56,"",.panel,gold)
+        add("\(g.bag.coinLabel) coins",300,46,148,56,"",.panel,gold)
         add(duration(Int(g.time)),x,46,130,56,"",.panel)
         add("Spell",width-287,46,104,56,"t",.primary)
         add("Pause",width-64,46,94,56,"esc")

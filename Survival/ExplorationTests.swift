@@ -59,13 +59,24 @@ private func testPowerUps(){
     }
     g.pos=P(16,20)
     precondition(g.swimming && g.movementSpeed==3)
+    let dryBag=g.bag
+    g.beginFire()
+    precondition(!g.keys.contains(" "))
+    g.bag.gun=Weapon.grenadeIndex
+    g.bag.ammo=2
+    g.shoot()
+    precondition(g.grenade==nil && g.bag.ammo==2 && g.cooldown==0)
+    g.bag=dryBag
     purchase(.swim)
     purchase(.rapidFire)
     precondition(g.movementSpeed==3.75)
     g.pos=P(0,6)
     g.shoot()
     precondition(abs(g.cooldown*1.2-g.weapon.delay)<0.001)
-    purchase(.glide)
+    purchase(.ammoRig)
+    let ammo=g.bag.ammo
+    for _ in 0..<3 {g.cooldown=0;g.shoot()}
+    precondition(g.bag.ammo==ammo-2)
     g.parachute=true
     precondition(g.movementSpeed==8)
     g.parachute=false
@@ -838,8 +849,22 @@ func testExploration(){
         g.time=0
         let sand=g.world.beaches.max{$0.x<$1.x}!
         let shoreStart=sand+P(1,0)
+        let beach=g.world.beaches.first{g.world.beachHeight($0)<0}!
+        g.pos=beach
+        precondition(abs(g.feet+1)<0.02 && !g.swimming && !g.underground)
+        precondition(Zombie(beach).bodyBase(in:g.world,time:0)==g.feet)
+        precondition(g.world.blocks.contains{P($0.center.x,$0.center.z)==beach && abs($0.center.y+$0.size.y/2-g.feet)<0.001})
+        precondition(g.world.beaches.filter{g.world.inRiver($0,pad:4)}.allSatisfy{g.world.beachHeight($0)==0})
+        precondition(g.world.beachHeight(P(16,12))==0)
         let limit=g.walk(shoreStart,P(20,0),0,player:true).0
         precondition(g.world.ocean(limit) && abs(limit.x-sand.x-12)<0.23,"Swimming limit at "+String(describing:limit-sand))
+        let mask=g.world.swimMap(),size=Island.swimMapSize
+        func lightWater(_ p:P)->Bool {
+            mask[(size/2+Int(floor(p.y*2)))*size+size/2+Int(floor(p.x*2))]>0
+        }
+        precondition(lightWater(limit-P(1,0)) && !lightWater(limit+P(1,0)))
+        precondition(lightWater(P(16,20)) && lightWater(P(0,Island.pierEnd+5)))
+        precondition(!lightWater(P(0,Island.pierEnd+15)))
         let back=g.walk(limit,shoreStart-limit,0,player:true).0
         precondition(length(back-shoreStart)<0.01 && !g.world.ocean(back))
         precondition(!g.world.canSwimStep(from:P(0,Island.pierEnd-0.1),to:P(0,Island.pierEnd+0.1)))
@@ -954,7 +979,17 @@ func testExploration(){
                 precondition(abs(top.1-Island.bridgeRise)<0.01 && !g.world.water(middle,height:top.1))
                 precondition(abs(g.walk(middle,P(6,0),top.1,player:true).0.x-x)<2.7)
                 let dive=middle+P(6*side,0)
-                g.pos=dive;g.ground=0;g.jumpHeight=0;g.verticalSpeed=0;g.waterMotion=nil
+                let over=g.walk(dive,P(-12*side,0),0,6,player:true)
+                precondition(length(over.0-(middle-P(6*side,0)))<0.01 && over.1==0)
+                g.pos=dive;g.ground=0;g.jumpHeight=6;g.verticalSpeed = -2;g.parachute=true
+                for _ in 0..<40 {g.advancePlayer((middle-dive)/40,0.005)}
+                precondition(length(g.pos-middle)<0.01 && g.ground==top.1 && abs(g.feet-5.4)<0.1)
+                for _ in 0..<60 {g.advancePlayer(.zero,0.02)}
+                precondition(g.feet==top.1 && !g.parachute && !g.swimming)
+                g.jumpHeight=1.5
+                g.advancePlayer(dive-middle,0.02)
+                precondition(length(g.pos-dive)<0.01 && abs(g.feet-top.1-1.5)<0.05)
+                g.pos=dive;g.ground=0;g.jumpHeight=0;g.verticalSpeed=0;g.waterMotion=nil;g.parachute=false
                 g.yaw=side>0 ? -.pi/2:.pi/2
                 for _ in 0..<60 {g.advancePlayer(P(-side*0.1,0),0.02)}
                 precondition(length(g.pos-middle)<0.01 && g.swimming && !g.climbingOut)
@@ -1400,6 +1435,63 @@ func testExploration(){
         }
         let rider=Game()
         rider.testing=true;rider.start();rider.world=g.world;rider.spawn=999
+        // Try long moves in every building orientation, on both sides of
+        // the landing gate, and across the headhouse above the parapet.
+        var fronts=Set<P>()
+        for room in rider.world.buildings where room.office && fronts.insert(room.front).inserted {
+            for lane in OfficeLift.lanes {
+                let lobby=P(1.5,lane),car=P(4.5,lane)
+                func move(_ from:P,_ to:P,_ floor:Float,_ jump:Float=0)->P {
+                    let step=rider.walk(room.point(from),room.vector(to-from),floor,jump,player:true)
+                    precondition(step.1==floor)
+                    return room.local(step.0)
+                }
+                rider.time=lane>0 ? OfficeLift.slideTime:Float(room.floors)*OfficeLift.stopTime+OfficeLift.slideTime
+                precondition(length(move(lobby,car,0)-car)<0.01)
+                precondition(length(move(car,lobby,0)-lobby)<0.01)
+                precondition(move(car,P(8,lane),0).x<6)
+                precondition(move(car,P(4.5,-lane),0).y*lane>0)
+                precondition(abs(move(car,P(4.5,5*lane),0).y)<3)
+                precondition(move(lobby,car,0,1.4).x<OfficeLift.entry)
+                let closed=move(lobby,car,Building.rise)
+                precondition(closed.x<=OfficeLift.entry-0.65)
+                rider.time-=OfficeLift.slideTime
+                precondition(move(car,lobby,0).x>=OfficeLift.entry+0.58)
+                let over=room.roof+1
+                precondition(move(lobby,P(6,lane),0,over).x<OfficeLift.entry)
+                precondition(move(P(7.6,lane),car,0,over).x>=7)
+                precondition(length(move(lobby,car,0,room.roof+5)-car)<0.01)
+            }
+        }
+        precondition(fronts.count==4)
+        rider.pos=office.point(P(4,0))
+        rider.parachute=true;rider.verticalSpeed = -3;rider.jumpHeight=office.roof+4.3
+        rider.advancePlayer(.zero,0.04)
+        precondition(!office.overlapsLiftHousing(rider.pos,feet:rider.feet))
+        for _ in 0..<40 {rider.advancePlayer(.zero,0.04)}
+        precondition(rider.ground==office.liftRoof && !rider.parachute)
+        rider.carryLiftPassengers()
+        precondition(rider.ground==office.liftRoof)
+        var climber=Zombie(office.center)
+        climber.height=office.roof
+        for _ in 0..<80 {
+            if !rider.advanceClimb(&climber,0.15) {break}
+        }
+        precondition(climber.height==office.liftRoof && office.overLift(climber.pos))
+        rider.advancePlayer(office.center-rider.pos,0.04)
+        precondition(rider.ground==office.roof && rider.jumpHeight>4)
+        for _ in 0..<45 {rider.advancePlayer(.zero,0.04)}
+        precondition(rider.ground==office.roof && rider.jumpHeight==0)
+        rider.bag.powerUps.insert(.highJump)
+        rider.jump()
+        for _ in 0..<14 {rider.advancePlayer(.zero,0.04)}
+        precondition(rider.feet>office.liftRoof)
+        rider.advancePlayer(office.point(P(4,0))-rider.pos,0.04)
+        precondition(office.overLift(rider.pos))
+        for _ in 0..<45 {rider.advancePlayer(.zero,0.04)}
+        precondition(rider.ground==office.liftRoof)
+        rider.ground=0
+        print("Passed elevator walls, doors, dividers and overhead clearance checks")
         rider.pos=office.point(P(4,OfficeLift.halfDepth));rider.time=OfficeLift.dwell
         for _ in 0..<20 {rider.tick(0.05)}
         precondition(abs(rider.ground-Building.rise/2)<0.01)

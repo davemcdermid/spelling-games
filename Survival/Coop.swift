@@ -184,7 +184,9 @@ final class Coop {
         running=true
         guard let g=controls?.g else{return}
         g.startRun(seed:seed)
-        g.pos.x += [0,1.5,-1.5,3][slot] as Float
+        // Three tiles between neighbouring drops, clear of the plaza fountains.
+        let half=1.5*Island.tileSize
+        g.pos=P(slot%2==0 ? -half:half,slot<2 ? half:-half)
     }
     func request(_ message:CoopMessage){
         if host {receive(message,from:0)} else {send(message)}
@@ -704,6 +706,10 @@ func testCoop(live:Bool=false,loopback:Bool=false){
             precondition(Teammate(player).parachute==true)
             for _ in 0..<61 {player.advancePlayer(.zero,1.0/30)}
             precondition(!player.parachute && player.feet==0)
+            precondition(!player.swimming && !player.world.blocked(player.pos,0.45))
+            for other in devices.prefix(i) {
+                precondition(length(player.pos-other.g.pos)>=3*Island.tileSize)
+            }
             devices[i].g.hp=10+i
         }
         devices[2].g.takeHit()
@@ -784,12 +790,12 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     precondition(a.g.world.seed==b.g.world.seed)
     precondition(a.g.parachute && b.g.parachute)
     for _ in 0..<61 {a.g.advancePlayer(.zero,1.0/30);b.g.advancePlayer(.zero,1.0/30)}
-    precondition(a.g.feet==0 && b.g.feet==0)
+    precondition(a.g.feet==0 && b.g.feet==0 && length(a.g.pos-b.g.pos)==3*Island.tileSize)
     a.g.hp=18;b.g.hp=23
     waitUntil{host.health[1]==23 && guest.health[0]==18}
     interrupt(guest)
     b.g.bag.gun=3;b.g.yaw=1.4
-    b.g.bag.powerUps=[.swim,.rapidFire,.glide]
+    b.g.bag.powerUps=[.swim,.rapidFire,.ammoRig]
     a.handle("b");a.g.tick(0.1);b.g.tick(0.1)
     precondition(a.g.mode == .shop && a.g.time>0)
     b.handle("esc")

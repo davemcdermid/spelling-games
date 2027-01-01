@@ -118,7 +118,8 @@ class HUD:NSView,GameControls {
         let y=g.mode == .intro ? bounds.midY:max(300,bounds.midY)
         var panel=Panel(width:bounds.width,height:2*y)
         let x=panel.x
-        if g.settingsOpen {panel.settings(g)}
+        if g.bestTimesOpen {panel.leaderboard(g)}
+        else if g.settingsOpen {panel.settings(g)}
         else if g.helpOpen {
             panel.title("HELP",y-151,36,gold)
             let lines=["WASD or arrows move    Mouse looks    Q/E turn",
@@ -147,7 +148,8 @@ class HUD:NSView,GameControls {
             if team.host && team.count>1 {panel.add("↩   Start together",x,y+10,320,46,"return",.primary)}
         } else {
             panel.add("L   Change word list     •     "+g.progress.list.rawValue,x,y-76,434,44,"l",.button,mint,17)
-            panel.add("Settings",x,y-18,434,44,"settings",.button,mint,17)
+            panel.add("Settings",x-110,y-18,210,44,"settings",.button,mint,17)
+            panel.add("Best Times",x+110,y-18,210,44,"bestTimes",.button,gold,17)
             panel.add("H   Host LAN",x-110,y+40,210,44,"h")
             panel.add("J   Join LAN",x+110,y+40,210,44,"j")
             panel.add("↩   Start Survival",x,y+122,434,50,"return",.primary)
@@ -380,7 +382,7 @@ class HUD:NSView,GameControls {
                 if item.style != .text {rect(r.minX,r.minY,r.width,r.height,active ? mint:0x203c56)}
                 label(item.text,r.midX,r.midY-item.size*0.61,item.size,active ? navy:item.color)
             }
-            if g.settingsOpen || g.helpOpen {return}
+            if g.settingsOpen || g.helpOpen || g.bestTimesOpen {return}
             label(g.mode == .intro ? "SPELL TO SURVIVE":g.coop==nil ? "PAUSED":"TEAM PAUSED",x,y-164,46,gold)
             if g.mode == .pause {return}
             if let team=g.coop {label(team.status,x,y-75,22,mint);return}
@@ -418,7 +420,8 @@ class HUD:NSView,GameControls {
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
             action(g.coop?.progress ?? "ESC   Back to island")
         case .shop:
-            label("←  "+["HEALTH SHOP","AMMO SHOP","POWER-UPS  ·  \(g.bag.powerUps.count)/\(PowerUp.allCases.count)"][g.tab]+"  →",x,y-174,30,mint)
+            label("←  "+["HEALTH SHOP","AMMO SHOP","POWER-UPS  ·  \(g.bag.powerUps.count)/\(PowerUp.allCases.count)"][g.tab]+"  →",x,y-179,25,mint)
+            label("\(g.bag.coinLabel) coins",x+227,y-174,17,gold)
             if g.tab==1 {
                 for (i,item) in Weapon.catalog.enumerated(){
                     let top=y-130+CGFloat(i)*26
@@ -444,7 +447,7 @@ class HUD:NSView,GameControls {
                     label(active ? "Active":"\(item.price) coins",x+210,top+4,15,active ? mint:gold)
                 }
             } else {
-                label("Health   \(g.hp) / \(g.maxHP) HP    •    \(g.bag.coinLabel) coins",x,y-125,15)
+                label("Health   \(g.hp) / \(g.maxHP) HP",x,y-125,15)
                 for (i,row) in g.rows.enumerated(){
                     let top=y-87+CGFloat(i)*41
                     rect(x-238,top,476,36,0x203c56)
@@ -506,6 +509,17 @@ func test(){
     let button=menu.items.first{$0.action=="endRun"}!.frame
     mapGame.tick(1);controls.handle(menu.hit(CGPoint(x:button.midX,y:button.midY))!)
     precondition(mapGame.mode == .intro)
+    menu.layout(mapGame,controls.review,aim:nil,target:nil)
+    let scores=menu.items.first{$0.action=="bestTimes"}!.frame
+    controls.handle(menu.hit(CGPoint(x:scores.midX,y:scores.midY))!)
+    precondition(mapGame.bestTimesOpen && !menu.acceptsTouches(for:mapGame))
+    menu.layout(mapGame,controls.review,aim:nil,target:nil)
+    precondition(menu.items.contains{$0.text.contains("first time")})
+    mapGame.bestTimes=[121,65,48,30,9]
+    menu.layout(mapGame,controls.review,aim:nil,target:nil)
+    precondition(menu.items.contains{$0.text=="02:01"} && menu.items.contains{$0.text=="00:09"})
+    controls.handle("back")
+    precondition(!mapGame.bestTimesOpen && mapGame.mode == .intro)
     mapGame.testing=true;mapGame.start()
     for close in ["m","esc"] {
         controls.handle("w");controls.handle("m")

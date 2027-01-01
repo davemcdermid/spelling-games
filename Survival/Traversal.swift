@@ -133,7 +133,7 @@ extension Game {
                     panel(edge+Joint(0,0,chord/2),0.23,0.14,chord,i%4<2 ? 0xff5922:0xe52d21)
                     panel(edge+Joint(0,0,chord),0.22,0.146,i%2==0 ? 0.65:0.32,gold)
                 }
-            case .glide:
+            case .ammoRig:
                 // Two rounded lobes per butterfly wing with contrasting eyespots.
                 for upper in [true,false] {
                     for i in 0..<14 {
@@ -350,6 +350,7 @@ extension Game {
 // below bank height until the swimmer's shoulders meet the surface.
 struct WaterMotion {
     let exitDirection:P?
+    var entryHeight:Float=0
     var elapsed:Float=0
     var duration:Float {exitDirection==nil ? 0.27:0.62}
     var progress:Float {min(1,elapsed/duration)}

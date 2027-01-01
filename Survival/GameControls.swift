@@ -39,6 +39,11 @@ extension GameControls {
                 if k=="return" {team.launch()}
                 return
             }
+            if g.bestTimesOpen {
+                if ["esc","return","back"].contains(k) {g.bestTimesOpen=false}
+                return
+            }
+            if k=="bestTimes" {g.bestTimesOpen=true;return}
             if k=="h" || k=="j" {
                 g.lanNote=""
                 let team=Coop(self,host:k=="h")

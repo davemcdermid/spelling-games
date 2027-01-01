@@ -5,6 +5,7 @@ class Scene:MTKView {
     var shadowPipeline:MTLRenderPipelineState!,sky:MTLRenderPipelineState!,shadowMap:MTLTexture!
     private var terrain:Scenery!,rounded:Scenery!
     private var lights:MTLBuffer!
+    private var swimMask:MTLTexture!
     private let tunnels:Scenery
     private let indices:MTLBuffer
     private var actorBuffers=[MTLBuffer?](repeating:nil,count:3)
@@ -55,6 +56,15 @@ class Scene:MTKView {
     private var loadedSeason:Season?
     private func loadIsland(_ gpu:MTLDevice){
         let scenery=g.world.blocks.map{g.season.decorate($0)}
+        if loadedSeed != g.world.seed {
+            let size=Island.swimMapSize
+            let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:size,height:size,mipmapped:false)
+            desc.usage = .shaderRead
+            swimMask=gpu.makeTexture(descriptor:desc)
+            g.world.swimMap().withUnsafeBytes { data in
+                swimMask.replace(region:MTLRegionMake2D(0,0,size,size),mipmapLevel:0,withBytes:data.baseAddress!,bytesPerRow:size)
+            }
+        }
         let grid=LightGrid(g.world)
         lights=gpu.makeBuffer(bytes:grid.cells,length:grid.cells.count*MemoryLayout<LightGrid.Cell>.stride,options:[])
         loadedSeason=g.season
@@ -128,7 +138,7 @@ class Scene:MTKView {
             g.drawWildlife(into:&boxes)
             g.drawCrates(&boxes)
         }
-        if let grenade=g.grenade,(grenade.height<0)==g.underground {grenade.draw(into:&boxes)}
+        if let grenade=g.grenade,(grenade.height<Island.beachLevel)==g.underground {grenade.draw(into:&boxes)}
         func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil,mate:Teammate?=nil,teamColour:Int?=nil,fallenFor:Float?=nil){
             let skin=look?.skin ?? 0xffbb80
             let powers=mate?.powerUps ?? g.bag.powerUps
@@ -383,7 +393,7 @@ class Scene:MTKView {
                     let arc=4*t*(1-t)
                     let size=(0.14+Float(j%3)*0.05)*fade
                     let distance=0.38+t*(0.36+0.13*Float(j%5))
-                    let y=0.045*fade+arc*(0.35+Float(j%4)*0.17)
+                    let y=g.world.beachHeight(zombie.pos)+0.045*fade+arc*(0.35+Float(j%4)*0.17)
                     boxes.append(Box(zombie.pos+radial*distance,y,size,size*0.8,size,j%2==0 ? 0x704129:0xb37845,angle,pitch:angle+t*5))
                 }
             }
@@ -399,7 +409,7 @@ class Scene:MTKView {
             g.animatePlaza(into:&boxes)
             g.drawSeason(into:&boxes)
         }
-        for burst in g.explosions where (burst.floor<0)==g.underground {burst.draw(at:g.time,into:&boxes)}
+        for burst in g.explosions where (burst.floor<Island.beachLevel)==g.underground {burst.draw(at:g.time,into:&boxes)}
         // Reuse a buffer only after the corresponding GPU work has finished.
         slots.wait()
         var submitted=false
@@ -447,6 +457,7 @@ class Scene:MTKView {
         enc.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         enc.setRenderPipelineState(pipeline)
         enc.setFragmentTexture(shadowMap,index:0)
+        enc.setFragmentTexture(swimMask,index:1)
         enc.setFragmentBuffer(lights,offset:0,index:1)
         geometry(enc,shadow:false)
         frameSlot=(frameSlot+1)%actorBuffers.count
@@ -543,14 +554,16 @@ enum PlayerGear {
                 }
             }
         }
-        if powers.contains(.glide) {
-            part(0,1.51,0,0.91,0.17,0.71,0x853de2,0.07,0,0)
-            part(-0.4,1.55,0.32,0.26,0.24,0.25,0xf397ff,0.1,0,0)
-            for i in 0..<8 {
-                let t=Float(i)/7
-                let y=1.54+t*(0.14*sin(6*time-t*5)-0.24)
-                part(-0.42-t*0.45,y,0.4+t*0.91,0.23,0.095,0.19,
-                     i==6 ? 0xffed94:0xb286ff,0.035,0,0)
+        if powers.contains(.ammoRig) {
+            // Diagonal bandolier with violet cartridge sleeves and brass caps.
+            for i in 0..<6 {
+                let t=Float(i)/5
+                let x=0.37-t*0.74,y=1.49-t*0.54
+                for face:Float in [-1,1] {
+                    part(x,y,face*0.31,0.2,0.22,0.09,navy,0.03,0,0)
+                    part(x,y,face*0.38,0.105,0.16,0.1,0xb286ff,0.03,0,0)
+                    part(x,y+0.1,face*0.38,0.1,0.055,0.09,gold,0.02,0,0)
+                }
             }
         }
         if powers.contains(.shield) {

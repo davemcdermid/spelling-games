@@ -67,12 +67,12 @@ extension Weapon {
 
 // Raw values also identify the associated canopy in co-op messages.
 enum PowerUp:Int,CaseIterable,Codable {
-    case swim,rapidFire,glide,highJump,sprint,shield,flight
+    case swim,rapidFire,ammoRig,highJump,sprint,shield,flight
     var info:(name:String,price:Int,color:Int,detail:String) {
         switch self {
         case .swim:return ("Reef Snorkel",10,0x21c7e5,"Swim 25% faster")
         case .rapidFire:return ("Ember Belt",20,0xff722e,"Fire 20% faster")
-        case .glide:return ("Glider Scarf",30,0xb286ff,"Glide 60% faster")
+        case .ammoRig:return ("Ammo Rig",30,0xb286ff,"Free 3rd shot + faster glide")
         case .highJump:return ("Spring Boots",40,0xa6fa42,"Jump twice as high")
         case .sprint:return ("Jet Boosters",50,0x39efff,"Sprint 50% faster")
         case .shield:return ("Sun Shield",75,0xffc128,"Block a hit every 12s")
