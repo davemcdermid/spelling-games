@@ -42,6 +42,8 @@ struct ProgressLog {
 }
 extension Game {
     func recordAnswer(){
+        attempts+=1
+        if answer==word.text {correctAnswers+=1}
         if answer != word.text {wordSessions[progress.list,default:WordSession()].missed.insert(word.text)}
         playSound?(answer==word.text ? .success:.incorrect)
         progress.submit(word.text,correct:answer==word.text,hinted:hint,defaults:testing ? nil:.standard)
@@ -65,13 +67,14 @@ final class Review {
         let list=Set(log.list.words.map{$0.text}).union(log.records.keys)
         available=list.count
         completed=0;totals=WordRecord()
+        let query=search.folding(options:.diacriticInsensitive,locale:nil)
         words=list.filter {word in
             let r=log[word]
             if r.total>0 {completed+=1}
             totals.independent+=r.independent
             totals.assisted+=r.assisted
             totals.mistakes+=r.mistakes
-            guard search.isEmpty || word.folding(options:.diacriticInsensitive,locale:nil).contains(search.folding(options:.diacriticInsensitive,locale:nil)) else{return false}
+            guard search.isEmpty || word.folding(options:.diacriticInsensitive,locale:nil).contains(query) else{return false}
             switch filter {
             case 0:return r.lastAttempt != nil
             case 1:return r.assisted>0

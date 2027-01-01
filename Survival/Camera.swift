@@ -14,7 +14,7 @@ struct CameraObstacle {
         bottom=b.center.y-height;top=b.center.y+height
     }
     // Sweep a padded sight line from the avatar's torso and head towards the camera.
-    func limit(from pos:P,along direction:P,maximum:Float,elevation:Float=0,level:Bool=false,clearance:Float=0.92)->Float {
+    func limit(from pos:P,along direction:P,maximum:Float,elevation:Float=0,level:Bool=false,clearance:Float=0.92,slope:Float=0.35)->Float {
         let delta=center-pos
         if abs(delta.x)>halfSize.x+maximum*abs(direction.x)+0.23 || abs(delta.y)>halfSize.y+maximum*abs(direction.y)+0.23 {return maximum}
         var near:Float=0,far=maximum
@@ -29,8 +29,8 @@ struct CameraObstacle {
             }
         }
         if !level {
-            near=max(near,(bottom-elevation-2.38)/0.35)
-            far=min(far,(top-elevation-clearance)/0.35)
+            near=max(near,(bottom-elevation-2.38)/slope)
+            far=min(far,(top-elevation-clearance)/slope)
         }
         return near<=far ? min(maximum,max(0,near-0.08)):maximum
     }
@@ -111,10 +111,32 @@ extension Game {
         let slope=min(5,depth/Stadium.rowDepth+0.5)*Stadium.rowRise
         return (slope-ground)*max(0,1-jumpHeight/Stadium.rowRise)
     }
-    func cameraDistance()->Float {
-        if scoped && mode == .play {return 0}
-        if underground {return Sewer.cameraDistance(from:pos,along:cameraDirection,feet:feet,climbing:ladder != nil)}
-        let direction=cameraDirection
+    func cameraDistance()->Float {cameraView().distance}
+
+    func cameraView(previous:P=CameraView.normal)->CameraView {
+        if scoped && mode == .play {return CameraView(distance:0)}
+        if underground {
+            return CameraView(distance:Sewer.cameraDistance(from:pos,along:cameraDirection,feet:feet,climbing:ladder != nil))
+        }
+        var best=CameraView(distance:cameraClearance(CameraView.normal))
+        guard best.distance<3.4 && mode != .dead && !downed else{return best}
+        // Prefer small corrections and avoid swapping shoulders at every corner.
+        func score(_ view:CameraView)->Float {
+            view.distance-length(view.arm-CameraView.normal)-0.6*length(view.arm-previous)
+        }
+        for arm in CameraView.alternatives {
+            let candidate=CameraView(distance:cameraClearance(arm),arm:arm)
+            if candidate.distance>0 && (best.distance==0 || score(candidate)>score(best)) {
+                best=candidate
+                if best.distance==4.8 {break}
+            }
+        }
+        return best
+    }
+
+    func cameraClearance(_ arm:P)->Float {
+        let direction = -forward+right*arm.x
+        let slope=arm.y
         // The lookout rail is below the lens even at the closest camera position.
         // Padded bounds overlap on curved seat backs. Sweep above them while
         // climbing so a single corner cannot force a first-person frame.
@@ -123,17 +145,21 @@ extension Game {
         let eyeBase=feet+cameraStepOffset-1.2*immersion
         var distance:Float=4.8
         let blocked=world.obstacles.contains(from:pos,to:pos+direction*distance,padding:0.23) { obstacle in
-            guard obstacle.top>eyeBase+clearance && obstacle.bottom<eyeBase+4.1 else{return false}
-            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:eyeBase,clearance:seatClearance)
+            guard obstacle.top>eyeBase+clearance && obstacle.bottom<eyeBase+2.38+distance*slope else{return false}
+            distance=obstacle.limit(from:pos,along:direction,maximum:distance,elevation:eyeBase,clearance:seatClearance,slope:slope)
             return distance<1.85
         }
         if blocked {return 0}
         if let room=world.house(pos),room.liftBlocks(from:pos,height:feet+1.2,
-            to:pos+direction*distance,height:feet+1.75+distance*0.35,time:time) {return 0}
+            to:pos+direction*distance,height:eyeBase+1.75+distance*slope,time:time) {return 0}
         // Keep pursuing zombies from filling the lens when they approach from behind.
+        // At the steepest angle the lens is above a close pursuer. Pulling
+        // through it would hide the avatar just as the player takes a hit.
+        if slope>=1 {return distance}
         for foe in foes where abs(foe.height-feet)<2.4 {
-            let d=foe.pos-pos, behind=dot(d,direction)
-            if behind>0 && behind<distance+0.7 && abs(dot(d,right)-behind*0.19)<0.8 {
+            let d=foe.pos-pos, behind = -dot(d,forward)
+            if behind>0 && behind<distance+0.7 && abs(dot(d,right)-behind*arm.x)<0.8,
+               eyeBase+1.4+max(0,behind-0.4)*slope<foe.height+2.5 {
                 distance=min(distance,behind-0.85)
             }
         }
@@ -222,9 +248,35 @@ extension Game {
     }
 }
 
-// Pull in immediately for clearance, then ease back as headroom returns.
+// The arm stores lateral and vertical offsets per unit of backward travel.
+struct CameraView {
+    static let normal=P(0.19,0.35)
+    static let alternatives=[P(0.19,0.65),P(-0.24,0.35),P(0.52,0.35),
+                             P(-0.52,0.35),P(0.19,1.05),P(-0.48,0.81),P(0.52,0.81)]
+    var distance:Float
+    var arm=normal
+}
+
 struct CameraFollow {
+    private var arm=CameraView.normal
+    mutating func view(_ game:Game,dt:Float)->CameraView {
+        let target=game.cameraView(previous:arm)
+        var limit=target.distance
+        if limit==0 || game.underground || game.downed || game.mode == .dead {
+            arm=target.arm
+        } else if arm != target.arm {
+            let blend=1-exp(-12*max(0,dt))
+            let step=arm+(target.arm-arm)*blend
+            // Only blend across an arc if the intermediate sight line is clear.
+            let safe=game.cameraClearance(step)
+            if safe>=min(3,limit) && length_squared(step-target.arm)>0.00001 {
+                arm=step;limit=min(limit,safe)
+            } else {arm=target.arm}
+        }
+        return CameraView(distance:update(limit:limit,dt:dt),arm:arm)
+    }
     var distance:Float=4.8
+    // Pull in immediately for clearance, then ease back as headroom returns.
     mutating func update(limit:Float,dt:Float)->Float {
         if limit<=distance {distance=limit}
         else {distance+=(limit-distance)*(1-exp(-10*max(0,dt)))}

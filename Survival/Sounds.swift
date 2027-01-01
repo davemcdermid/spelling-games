@@ -1,10 +1,11 @@
 import AVFoundation
 
 enum Cue:Int, CaseIterable {
-    case bark, splash, leftStep, rightStep, success, burst, incorrect
+    case countdown, go, bark, splash, leftStep, rightStep, success, burst, incorrect
     case pistol, carbine, blaster, smg, shotgun, sniper, arc
     var duration:Double {
         switch self {
+        case .go:return 0.24
         case .bark:return 1
         case .splash:return 0.72
         case .incorrect:return 0.33
@@ -43,6 +44,9 @@ enum Cue:Int, CaseIterable {
             softNoise += 0.18*(noise-softNoise)
             var sample=0.0
             switch self {
+            case .countdown,.go:
+                let hz:Double=self == .go ? 980:540
+                sample=0.28*sin(tau*hz*t)*exp(-3*t/duration)
             case .bark:break
             case .splash:
                 let wash=0.48*softNoise+0.12*noise

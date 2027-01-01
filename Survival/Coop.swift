@@ -103,7 +103,7 @@ final class Coop {
     }
     private func publishFalls(){
         if fallen.count==members.count {
-            send(.wipe);leave("Team run ended")
+            send(.wipe);leave("Team run ended",showSummary:true)
         } else {send(.fallen(fallen))}
     }
     var members:Set<Int>=[0]
@@ -117,12 +117,20 @@ final class Coop {
         guard let owner=boxOwner,owner != player else{return "Returning to the island…"}
         return "Waiting for P"+String(owner+1)+" to spell one word"
     }
+    var lastSpellingWord:Bool {spelling && completed==4}
     var waiting:Bool {spelling && completed==5}
     var progress:String {
         if countdown>0 {return "Team spelling in "+String(Int(ceil(countdown)))+"…"}
         return waiting ? "5/5   •   Waiting for teammates…":"Team spelling   •   Word \(completed+1) of 5"}
     private var previous=Mode.play
     private var elapsed:Float=0
+    private var clockError:Float=0
+    // Correct guest drift gradually without moving the world clock backwards.
+    func clockStep(_ dt:Float)->Float {
+        let correction=min(dt*0.1,max(-dt*0.1,clockError))
+        clockError-=correction
+        return dt+correction
+    }
     fileprivate var network:LAN?
     var reconnecting:Bool {network?.reconnecting==true}
     var transmit:((Int,CoopMessage)->Void)?
@@ -148,12 +156,13 @@ final class Coop {
         if host {for id in members where id != 0 {transmit?(id,message)}}
         else {transmit?(0,message)}
     }
-    func leave(_ reason:String=""){
+    func leave(_ reason:String="",showSummary:Bool=false){
         guard let c=controls else{return}
         network?.close();network=nil
         c.stopVoice()
         let g=c.g
         g.coop=nil;g.mode = .intro;g.settingsOpen=false;g.lanNote=reason
+        g.teamSummary=running && showSummary
         g.keys.removeAll();g.stick = .zero
     }
     func lost(_ id:Int){
@@ -244,7 +253,7 @@ final class Coop {
             guard time>=0,time<1e8,enemies.count<=40,players.values.allSatisfy({$0.valid}),
                   enemies.allSatisfy({length($0.pos)<1000 && abs($0.height)<500 && (1...Zombie.maxHP).contains($0.hp)}) else{return}
             teammates=players;teammates[player]=nil
-            g.time=time;g.kills=kills
+            clockError=time-g.time;g.kills=kills
             var old=[UUID:Zombie]()
             for z in g.foes {old[z.id]=z}
             g.foes=enemies.map { e in
@@ -278,7 +287,7 @@ final class Coop {
             send(.revived(token,payer))
         case .revived(let token,let payer) where !host:applyRevive(token,payer:payer)
         case .denied(let token) where !host && token==pending:pending=nil
-        case .wipe where !host:leave("Team run ended")
+        case .wipe where !host:leave("Team run ended",showSummary:true)
         default:break
         }
     }
@@ -337,7 +346,7 @@ final class Coop {
         for slot in fallen.keys {fallTime[slot]=min(Game.deathDuration,(fallTime[slot] ?? 0)+dt)}
         elapsed+=dt
         guard elapsed>=0.05 else{return}
-        elapsed=0
+        elapsed.formTruncatingRemainder(dividingBy:0.05)
         if host {
             var poses=[0:Teammate(g)]
             for (id,pose) in teammates {if let slot=slots[id] {poses[slot]=pose}}
@@ -652,6 +661,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         }
         teams[0].launch()
         waitUntil{teams.allSatisfy{$0.running}}
+        for device in devices {device.g.tick(3)}
         links[1].disconnectForTest(0)
         waitUntil{teams.allSatisfy{$0.reconnecting}}
         let current=devices[2].g.time
@@ -704,7 +714,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
             precondition(teams[i].player==i && teams[i].health.count==4)
             let player=devices[i].g
             precondition(Teammate(player).parachute==true)
-            for _ in 0..<61 {player.advancePlayer(.zero,1.0/30)}
+            player.tick(3)
             precondition(!player.parachute && player.feet==0)
             precondition(!player.swimming && !player.world.blocked(player.pos,0.45))
             for other in devices.prefix(i) {
@@ -789,7 +799,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     waitUntil{guest.running}
     precondition(a.g.world.seed==b.g.world.seed)
     precondition(a.g.parachute && b.g.parachute)
-    for _ in 0..<61 {a.g.advancePlayer(.zero,1.0/30);b.g.advancePlayer(.zero,1.0/30)}
+    a.g.tick(3);b.g.tick(3)
     precondition(a.g.feet==0 && b.g.feet==0 && length(a.g.pos-b.g.pos)==3*Island.tileSize)
     a.g.hp=18;b.g.hp=23
     waitUntil{host.health[1]==23 && guest.health[0]==18}
@@ -811,6 +821,13 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     a.g.foes=[Zombie(P(0,-10),spawnedAt:0)]
     a.g.tick(0.1)
     waitUntil{b.g.foes.count==1 && host.teammates.count==1}
+    if !live {
+        let before=b.g.time
+        guest.receive(.frame(before+1,0,[:],a.g.foes.map(EnemyFrame.init)),from:0)
+        precondition(b.g.time==before && abs(guest.clockStep(0.1)-0.11)<0.0001)
+        guest.receive(.frame(0,0,[0:Teammate(a.g)],a.g.foes.map(EnemyFrame.init)),from:0)
+        precondition(b.g.time==before && abs(guest.clockStep(0.1)-0.09)<0.0001)
+    }
     let mate=host.teammates.values.first!
     precondition(mate.powerUps==b.g.bag.powerUps && a.g.bag.powerUps.isEmpty)
     precondition(mate.gun==3 && mate.yaw==b.g.yaw && a.g.bag.gun==0)
@@ -825,7 +842,10 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     finishCountdown()
     a.g.answer="!";a.handle("return");a.handle("esc")
     precondition(host.completed==0 && a.g.mode == .spell)
-    for _ in 1...5 {a.g.answer=a.g.word.text;a.handle("return")}
+    for _ in 1...4 {a.g.answer=a.g.word.text;a.handle("return")}
+    let fifth=a.g.word.text
+    a.g.answer=fifth;a.handle("return")
+    precondition(a.g.word.text==fifth)
     for _ in 1...4 {b.handle("right")}
     a.handle("right");a.handle("esc")
     precondition(host.waiting && guest.completed==4 && a.g.mode == .spell)
@@ -931,6 +951,9 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     b.g.hp=1;b.g.takeHit()
     waitUntil{a.g.coop==nil && b.g.coop==nil}
     precondition(a.g.mode == .intro && b.g.mode == .intro)
+    precondition(a.g.teamSummary && b.g.teamSummary)
+    a.handle("back");b.handle("return")
+    precondition(!a.g.teamSummary && !b.g.teamSummary)
     print("Passed targeting, remote weapon geometry, countdown and shared mystery box pause checks")
     print("Passed host and guest revivals, coin checks, spelling while down and team wipe")
     print("Passed co-op lobby, shared island, damage, live shop, pause and two five-word rounds",loopback ? "over loopback TCP with forced reconnects":live ? "over Bonjour/TCP with forced reconnects":"in memory")

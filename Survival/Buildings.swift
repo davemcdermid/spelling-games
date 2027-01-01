@@ -434,7 +434,7 @@ extension Game {
         return jumpHeight+shore*(1-immersion)
     }
     func jump(){
-        guard !downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil else{return}
+        guard launchCount==0,!downed,mode == .play, !underground, !(Lighthouse.near(pos) && ground>0 && ground<Lighthouse.top), !swimming, !climbingOut, ride==nil else{return}
         if canFly {
             flightRemaining=2
             parachute=true
@@ -614,6 +614,8 @@ extension Game {
                 let limit:Float=home.contains(pos,margin:-0.8) ? 1.38:0.88
                 if jumpHeight>limit {jumpHeight=limit;verticalSpeed=min(0,verticalSpeed)}
             }
+            // Round off sub-millimetre drift from repeated descent steps.
+            if launchCount>0 && jumpHeight<0.0003 {jumpHeight=0}
             if jumpHeight==0 {
                 verticalSpeed=0;parachute=false;pierJump=false;flightRemaining=0
                 if swimming {

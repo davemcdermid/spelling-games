@@ -157,16 +157,18 @@ func testExploration(){
         for fps in [30,60,120] {
             drop.startRun(seed:1)
             let origin=drop.pos,dt=1/Float(fps)
-            precondition(drop.parachute && drop.feet==6 && drop.cameraDistance()>1.85)
+            precondition(drop.parachute && drop.feet==9 && drop.cameraDistance()>1.85)
             drop.mode = .pause;drop.tick(dt)
-            precondition(drop.feet==6)
+            precondition(drop.feet==9)
             drop.mode = .play
             if fps==60 {drop.keys.insert("w")}
-            for _ in 0..<fps {drop.tick(dt)}
-            precondition(drop.parachute && abs(drop.feet-3)<0.01)
-            if fps==60 {precondition(drop.pos.y<origin.y-4);drop.keys.removeAll()}
-            for _ in 0...fps {drop.tick(dt)}
-            precondition(!drop.parachute && drop.feet==0 && drop.verticalSpeed==0)
+            for count in [3,2,1] {
+                precondition(drop.launchCount==count && drop.parachute && !drop.showingGo)
+                for _ in 0..<fps {drop.tick(dt)}
+                precondition(drop.time==0 && abs(drop.feet-Float(count-1)*3)<0.001)
+                if fps==60 && count==3 {precondition(drop.pos.y<origin.y-4);drop.keys.removeAll()}
+            }
+            precondition(drop.showingGo && !drop.parachute && drop.feet==0 && drop.verticalSpeed==0)
             if fps != 60 {precondition(drop.pos==origin)}
             drop.jump()
             precondition(drop.verticalSpeed>0)
@@ -702,6 +704,7 @@ func testExploration(){
     precondition(neighbourhood.guides[0].pos==paused)
     let drops=Game()
     drops.testing=true;drops.start()
+    let originalSlots=drops.world.crates.count
     drops.time=29;drops.tick(0.1)
     precondition(drops.remainingBoxes.isEmpty)
     drops.time=30;drops.tick(0.01)
@@ -724,6 +727,7 @@ func testExploration(){
     drops.time=629;drops.updateDrops()
     precondition(drops.remainingBoxes.count==2 && drops.fallingBox==nil)
     drops.time=630;drops.updateDrops()
+    precondition(drops.world.crates.count==originalSlots && drops.fallingBox==firstBox)
     precondition(drops.remainingBoxes.count==3 && drops.fallingBox != nil)
     drops.start()
     precondition(drops.remainingBoxes.isEmpty && drops.fallingBox==nil && drops.nextDrop==30)

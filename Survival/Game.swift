@@ -267,6 +267,28 @@ class Game {
     var streak=0
     var streakLabel:String {"Streak \(streak)/\(Tuning.Spelling.streakLength)   •   +\(Tuning.Spelling.bonus) bonus coins"}
     var bag=Bag(), keys=Set<String>()
+    var teamSummary=false
+    var practicing=false
+    var attempts=0,correctAnswers=0,coinsEarned=0
+    var accuracy:String {attempts==0 ? "No attempts":"\(100*correctAnswers/attempts)% correct (\(correctAnswers)/\(attempts))"}
+    var runSummary:String {"Spelling   "+accuracy+"     •     \(coinsEarned) coins earned"}
+    var shortRuns=0
+    private(set) var assisted=false
+    var offerAssist:Bool {shortRuns>=2 && coop==nil}
+    func earn(_ coins:Int){
+        bag.coins+=coins
+        coinsEarned+=coins
+    }
+    var rearDanger:Bool {
+        guard !downed,mode == .play else{return false}
+        let facing=forward
+        return foes.contains { z in
+            let offset=z.pos-pos
+            return length_squared(offset)<36 && dot(offset,facing)<0 && abs(z.height-feet)<1.6 &&
+                z.underground==underground && z.emergence(time)>=1 &&
+                (underground ? Sewer.clear(pos,z.pos):world.meleeClear(pos,z.pos,ground))
+        }
+    }
     var helpOpen=false,bestTimesOpen=false
     var mode=Mode.intro {
         didSet {if mode != .pause {helpOpen=false};if mode != .intro {bestTimesOpen=false}}
@@ -384,7 +406,7 @@ class Game {
         guard showLength else{return typed+"_"}
         return typed+String(repeating:"_",count:max(0,word.text.count-answer.count))
     }
-    var spawnInterval:Float {max(Tuning.Enemies.minimumInterval,Tuning.Enemies.initialInterval*pow(0.5,time/Tuning.Enemies.intervalHalfLife))*difficulty.delay}
+    var spawnInterval:Float {max(Tuning.Enemies.minimumInterval,Tuning.Enemies.initialInterval*pow(0.5,time/Tuning.Enemies.intervalHalfLife))*difficulty.delay*(assisted ? 2:1)}
     var zombieLimit:Int {min(difficulty.cap,Tuning.Enemies.startingLimit+Int(time/(Tuning.Enemies.limitGrowthTime*difficulty.delay)))}
     var zombieSpeed:Float {min(Tuning.Enemies.maxSpeed,Tuning.Enemies.initialSpeed+time/Tuning.Enemies.secondsPerSpeedIncrease)}
     func equip(_ index:Int){
@@ -399,15 +421,27 @@ class Game {
             if bag.guns & (1<<next) != 0 {equip(next);return}
         }
     }
-    // Playable rounds use the normal steerable parachute from the first frame.
+    private var npcs=[P]()
+    private var living=[(slot:Int,pose:Teammate)]()
+    private var showGoUntil:Float=0
+    var showingGo:Bool {launchCount==0 && time<showGoUntil}
+    private(set) var launchCount=0
+
     // The title scene and grounded test fixtures only need the world reset.
-    func startRun(seed:UInt64=UInt64.random(in:1...UInt64.max)){
+    func startRun(seed:UInt64=UInt64.random(in:1...UInt64.max),assist:Bool=false){
         start(seed:seed)
+        assisted=assist && coop==nil
+        spawn=spawnInterval
+        launchCount=3
+        playSound?(.countdown)
         parachute=true
-        jumpHeight=6
+        jumpHeight=Float(launchCount)*Tuning.Player.descentSpeed
         verticalSpeed = -Tuning.Player.descentSpeed
     }
     func start(seed:UInt64=UInt64.random(in:1...UInt64.max)){
+        launchCount=0;showGoUntil=0;assisted=false
+        teamSummary=false
+        attempts=0;correctAnswers=0;coinsEarned=0;practicing=false
         settingsOpen=false
         wordSessions.removeAll()
         if seasonChoice == .auto {season=Season.current}
@@ -434,10 +468,11 @@ class Game {
         shotTarget(excluding:hits)?.index
     }
     func beginFire(){
-        guard !downed,!swimming,!climbingOut,mode == .play,keys.insert(" ").inserted else{return}
+        guard launchCount==0,!downed,!swimming,!climbingOut,mode == .play,keys.insert(" ").inserted else{return}
         shoot()
     }
     func shoot(overshoot:Float=0){
+        guard launchCount==0 else{return}
         guard !swimming, !climbingOut,ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
         let delay=bag.powerUps.contains(.rapidFire) ? weapon.delay/1.2:weapon.delay
         if bag.gun==Weapon.grenadeIndex {
@@ -524,30 +559,45 @@ class Game {
             return
         }
         guard mode == .play || (coop?.running == true && [.shop,.map,.review,.result].contains(mode)) else{return}
-        if downed {deathTime=min(Self.deathDuration,deathTime+dt)}
-        coop?.update(dt,self)
-        let wasCooling=cooldown>0
-        let previousTime=time
-        time+=dt; hurt-=dt; cooldown-=dt; spawn-=dt
-        carryLiftPassengers()
-        updateDrops()
-        advanceGrenade(dt)
-        let cutoff=time-Explosion.lifetime
-        explosions.removeAll{$0.start<=cutoff}
         func held(_ s:String)->Float {keys.contains(s) ? 1:0}
         aimVertical((held("i")-held("k"))*dt*Tuning.Player.turnSpeed)
         yaw+=(held("e")-held("q"))*dt*Tuning.Player.turnSpeed*sensitivity
         let longitudinal=max(held("up"),held("w"))-max(held("down"),held("s"))
         let lateral=max(held("right"),held("d"))-max(held("left"),held("a"))
         let v=forward*(longitudinal+stick.y)+right*(lateral+stick.x)
+        if launchCount>0 {
+            // Steer through the opening drop. Only actual contact starts survival.
+            advancePlayer(v/max(1,length(v))*dt*movementSpeed,dt)
+            coop?.update(dt,self)
+            if !parachute {
+                launchCount=0
+                showGoUntil=time+0.65
+                playSound?(.go)
+            } else {
+                let remaining=max(1,Int(ceil(jumpHeight/Tuning.Player.descentSpeed-0.0001)))
+                if remaining<launchCount {launchCount=remaining;playSound?(.countdown)}
+            }
+            return
+        }
+        if downed {deathTime=min(Self.deathDuration,deathTime+dt)}
+        coop?.update(dt,self)
+        let wasCooling=cooldown>0
+        let previousTime=time
+        time+=coop?.clockStep(dt) ?? dt; hurt-=dt; cooldown-=dt; spawn-=dt
+        carryLiftPassengers()
+        updateDrops()
+        advanceGrenade(dt)
+        let cutoff=time-Explosion.lifetime
+        explosions.removeAll{$0.start<=cutoff}
         let before=pos
         let riding=ride != nil
         let speed=movementSpeed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
         if !underground {updateDog(dt)}
         world.wander(dt,player:underground || feet>=2 ? nil:pos)
-        var npcs=foes.compactMap{!$0.underground && $0.height<CityCar.roofHeight ? $0.pos:nil}
-        npcs+=world.guides.map{$0.pos}
+        npcs.removeAll(keepingCapacity:true)
+        for z in foes where !z.underground && z.height<CityCar.roofHeight {npcs.append(z.pos)}
+        for guide in world.guides {npcs.append(guide.pos)}
         if dog.height<CityCar.roofHeight {
             let (p,f)=dog.pose(time)
             npcs+=Companion.footprint(p,f)
@@ -570,7 +620,7 @@ class Game {
         }
         if keys.contains(" "){shoot(overshoot:wasCooling ? max(0,-cooldown):0)}
         // All routing, including indoor and tunnel routes, uses a living player.
-        var living=[(slot:Int,pose:Teammate)]()
+        living.removeAll(keepingCapacity:true)
         if !guest {
             if !downed {living.append((0,Teammate(self)))}
             if let team=coop {
@@ -695,6 +745,7 @@ class Game {
             team.request(.death);return
         }
         mode = .dead; deathTime=0; keys.removeAll()
+        shortRuns=time<60 ? shortRuns+1:0
         recordTime(Int(time),defaults:testing ? nil : .standard)
     }
     func skipWord()->Bool {
@@ -714,12 +765,16 @@ class Game {
         guard !answer.isEmpty else{return}
         recordAnswer()
         if answer==word.text {
+            if practicing {
+                nextWord();note="Correct!   "+accuracy
+                return
+            }
             streak+=1
             let bonus=streak==Tuning.Spelling.streakLength
             if bonus {streak=0}
             let n=reward
-            bag.coins+=n+(bonus ? Tuning.Spelling.bonus:0)
-            nextWord()
+            earn(n+(bonus ? Tuning.Spelling.bonus:0))
+            if coop?.lastSpellingWord != true {nextWord()}
             note=bonus ? "\(Tuning.Spelling.streakLength) in a row!   +\(n) earned   +\(Tuning.Spelling.bonus) bonus coins!" : "+\(n) \(n==1 ? "coin":"coins")!  Next word"
         } else {
             streak=0;retry=true;hint=true;answer="";note="Try again  •  "+word.text.uppercased()

@@ -78,15 +78,17 @@ class Scene:MTKView {
     private var lastCameraTime:Float=0
     var aimPoint:P?
     func render(){
+        let cameraTime=g.launchCount>0 ? -g.jumpHeight/Tuning.Player.descentSpeed:g.time
         if loadedSeed != g.world.seed || loadedSeason != g.season {
             loadIsland(device!)
-            follow=CameraFollow();lastCameraTime=g.time
+            follow=CameraFollow();lastCameraTime=cameraTime
         }
         targetIndex=nil
         guard let pass=currentRenderPassDescriptor,let drawable=currentDrawable,let cmd=queue.makeCommandBuffer() else{return}
         let f=g.forward,r=g.right
-        var distance=follow.update(limit:g.cameraDistance(),dt:g.time-lastCameraTime)
-        lastCameraTime=g.time
+        let view=follow.view(g,dt:cameraTime-lastCameraTime)
+        var distance=view.distance
+        lastCameraTime=cameraTime
         let aiming=g.scoped && g.mode == .play
         let scopeZoom:Float=g.sniper ? 6.8:3.4
         var scopeMix:Float=aiming ? 1:0
@@ -101,13 +103,18 @@ class Scene:MTKView {
         let limit=dead ? g.deathCameraLimit():P.zero
         let initialDistance=distance
         if dead {distance+=(limit.x-distance)*pan}
-        let eye=g.pos+g.cameraDirection*distance
+        let eye=g.pos+(-f+r*view.arm.x)*distance
         let close=g.underground ? smoothProgress(1-distance/3.25):0
         let normalTilt:Float=g.underground ? 0.23+0.21*close:0.09+0.19*min(1,distance/2)
-        var tilt=sin(asin(normalTilt)-g.cameraPitch)*(1-scopeMix)-sin(pitch)*scopeMix
-        let zoom:Float=(g.underground ? 1.42-0.42*close:1.7)*(1-scopeMix)+scopeZoom*scopeMix
+        // Reframe the avatar without changing the player's aim or movement heading.
+        let lift=atan(view.arm.y)-atan(CameraView.normal.y)
+        let turn=(view.arm.x-CameraView.normal.x)*0.55*(1-scopeMix)
+        let viewForward=normalize(f-r*turn),viewRight=normalize(r+f*turn)
+        var tilt=sin(asin(normalTilt)+lift*0.72-g.cameraPitch)*(1-scopeMix)-sin(pitch)*scopeMix
+        // Widen the elevated view so the distant aim point stays in frame.
+        let zoom:Float=(g.underground ? 1.42-0.42*close:1.7-lift*0.86)*(1-scopeMix)+scopeZoom*scopeMix
         let swimming=g.swimming,immersion=g.immersion
-        let offset=g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+distance*0.35
+        let offset=g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+distance*view.arm.y
         var height=g.feet+(offset+g.cameraStepOffset)*(1-scopeMix)+1.2*(1-immersion)*scopeMix
         if dead {
             let startHeight=g.feet+(g.underground ? Sewer.cameraHeight:1.75-1.2*immersion+initialDistance*0.35)
@@ -117,7 +124,7 @@ class Scene:MTKView {
             let targetTilt=sin(atan2(down,max(0.04,distance-0.32)))
             tilt+=(targetTilt-tilt)*focus
         }
-        var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(r.x,0,r.y,tilt),V(f.x,0,f.y,zoom)]
+        var camera=[V(eye.x,height,eye.y,Float(drawableSize.width/drawableSize.height)),V(viewRight.x,0,viewRight.y,tilt),V(viewForward.x,0,viewForward.y,zoom)]
         camera.append(V(round(g.pos.x*16)/16,round(g.pos.y*16)/16,g.time,g.underground ? 1:0))
         let daylight=Daylight(g.time)
         camera.append(contentsOf:[daylight.sun,daylight.shadow,daylight.moon])
@@ -353,7 +360,7 @@ class Scene:MTKView {
             person(dead ? g.pos:position,dead ? g.yaw:facing,false,false,0,base+immersion*Island.swimBase(g.time),climbing:g.ladder != nil,teamColour:g.coop.map{$0.colour($0.player)},fallenFor:dead ? g.deathTime:nil)
             if !dead {g.drawGear(into:&boxes)}
         }
-        let shot=g.shotTarget()
+        let shot=g.mode == .play && g.launchCount==0 && !g.downed ? g.shotTarget():nil
         let aim=shot?.index
         targetIndex=aim
         // Project the same shot used for damage, accounting for shoulder offset.

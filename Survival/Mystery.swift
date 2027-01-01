@@ -20,8 +20,9 @@ extension Game {
                 if world.inMansionGarden(p) || world.inChurchyard(p) || world.inRiver(p,pad:2.4) || length(p)>world.shore(p)-3 || world.house(p,margin:2.6) != nil || world.blocked(p,2.4) {continue}
                 if world.guides.contains(where:{length($0.pos-p)<3}) {continue}
                 if remainingBoxes.contains(where:{length(world.crates[$0]-p)<5}) {continue}
-                let index=world.crates.count
-                world.crates.append(p)
+                let index=world.crates.indices.first{!remainingBoxes.contains($0) && $0 != activeBox} ?? world.crates.count
+                if index==world.crates.count {world.crates.append(p)}
+                else {world.crates[index]=p}
                 remainingBoxes.insert(index)
                 fallingBox=index
                 return
@@ -44,7 +45,7 @@ extension Game {
         if answer != word.text {
             note="The word was "+word.text.uppercased()+". Try another box!"
         } else if awardCoins {
-            bag.coins+=10
+            earn(10)
             note="You found 10 coins!"
         } else if let i=lockedGuns.randomElement(){
             bag.guns |= 1<<i;bag.gun=i

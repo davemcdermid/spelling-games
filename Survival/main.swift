@@ -118,7 +118,8 @@ class HUD:NSView,GameControls {
         let y=g.mode == .intro ? bounds.midY:max(300,bounds.midY)
         var panel=Panel(width:bounds.width,height:2*y)
         let x=panel.x
-        if g.bestTimesOpen {panel.leaderboard(g)}
+        if g.teamSummary {panel.teamResults(g)}
+        else if g.bestTimesOpen {panel.leaderboard(g)}
         else if g.settingsOpen {panel.settings(g)}
         else if g.helpOpen {
             panel.title("HELP",y-151,36,gold)
@@ -152,7 +153,8 @@ class HUD:NSView,GameControls {
             panel.add("Best Times",x+110,y-18,210,44,"bestTimes",.button,gold,17)
             panel.add("H   Host LAN",x-110,y+40,210,44,"h")
             panel.add("J   Join LAN",x+110,y+40,210,44,"j")
-            panel.add("↩   Start Survival",x,y+122,434,50,"return",.primary)
+            panel.add("T   Practice",x-110,y+122,210,50,"practice")
+            panel.add("↩   Start Survival",x+110,y+122,210,50,"return",.primary)
         }
         return panel
     }
@@ -224,7 +226,7 @@ class HUD:NSView,GameControls {
         let clock=duration(Int(g.time))
         if let team=g.coop,team.running,g.mode != .play {
             teamHealth(team,top:14,horizontal:true)
-        } else if g.mode != .intro {
+        } else if g.mode != .intro && !g.practicing {
             rect(16,16,222,48,navy,0.93)
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
             label(Tuning.debugGame ? "\(g.weapon.name)  ×∞":"\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
@@ -250,8 +252,13 @@ class HUD:NSView,GameControls {
             rect(left+60,top+35,118,13,0x475669)
             rect(left+60,top+35,118*fraction,13,tint)
         }
+        if g.mode == .play && g.launchCount>0 {
+            rect(x-55,y-142,110,104,navy,0.92)
+            label(String(g.launchCount),x,y-136,76,gold)
+            return
+        }
         if g.mode == .play {healthPanel()}
-        else if g.mode != .intro {
+        else if g.mode != .intro && !g.practicing {
             rect(w-196,h-42,180,35,navy)
             label("♥  \(g.hp) / \(g.maxHP) HP",w-106,h-36,18,0xff8593)
         }
@@ -364,6 +371,14 @@ class HUD:NSView,GameControls {
                 let help=strip<620 ? "WASD/↑↓←→   Q/E Turn   Hold F to scope   Space Fire   T Spell   B Shops   Esc Pause":"WASD / ↑↓←→ Move  Q/E Turn  Hold F to scope  SPACE Fire  T Spell  B Shops  ESC Pause"
                 label(help,16+strip/2,h-54,strip<620 ? 13:15)
             }
+            if g.showingGo {
+                rect(x-70,y-122,140,66,navy,0.93)
+                label("GO!",x,y-116,44,mint)
+            }
+            if g.rearDanger {
+                rect(x-108,h-161,216,36,navy,0.96)
+                label("▼  Zombie behind!",x,h-155,19,0xff9292)
+            }
             if g.bag.ammo==0 {rect(x-183,105,366,30,navy);label("Empty!  T Earn coins   B Buy ammo",x,110,16,gold)}
             return
         }
@@ -382,7 +397,7 @@ class HUD:NSView,GameControls {
                 if item.style != .text {rect(r.minX,r.minY,r.width,r.height,active ? mint:0x203c56)}
                 label(item.text,r.midX,r.midY-item.size*0.61,item.size,active ? navy:item.color)
             }
-            if g.settingsOpen || g.helpOpen || g.bestTimesOpen {return}
+            if g.teamSummary || g.settingsOpen || g.helpOpen || g.bestTimesOpen {return}
             label(g.mode == .intro ? "SPELL TO SURVIVE":g.coop==nil ? "PAUSED":"TEAM PAUSED",x,y-164,46,gold)
             if g.mode == .pause {return}
             if let team=g.coop {label(team.status,x,y-75,22,mint);return}
@@ -408,17 +423,20 @@ class HUD:NSView,GameControls {
             action("RETURN   Back to island")
         case .spell:
             if let team=g.coop,team.waiting || team.countdown>0 {label(team.progress,x,y-15,24,mint);return}
-            label("SPELL & EARN   •   "+g.progress.list.rawValue,x,y-171,28,mint)
+            label((g.practicing ? "PRACTICE   •   ":"SPELL & EARN   •   ")+g.progress.list.rawValue,x,y-171,28,mint)
+            if g.practicing {label(g.accuracy,x,y-117,16,gold)}
+            else {
             label("\(String(describing:g.word.grade).uppercased())  •  \(g.reward) \(g.reward==1 ? "COIN":"COINS")    •    "+g.streakLabel,x,y-117,16,gold)
+            }
             let clue=g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen, then type the word"
             let study=g.word.text.uppercased()+(g.spanish ? "  •  "+g.word.meaning:"")
             label(g.hint ? "Study it   "+study:clue,x,y-73,20)
             rect(x-236,y-31,472,58,0x071627)
             drawAnswer(y-2)
-            label(g.note.hasPrefix("Try") ? g.retryLabel:g.note,x,y+42,17,gold)
+            label(g.note.hasPrefix("Try") ? (g.practicing ? "Try again":g.retryLabel):g.note,x,y+42,17,gold)
             label("SPACE Replay    1 Hint    → Skip    RETURN Check",x,y+(g.spanish ? 67:82),16)
             if g.spanish {label("TAB after a vowel or N for á é í ó ú ñ",x,y+90,15,mint)}
-            action(g.coop?.progress ?? "ESC   Back to island")
+            action(g.practicing ? "ESC   Back to title":g.coop?.progress ?? "ESC   Back to island")
         case .shop:
             label("←  "+["HEALTH SHOP","AMMO SHOP","POWER-UPS  ·  \(g.bag.powerUps.count)/\(PowerUp.allCases.count)"][g.tab]+"  →",x,y-179,25,mint)
             label("\(g.bag.coinLabel) coins",x+227,y-174,17,gold)
@@ -460,15 +478,16 @@ class HUD:NSView,GameControls {
         case .dead:
             label("GAME OVER",x,y-181,36,gold)
             label("Survived "+clock+"    •    \(g.kills) zombies stopped",x,y-132,19)
-            label("TOP 5 SURVIVAL TIMES",x,y-93,16,mint)
+            label(g.runSummary,x,y-104,16,mint)
+            label("TOP 5 SURVIVAL TIMES",x,y-75,15,gold)
             for (index,score) in g.bestTimes.enumerated(){
-                let top=y-66+CGFloat(index)*28
+                let top=y-51+CGFloat(index)*27
                 rect(x-120,top,240,26,0x203c56)
                 let color=index==0 ? gold:mint
                 label("#\(index+1)",x-80,top+3,16,color)
                 label(duration(score),x+35,top+3,16,color)
             }
-            label("P   Spelling progress",x,y+85,15)
+            label(g.offerAssist ? "A   Try slower spawns this run     •     P   Spelling progress":"P   Spelling progress",x,y+88,15)
             action("RETURN   Try again")
         default:break
         }
@@ -501,6 +520,42 @@ func test(){
         func stopVoice(){}
         func nextPrompt(){}
     }
+    let session=MapControls(),run=session.g
+    run.testing=true
+    session.handle("practice")
+    precondition(run.practicing && run.mode == .spell)
+    run.answer="!";session.handle("return")
+    run.answer=run.word.text;session.handle("return")
+    precondition(run.attempts==2 && run.correctAnswers==1 && run.bag.coins==0)
+    session.handle("esc");precondition(run.mode == .intro && !run.practicing)
+    var launchSounds=[Cue]()
+    run.playSound={launchSounds.append($0)}
+    session.handle("return")
+    let initial=run.spawn
+    run.swipe(10,vertical:10);run.beginFire();run.jump()
+    let touches=TouchControls()
+    touches.begin(0,action:"move",point:CGPoint(x:66,y:0),origin:.zero,game:run)
+    precondition(run.stick.x==1 && run.yaw != 0 && run.cameraPitch != 0 && run.keys.isEmpty)
+    touches.clear(run)
+    session.handle("esc");session.handle("b");session.handle("t");run.tick(1)
+    precondition(run.mode == .pause && run.launchCount==3)
+    session.handle("esc")
+    for _ in 0..<3 {run.tick(1)}
+    precondition(run.showingGo && launchSounds == [.countdown,.countdown,.countdown,.go])
+    run.tick(0.7);precondition(!run.showingGo)
+    run.mode = .spell;run.nextWord();run.answer=run.word.text;run.check()
+    precondition(run.coinsEarned==run.bag.coins && run.coinsEarned>0 && run.attempts==1)
+    for _ in 0..<2 {
+        run.start();run.foes=[Zombie(run.pos-run.forward)]
+        precondition(run.rearDanger)
+        run.yaw = .pi;precondition(!run.rearDanger)
+        run.hp=1;run.takeHit()
+    }
+    precondition(run.offerAssist)
+    session.handle("a")
+    precondition(run.assisted && run.spawn==initial*2 && run.attempts==0 && run.coinsEarned==0)
+    run.startRun();precondition(!run.assisted && run.spawn==initial)
+    print("Passed practice, launch input, cues, pause, summary, rear warning and one-run assistance checks")
     let controls=MapControls(),mapGame=controls.g
     mapGame.testing=true;mapGame.start();mapGame.bag.coins=17;mapGame.time=32
     controls.handle("esc")
@@ -703,6 +758,29 @@ func test(){
         precondition(obstacle.limit(from:.zero,along:P(0,1),maximum:4.8)<3)
         precondition(obstacle.limit(from:.zero,along:P(0,-1),maximum:4.8)==4.8)
     }
+    cam.scoped=false;cam.pos = .zero;cam.yaw=0
+    let low=CameraObstacle(Box(P(0,1.5),0.8,8,1.6,0.2,0))
+    let pole=CameraObstacle(Box(P(0.28,1.45),3,0.16,6,0.16,0))
+    cam.world.obstacles=ObstacleGrid([low])
+    precondition(cam.cameraClearance(CameraView.normal)==0)
+    let high=cam.cameraView()
+    precondition(high.distance==4.8 && high.arm.y>CameraView.normal.y)
+    cam.world.obstacles=ObstacleGrid([pole])
+    var tracker=CameraFollow()
+    let side=tracker.view(cam,dt:1/60)
+    precondition(side.distance==4.8 && side.arm.x<0)
+    cam.world.obstacles=ObstacleGrid()
+    let easing=tracker.view(cam,dt:1/60)
+    precondition(easing.arm.x>side.arm.x && easing.arm.x<CameraView.normal.x)
+    for _ in 0..<60 {_=tracker.view(cam,dt:1/60)}
+    precondition(tracker.view(cam,dt:1/60).arm==CameraView.normal)
+    cam.foes=[Zombie(cam.pos-cam.forward)]
+    let pursuit=cam.cameraView()
+    precondition(pursuit.distance>1.85 && pursuit.arm.y>CameraView.normal.y)
+    cam.foes=[]
+    cam.world.obstacles=ObstacleGrid([low,roof])
+    precondition(cam.cameraDistance()==0)
+    print("Passed elevated, sideways, smooth recovery and enclosed camera checks")
     let burst=Game()
     burst.testing=true;burst.start();burst.bag.gun=2
     burst.foes=[Zombie(P(0,-2)),Zombie(P(-1,-4)),Zombie(P(1,-5))]
@@ -862,6 +940,8 @@ if CommandLine.arguments.contains("--test"){
     debug.testing=true
     for seed:UInt64 in [1,2] {
         debug.startRun(seed:seed)
+        precondition(debug.parachute && debug.movementSpeed==Pace.maximum)
+        debug.tick(3)
         precondition(debug.movementSpeed==Pace.maximum)
         debug.tab=2
         precondition(debug.bag.coins==0 && debug.bag.coinLabel=="∞")
@@ -885,8 +965,7 @@ if CommandLine.arguments.contains("--test"){
         }
         for _ in 0...debug.maxHP {debug.takeHit()}
         precondition(debug.hp==debug.maxHP && debug.mode == .play)
-        precondition(debug.parachute && debug.movementSpeed==Pace.maximum)
-        for _ in 0..<61 {debug.advancePlayer(.zero,1.0/30)}
+        precondition(!debug.parachute)
         checkBoosterCycle(debug)
         debug.keys.insert("w")
         for (second,speed) in [(0,5),(10,12),(45,5)] {
@@ -978,7 +1057,7 @@ func drawFrame(){
         print("Automatic season",game.season.rawValue)
         clickMenu("return");precondition(game.mode == .play && game.parachute && game.feet>0)
     }
-    if smoke && frames==18 {hud.handle("9");game.shoot()}
+    if smoke && frames==18 {game.tick(3);hud.handle("9");game.shoot()}
     if smoke && frames==21 {
         precondition(game.bag.gun==7 && game.bag.ammo==2)
         game.bag.coins=8;game.tab=1;hud.handle("b");hud.handle("3");hud.handle("2");hud.handle("9")
@@ -1014,12 +1093,13 @@ func drawFrame(){
         clickMenu("endRun");precondition(game.mode == .intro)
         clickMenu("return");hud.handle("esc")
         clickMenu("restart")
+        precondition(game.launchCount==3)
         precondition(game.mode == .play && game.time==0 && game.hp==Tuning.Player.startingHP && game.foes.isEmpty)
         precondition(game.progress.list==list && game.bestTimes==scores)
     }
     if smoke && frames==88 {
         precondition(game.parachute)
-        for _ in 0..<61 {game.advancePlayer(.zero,1.0/30)}
+        game.tick(3);precondition(game.showingGo)
         precondition(!game.parachute && game.feet==0)
         game.pos=Sewer.covers[0];hud.handle("z")
         precondition(game.ladder != nil)

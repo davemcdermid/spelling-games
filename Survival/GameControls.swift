@@ -16,6 +16,10 @@ extension GameControls {
             if k=="esc" || k=="endRun" {team.leave()}
             return
         }
+        if g.mode == .play && g.launchCount>0 && k != "esc" {
+            if ["w","a","s","d","up","left","down","right","q","e","i","k"].contains(k) {g.keys.insert(k)}
+            return
+        }
         if g.mode == .boxWait {return}
         if g.mode == .pause && !g.settingsOpen {
             if g.helpOpen {
@@ -34,6 +38,10 @@ extension GameControls {
             }
         }
         if g.mode == .intro && !g.settingsOpen {
+            if g.teamSummary {
+                if ["esc","return","back"].contains(k) {g.teamSummary=false;g.lanNote=""}
+                return
+            }
             if let team=g.coop {
                 if k=="esc" {team.leave()}
                 if k=="return" {team.launch()}
@@ -41,6 +49,11 @@ extension GameControls {
             }
             if g.bestTimesOpen {
                 if ["esc","return","back"].contains(k) {g.bestTimesOpen=false}
+                return
+            }
+            if k=="practice" || k=="t" {
+                g.practicing=true;g.attempts=0;g.correctAnswers=0
+                g.wordSessions.removeAll();g.mode = .spell;g.nextWord();say()
                 return
             }
             if k=="bestTimes" {g.bestTimesOpen=true;return}
@@ -122,6 +135,7 @@ extension GameControls {
             activate(g.progress.list.next);return
         }
         if g.mode == .intro || g.mode == .dead {
+            if g.mode == .dead && g.offerAssist && (k=="a" || k=="assist") {g.startRun(assist:true);return}
             if k=="return"{g.startRun()}
             return
         }
@@ -132,6 +146,10 @@ extension GameControls {
         if k=="esc" {
             if g.mode == .mystery,let team=g.coop {
                 stopVoice();g.activeBox=nil;g.mode = .boxWait;team.finishBoxTurn();return
+            }
+            if g.practicing {
+                stopVoice();g.practicing=false;g.mode = .intro;g.answer="";g.note=""
+                return
             }
             if g.mode == .spell {g.streak=0}
             g.activeBox=nil
@@ -158,6 +176,7 @@ extension GameControls {
             if g.mode == .mystery {say()}
             return
         }
+        guard g.mode == .play || g.mode == .shop else{return}
         if k=="t" {g.keys.removeAll();g.mode = .spell;g.nextWord();say();return}
         if k=="b" {g.keys.removeAll();g.mode = g.mode == .shop ? .play:.shop;g.note="";return}
         if g.mode == .shop {

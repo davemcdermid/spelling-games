@@ -11,12 +11,13 @@ struct Panel {
     var items=[Item]()
     private(set) var shownMode:Mode?
     private(set) var shownTab:Int?
+    private var shownSummary=false
     private var shownReconnect=false
     private var shownHelp=false,shownBestTimes=false
     private(set) var shownSettings:Bool?
     // A second touch can arrive after a state change but before redraw.
     func acceptsTouches(for game:Game)->Bool {
-        shownReconnect==(game.coop?.reconnecting==true) && shownMode==game.mode && shownBestTimes==game.bestTimesOpen && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
+        shownSummary==game.teamSummary && shownReconnect==(game.coop?.reconnecting==true) && shownMode==game.mode && shownBestTimes==game.bestTimesOpen && shownHelp==game.helpOpen && shownSettings==game.settingsOpen &&
             (game.mode != .shop || shownTab==game.tab)
     }
     let width:CGFloat,height:CGFloat
@@ -37,6 +38,12 @@ struct Panel {
         add(text,x,cy,740,44,"",.text,color,size)
     }
     func duration(_ seconds:Int)->String {String(format:"%02d:%02d",seconds/60,seconds%60)}
+    mutating func teamResults(_ g:Game){
+        title("TEAM RUN COMPLETE",y-135,32,Self.gold)
+        title("Survived "+duration(Int(g.time))+"   •   \(g.kills) zombies stopped",y-56)
+        title(g.runSummary,y+2,19,Self.mint)
+        add("Back to title",x,y+105,330,56,"back",.primary)
+    }
     mutating func leaderboard(_ g:Game){
         title("BEST TIMES",y-153,32,Self.gold)
         title("Top 5 survival times on this device",y-112,17,Self.mint)
@@ -82,6 +89,7 @@ struct Panel {
         }
     }
     mutating func layout(_ g:Game,_ review:Review,aim:P?,target:Int?){
+        shownSummary=g.teamSummary
         shownBestTimes=g.bestTimesOpen;shownHelp=g.helpOpen;shownMode=g.mode;shownTab=g.tab;shownSettings=g.settingsOpen
         items.removeAll(keepingCapacity:true)
         let mint=Self.mint,gold=Self.gold
@@ -94,6 +102,13 @@ struct Panel {
             return
         }
         if g.mode == .play {
+            if g.launchCount>0 {
+                add(String(g.launchCount),x,y-90,110,104,"",.panel,gold,76)
+                add("Pause",width-64,46,94,56,"esc")
+                add("",joystick.x,joystick.y,194,194,"move",.circle)
+                add("",joystick.x+CGFloat(g.stick.x)*66,joystick.y-CGFloat(g.stick.y)*66,72,72,"",.circle,mint)
+                return
+            }
             play(g,aim:aim,target:target)
             if let team=g.coop {teamHealth(team,top:88)}
             return
@@ -107,6 +122,7 @@ struct Panel {
         let startMenu=g.mode == .intro && g.coop==nil && !g.settingsOpen
         add("",x,y,790,startMenu ? 508:626,"",.panel)
         if let team=g.coop,team.running {teamHealth(team,top:6,horizontal:true)}
+        if g.teamSummary {teamResults(g);return}
         if g.bestTimesOpen {leaderboard(g);return}
         if g.settingsOpen {settings(g);return}
         if g.helpOpen {
@@ -141,9 +157,10 @@ struct Panel {
             }
             if dead {
                 title("Survived "+duration(Int(g.time))+"   •   \(g.kills) zombies stopped",y-193)
-                title("TOP 5 SURVIVAL TIMES",y-143,17,mint)
+                title(g.runSummary,y-150,19,mint)
+                title("TOP 5 SURVIVAL TIMES",y-106,16,gold)
                 for (i,score) in g.bestTimes.enumerated(){
-                    title("#\(i+1)     "+duration(score),y-102+CGFloat(i)*37,23,i==0 ? gold:0xffffff)
+                    title("#\(i+1)     "+duration(score),y-73+CGFloat(i)*30,20,i==0 ? gold:0xffffff)
                 }
             } else if paused {
                 add("Resume",x,y-146,588,68,"esc",.primary)
@@ -163,7 +180,13 @@ struct Panel {
                 add(g.endRunLabel,x-151,y+158,286,68,"endRun",.warning)
                 add("Restart",x+151,y+158,286,68,"restart",.warning)
             } else {
-                add(dead ? "Try again":"Start survival",x,y+(dead ? 238:184),588,68,"return",.primary)
+                if !dead {
+                    add("Practice",x-151,y+184,286,68,"practice")
+                    add("Start survival",x+151,y+184,286,68,"return",.primary)
+                } else if g.offerAssist {
+                    add("Try slower spawns",x-151,y+238,286,68,"assist")
+                    add("Try again",x+151,y+238,286,68,"return",.primary)
+                } else {add("Try again",x,y+238,588,68,"return",.primary)}
             }
         case .boxWait:
             title("MYSTERY BOX",y-90,36,gold)
@@ -172,7 +195,8 @@ struct Panel {
         case .spell,.mystery:
             if let team=g.coop,team.waiting || team.countdown>0 {title(team.progress,y,26,mint);return}
             let box=g.mode == .mystery
-            title(box ? "ONE TRY   •   WEAPON OR 10 COINS":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)
+            if g.practicing {title("PRACTICE   •   "+g.accuracy,y-262,23,gold)}
+            else {title(box ? "ONE TRY   •   WEAPON OR 10 COINS":"SPELL & EARN   •   \(g.reward) coin"+(g.reward==1 ? "":"s")+"   •   "+g.streakLabel,y-262,box ? 27:21,gold)}
             title(g.hint ? "Study   "+g.word.text.uppercased():g.spanish ? "Spanish for “"+g.word.meaning+"”":"Listen and spell the word",y-205,22,mint)
             let letters=g.answerDisplay
             let spacing=min(42,730/CGFloat(max(1,letters.count)))
@@ -180,7 +204,7 @@ struct Panel {
                 let offset=CGFloat(i)-CGFloat(letters.count-1)/2
                 add(String(ch),x+offset*spacing,y-151,spacing,44,"",.text,0xffffff,min(32,spacing*0.84))
             }
-            title(g.note.hasPrefix("Try") ? g.retryLabel:g.note,y-109,17,gold)
+            title(g.note.hasPrefix("Try") ? (g.practicing ? "Try again":g.retryLabel):g.note,y-109,17,gold)
             let rows=["qwertyuiop",g.spanish ? "asdfghjklñ":"asdfghjkl","zxcvbnm"]
             let pitch:CGFloat=g.spanish ? 74:70
             let keyHeight:CGFloat=g.spanish ? 62:54
@@ -205,7 +229,7 @@ struct Panel {
             }
             add("Check",x+207,y+190,280,52,"return",.primary)
             if !box,let team=g.coop {title(team.progress,y+259,21,mint);return}
-            add(box ? "Give up this box":"Back to island",x,y+259,330,50,"esc")
+            add(box ? "Give up this box":g.practicing ? "Back to title":"Back to island",x,y+259,330,50,"esc")
         case .result:
             title("MYSTERY BOX",y-113,34,gold)
             title(g.note,y-23,23)
@@ -269,6 +293,8 @@ struct Panel {
             add("Down • Waiting for a teammate to revive you",x,130,510,62,"",.panel,gold,20)
             return
         }
+        if g.showingGo {add("GO!",x,y-90,142,70,"",.panel,mint,42)}
+        if g.rearDanger {add("▼  Zombie behind!",x,height-201,214,42,"",.panel,0xff9292,18)}
         add("Shops",width-173,46,104,56,"b")
         if let label=g.coop?.reviveLabel {
             let enabled=g.bag.coins>=Coop.reviveCost && g.coop?.buyingRevive==false

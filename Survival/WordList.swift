@@ -51,9 +51,16 @@ struct WordSession {
     mutating func draw(from words:[Spelling],preferMissed:Bool=Bool.random())->Spelling {
         // Short custom lists use the longest possible gap.
         let gap=min(10,words.count-1)
-        let eligible=words.filter{!recent.contains($0.text)}
-        let review=preferMissed ? eligible.filter{missed.contains($0.text)}:[]
-        let chosen=review.randomElement() ?? eligible.randomElement()!
+        // Keep the normal draw constant-time for large lists. Fall back to
+        // filtering when only a few words remain eligible.
+        var choice:Spelling?
+        if preferMissed && !missed.isEmpty {
+            choice=words.filter{missed.contains($0.text) && !recent.contains($0.text)}.randomElement()
+        }
+        for _ in 0..<4 where choice==nil {
+            if let candidate=words.randomElement(),!recent.contains(candidate.text) {choice=candidate}
+        }
+        let chosen=choice ?? words.filter{!recent.contains($0.text)}.randomElement()!
         recent.append(chosen.text)
         if recent.count>gap {recent.removeFirst()}
         return chosen
