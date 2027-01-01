@@ -333,7 +333,7 @@ extension Game {
         pos=c
         yaw=c.y == -8 ? .pi:0
         levelView()
-        if dog.following {dog.waitOutside()}
+        if !guest && dog.following && dog.owner==0 {dog.waitOutside(at:time)}
     }
     func climbLadder(_ dt:Float){
         guard var trip=ladder else{return}

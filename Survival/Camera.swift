@@ -188,6 +188,22 @@ extension Game {
     var shotPitch:Float {scoped ? scopePitch:cameraPitch}
     func shotTarget(excluding hits:[Int]=[],assist:Float=Tuning.autoAimFactor)->ShotTarget? {
         guard ladder==nil,bag.gun != Weapon.grenadeIndex else{return nil}
+        if bag.usingBat {
+            // A level swing reaches the closest exposed body in a 100° arc.
+            var closest:ShotTarget?
+            for (i,z) in foes.enumerated() where z.underground==underground && !hits.contains(i) {
+                let delta=z.pos-pos,d=length(delta)
+                guard d<=weapon.range,d<(closest?.distance ?? .infinity),
+                      dot(delta,forward)>=0.643*d else{continue}
+                let base=z.bodyBase(in:world,time:time)
+                let height=feet+1.2
+                guard height>=base,height<=base+2.24,
+                      underground || world.meleeClear(pos,z.pos,feet),
+                      clearShot(to:z.pos,height:height) else{continue}
+                closest=ShotTarget(headshot:false,index:i,point:z.pos,height:height,error:0,distance:d)
+            }
+            return closest
+        }
         let f=forward,side=right,slope=tan(shotPitch),eye=scopeEye
         let spread:Float=scoped ? 0 : bag.gun==4 ? 0.18 : hits.isEmpty ? 0:0.12
         let radius:Float=scoped ? 0.35:0.42

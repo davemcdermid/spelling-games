@@ -2,7 +2,26 @@ import Foundation
 import Network
 import simd
 
+// The host owns the companion. Only broadcast its pose, never its path history.
+struct DogFrame:Codable {
+    let gaitPhase:Float?
+    let pos:P,heading:P,height:Float,moving:Bool,following:Bool,target:UUID?
+    init(_ dog:Companion,time:Float){
+        gaitPhase=dog.gaitPhase
+        (pos,heading)=dog.pose(time)
+        height=dog.height;moving=dog.moving;following=dog.following;target=dog.heldZombie
+    }
+    func apply(to dog:inout Companion){
+        dog.gaitPhase=gaitPhase ?? 0
+        dog.position=pos;dog.heading=heading;dog.height=height;dog.moving=moving
+        dog.state=following ? .following:.waiting
+        dog.heldZombie=target
+    }
+}
+
 struct Teammate:Codable {
+    var companion:DogFrame?
+    let batPhase:Float?
     let pos:P, feet:Float, yaw:Float, underground:Bool
     let gun:Int, suit:Int, cooldown:Float, firing:Bool, scoped:Bool, swimming:Bool
     let ground:Float, sewerAccess:P, riding:Bool, climbing:Bool
@@ -12,6 +31,7 @@ struct Teammate:Codable {
     let boosterThrust:Float?
     let parachute:Bool? // Older peers omit this field.
     init(_ g:Game){
+        batPhase=g.bag.usingBat ? g.batPhase:nil
         boosterThrust=g.boosterThrust
         upgrades=g.bag.powerUps
         parachute=g.parachute
@@ -21,7 +41,7 @@ struct Teammate:Codable {
         ground=g.ground;sewerAccess=g.sewerAccess;riding=g.ride != nil;climbing=g.ladder != nil
     }
     var valid:Bool {
-        Weapon.catalog.indices.contains(gun) && PowerUp(rawValue:suit) != nil &&
+        Weapon.all.indices.contains(gun) && PowerUp(rawValue:suit) != nil &&
         length(pos)<1000 && abs(feet)<500 && yaw.isFinite && abs(ground)<500 && Sewer.covers.contains(sewerAccess)
     }
     var surfaceGoal:P {underground ? sewerAccess:pos}
@@ -33,8 +53,8 @@ struct Teammate:Codable {
 
 struct EnemyFrame:Codable {
     let id:UUID, pos:P, height:Float, hp:Int, born:Float
-    let focus:P?, slot:Int?
-    init(_ z:Zombie){focus=z.focus?.pos;slot=z.focusSlot;id=z.id;pos=z.pos;height=z.height;hp=z.hp;born=z.spawnedAt}
+    let focus:P?, slot:Int?, stunnedUntil:Float?
+    init(_ z:Zombie){stunnedUntil=z.stunnedUntil;focus=z.focus?.pos;slot=z.focusSlot;id=z.id;pos=z.pos;height=z.height;hp=z.hp;born=z.spawnedAt}
 }
 
 enum CoopMessage:Codable {
@@ -253,18 +273,24 @@ final class Coop {
         case .frame(let time,let kills,let players,let enemies) where !host:
             guard time>=0,time<1e8,enemies.count<=40,players.values.allSatisfy({$0.valid}),
                   enemies.allSatisfy({length($0.pos)<1000 && abs($0.height)<500 && (1...Zombie.maxHP).contains($0.hp)}) else{return}
+            players[0]?.companion?.apply(to:&g.dog)
             teammates=players;teammates[player]=nil
             clockError=time-g.time;g.kills=kills
             var old=[UUID:Zombie]()
             for z in g.foes {old[z.id]=z}
             g.foes=enemies.map { e in
                 var z=old[e.id] ?? Zombie(e.pos,spawnedAt:e.born)
+                // Convert the host deadline to local game time. An older frame
+                // must not undo a guest hit still travelling to the host.
+                if let until=e.stunnedUntil,until>time {
+                    z.stunnedUntil=g.time+(until-time)
+                }
                 z.remoteFocus=e.focus;z.focusSlot=e.slot;z.id=e.id;z.height=e.height;z.pos=e.pos;z.hp=e.hp
                 return z
             }
         case .hit(let target,let damage) where host && (1...100).contains(damage):
             guard let i=g.foes.firstIndex(where:{$0.id==target}) else{return}
-            g.foes[i].hp-=damage
+            g.damageEnemy(i,damage)
             if g.foes[i].hp<=0 {
                 g.explosions.append(Explosion(g.foes.remove(at:i),at:g.time));g.kills+=1
             }
@@ -360,6 +386,7 @@ final class Coop {
         elapsed.formTruncatingRemainder(dividingBy:0.05)
         if host {
             var poses=[0:Teammate(g)]
+            poses[0]?.companion=DogFrame(g.dog,time:g.time)
             for (id,pose) in teammates {if let slot=slots[id] {poses[slot]=pose}}
             send(.frame(g.time,g.kills,poses,g.foes.map(EnemyFrame.init)))
         } else {send(.move(Teammate(g)))}
@@ -650,6 +677,47 @@ func testCoop(live:Bool=false,loopback:Bool=false){
         func stopVoice(){}
         func nextPrompt(){}
     }
+    if !live {
+        let controls=Controls(),g=controls.g
+        g.testing=true;g.start();g.bag.ammo=0
+        let stock=g.bag.rounds
+        var panel=Panel(width:940,height:680)
+        panel.layout(g,controls.review,aim:nil,target:nil)
+        controls.handle(panel.items.first{$0.text=="Empty!   Equip bat"}!.action)
+        controls.handle("f")
+        precondition(g.bag.usingBat && !g.scoped && Teammate(g).valid)
+        panel.layout(g,controls.review,aim:nil,target:nil)
+        precondition(panel.items.contains{$0.text=="Swing"} && !panel.items.contains{$0.action=="f"})
+        g.foes=[Zombie(g.pos+P(0,-1.7)),Zombie(g.pos+P(0.4,-1.2))]
+        g.aimVertical(1)
+        g.shoot();g.shoot()
+        precondition(g.foes.map{$0.hp}==[10,9] && g.bag.rounds==stock)
+        var arc=[V]()
+        for t:Float in [0,0.15,0.335,0.52,1] {
+            g.time=t*g.weapon.delay
+            var local=[Box](),remote=[Box]()
+            g.drawWeapon(at:.zero,elevation:0,into:&local)
+            g.drawWeapon(at:.zero,elevation:0,mate:Teammate(g),into:&remote)
+            precondition(local.map{$0.center}==remote.map{$0.center})
+            precondition(local.allSatisfy{length_squared($0.center).isFinite})
+            let barrel=WeaponArt.models[Weapon.batIndex].parts.count-1
+            arc.append(local[barrel].center)
+        }
+        precondition(arc[1].x>0.6 && arc[2].z < -2.2 && arc[3].x < -0.6)
+        precondition(length(arc[0]-arc[4])<0.001)
+        g.foes=[Zombie(g.pos+P(0,-2.39)),Zombie(g.pos+P(0,1))]
+        precondition(g.target()==0)
+        g.foes[0].pos=g.pos+P(0,-2.41)
+        precondition(g.target()==nil)
+        g.foes=[Zombie(g.pos+P(0,-1.5))]
+        g.world.walls.append((g.pos+P(0,-0.75),0.25))
+        precondition(g.target()==nil)
+        controls.handle("2")
+        precondition(g.bag.gun==0 && g.bag.empty)
+        g.mode = .spell;g.hint=false;controls.handle("1")
+        precondition(g.hint && g.bag.gun==0)
+        print("Passed baseball bat damage, range, cover, controls and spelling hint checks")
+    }
     func waitUntil(_ condition:()->Bool){
         let deadline=Date().addingTimeInterval(10)
         while !condition() {
@@ -849,6 +917,7 @@ func testCoop(live:Bool=false,loopback:Bool=false){
     precondition(remote.map{$0.center}==local.map{$0.center} && remote.map{$0.size}==local.map{$0.size})
     b.g.damageEnemy(0,2)
     waitUntil{a.g.foes[0].hp==Zombie.maxHP-2}
+    precondition(a.g.immobilized(a.g.foes[0]) && b.g.immobilized(b.g.foes[0]))
     b.handle("t")
     waitUntil{a.g.mode == .spell && b.g.mode == .spell}
     finishCountdown()

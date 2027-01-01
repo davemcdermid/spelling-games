@@ -229,7 +229,7 @@ class HUD:NSView,GameControls {
         } else if g.mode != .intro && !g.practicing {
             rect(16,16,222,48,navy,0.93)
             WeaponArt.models[g.bag.gun].drawIcon(in:NSRect(x:24,y:24,width:74,height:32))
-            label(Tuning.debugGame ? "\(g.weapon.name)  ×∞":"\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
+            label(g.bag.usingBat ? g.weapon.name:Tuning.debugGame ? "\(g.weapon.name)  ×∞":"\(g.weapon.name)  ×\(g.bag.ammo)",167,31,14)
             rect(x-68,16,136,48,navy,0.93);label(clock,x,26,23)
             rect(w-197,16,181,48,navy,0.93);label("\(g.bag.coinLabel) COINS",w-106,29,18,gold)
         }
@@ -348,7 +348,7 @@ class HUD:NSView,GameControls {
                 label(g.canFly ? "J / Click  Fly":"J / Click  Jump",jumpButton.midX,jumpButton.minY+11,17,navy)
                 if g.coop==nil {
                     rect(w-238,69,222,32,navy,0.90)
-                    label("TAB  Switch   •   2–9  Equip",w-127,76,14,mint)
+                    label("TAB  Switch   •   1–9  Equip",w-127,76,14,mint)
                 }
             }
             if g.canFly {
@@ -379,7 +379,7 @@ class HUD:NSView,GameControls {
                 rect(x-108,h-161,216,36,navy,0.96)
                 label("▼  Zombie behind!",x,h-155,19,0xff9292)
             }
-            if g.bag.ammo==0 {rect(x-183,105,366,30,navy);label("Empty!  T Earn coins   B Buy ammo",x,110,16,gold)}
+            if g.bag.empty {rect(x-183,105,366,30,navy);label("Empty!  1 Bat   T Spell   B Ammo",x,110,16,gold)}
             return
         }
         rect(0,0,w,h,navy,0.29)
@@ -1187,11 +1187,13 @@ func drawFrame(){
         game.pos=game.world.mansionCenter+P(11,0);game.ground=Mansion.rise
         game.yaw = -.pi/2;game.levelView()
     }
+    if smoke && frames==173 {hud.handle("1");game.cooldown=0;game.shoot()}
     if smoke && frames==174 {
         game.pos=P(0,20);game.ground=0;game.yaw = .pi/2
     }
     if smoke && frames==177 {game.ground=Island.bridgeRise}
     if smoke && frames==180 {
+        hud.handle("2")
         game.pos=Stadium.center;game.ground=0;game.yaw=0.63;game.levelView()
     }
     if smoke && frames==184 {

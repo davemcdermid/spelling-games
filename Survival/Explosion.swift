@@ -169,6 +169,7 @@ func testGrenades(){
     g.advanceGrenade(1/60)
     precondition(g.grenade==nil && g.kills==2 && g.foes.count==3)
     precondition(g.foes[0].hp<10 && g.foes[1].hp==10 && g.foes[2].hp==10)
+    precondition(g.immobilized(g.foes[0]) && !g.immobilized(g.foes[1]))
     g.foes=[]
     g.grenade=Grenade(pos:g.pos,height:0.25,velocity:P(0,-10),rise:-1)
     g.advanceGrenade(0.1)

@@ -8,13 +8,13 @@ import simd
 // The side-view icons and the held models share the same local geometry.
 // The origin sits just above the player's firing hand.
 struct WeaponArt {
-    static let models=Weapon.catalog.indices.map{WeaponArt($0)}
+    static let models=Weapon.all.indices.map{WeaponArt($0)}
     let parts:[Box]
     let tip:Float
     init(_ index:Int){
         var mesh=[Box]()
         let black=0x182235,steel=0x485a70,silver=0x93a9bc,wood=0xa65229
-        let tint=Weapon.catalog[index].tint
+        let tint=Weapon.all[index].tint
         func piece(_ along:Float,_ up:Float,_ length:Float,_ height:Float,_ width:Float,_ color:Int,
                    x:Float=0,r:Float=0.018,angle:Float=0,lit:Bool=false){
             mesh.append(Box(P(x,-along),up,width,height,length,color,radius:r,material:lit ? 4:0,pitch:angle))
@@ -32,7 +32,7 @@ struct WeaponArt {
             piece(0.07,0.22,0.15,0.16,0.2,steel,r:0.045)
             piece(0.07,0.22,0.16,0.09,0.13,tint,lit:true)
         }
-        if index != Weapon.grenadeIndex {piece(-0.035,-0.21,0.16,0.37,0.145,black,angle:-0.22)}
+        if index != Weapon.grenadeIndex && index != Weapon.batIndex {piece(-0.035,-0.21,0.16,0.37,0.145,black,angle:-0.22)}
         switch index {
         case 0:
             tip=0.44
@@ -100,6 +100,15 @@ struct WeaponArt {
             tube(-0.19,0.29,0.21,0.228,black)
             piece(-0.3,0.29,0.026,0.166,0.166,tint,r:0.012,lit:true)
             tube(0.45,0.29,0.046,0.28,tint)
+        case Weapon.batIndex:
+            tip=1.5
+            tube(-0.17,0,0.085,0.17,wood)
+            tube(0.06,0,0.44,0.11,black)
+            for i in 0..<5 {tube(Float(i)*0.075-0.09,0,0.026,0.118,steel)}
+            for i in 0..<6 {tube(0.29+Float(i)*0.066,0,0.16,0.12+Float(i)*0.019,tint)}
+            tube(1.055,0,0.9,0.23,tint)
+            tube(1.29,0,0.065,0.238,0xd64a32)
+            tube(1.38,0,0.036,0.238,wood)
         case Weapon.grenadeIndex:
             tip=0.18
             piece(0,0,0.36,0.44,0.36,tint,r:0.13)
@@ -155,7 +164,11 @@ extension Game {
         let gun=mate?.gun ?? bag.gun
         let yaw=mate?.yaw ?? self.yaw, scoped=mate?.scoped ?? self.scoped
         let right=P(cos(yaw),sin(yaw)),forward=P(sin(yaw),-cos(yaw))
-        let model=WeaponArt.models[gun],weapon=Weapon.catalog[gun]
+        if gun==Weapon.batIndex {
+            drawBat(at:p,elevation:elevation,yaw:yaw,phase:mate?.batPhase ?? batPhase,into:&boxes)
+            return
+        }
+        let model=WeaponArt.models[gun],weapon=Weapon.all[gun]
         let cooldown=mate?.cooldown ?? self.cooldown
         let held=mate?.firing ?? keys.contains(" ")
         let rapid=(mate?.powerUps ?? bag.powerUps).contains(.rapidFire)
@@ -188,6 +201,50 @@ extension Game {
             let muzzle=grip+axis*(model.tip+0.14)
             let flash=gun==6 ? weapon.tint:0xffdc40
             boxes.append(Box(muzzle,base,0.24,0.24,0.37,flash,angle,radius:0.09,material:4))
+        }
+    }
+
+    // Gather by the right shoulder, sweep through centre, then raise the
+    // barrel before bringing the hands back to avoid a second reverse strike.
+    private func drawBat(at p:P,elevation:Float,yaw:Float,phase:Float,into boxes:inout [Box]){
+        let load=smoothProgress(phase/0.15)
+        let cut=smoothProgress((phase-0.15)/0.37)
+        let recover=smoothProgress((phase-0.55)/0.45)
+        let extend=sin(Float.pi*cut)
+        let turn=0.68+0.96*load-3.18*cut+2.22*recover
+        let tilt=0.84+0.24*load-1.14*extend+0.21*cut-0.45*recover
+        let across:Float=0.3+0.13*load-0.86*cut+0.73*recover
+        let reach:Float=0.52-0.17*load+0.51*extend+0.17*recover
+        let up:Float=1.26+0.23*load-0.29*extend-0.23*recover
+        let right=SIMD3<Float>(cos(yaw),0,sin(yaw))
+        let forward=SIMD3<Float>(sin(yaw),0,-cos(yaw))
+        let origin=SIMD3<Float>(p.x,elevation,p.y)
+        let grip=origin+right*across+forward*reach+SIMD3<Float>(0,up,0)
+        let angle=yaw+turn
+        let axis=SIMD3<Float>(sin(angle)*cos(tilt),sin(tilt),-cos(angle)*cos(tilt))
+        for var part in WeaponArt.models[Weapon.batIndex].parts {
+            let centre=grip-axis*part.center.z
+            part.center=V(centre,angle)
+            part.style.z=tilt
+            boxes.append(part)
+        }
+        func arm(_ a:SIMD3<Float>,_ b:SIMD3<Float>,_ width:Float,_ colour:Int){
+            let mid=(a+b)*0.5,d=b-a
+            let horizontal=hypot(d.x,d.z)
+            boxes.append(Box(P(mid.x,mid.z),mid.y,width,length(d)+0.09,width,colour,
+                             atan2(-d.x,d.z),radius:0.08,pitch:atan2(horizontal,d.y)))
+        }
+        for side:Float in [-1,1] {
+            let shoulder=origin+right*(0.44*side)+SIMD3<Float>(0,1.34,0)
+            let palm=grip+axis*(0.05+side*0.12)
+            let span=palm-shoulder
+            let bend=right*(side*0.6)-forward*0.3+SIMD3<Float>(0,-1,0)
+            let direction=normalize(span)
+            let outward=normalize(bend-direction*dot(direction,bend))
+            let elbow=(shoulder+palm)*0.5+outward*sqrt(max(0.01,0.52*0.52-length_squared(span)*0.25))
+            arm(shoulder,elbow,0.31,Bag.shirtColor)
+            arm(elbow,palm,0.25,0xffbb80)
+            boxes.append(Box(P(palm.x,palm.z),palm.y,0.27,0.27,0.245,0x192744,angle,radius:0.08,pitch:tilt))
         }
     }
 }

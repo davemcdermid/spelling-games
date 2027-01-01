@@ -290,7 +290,7 @@ struct Panel {
     }
     mutating func play(_ g:Game,aim:P?,target:Int?){
         let mint=Self.mint,gold=Self.gold
-        add("\(g.weapon.name)   ×\(g.bag.ammo)   ⇄",116,46,194,56,"tab")
+        add(g.bag.usingBat ? "Baseball bat   ⇄":"\(g.weapon.name)   ×\(g.bag.ammo)   ⇄",116,46,194,56,"tab")
         add("\(g.bag.coinLabel) coins",300,46,148,56,"",.panel,gold)
         add(duration(Int(g.time)),x,46,130,56,"",.panel)
         add("Spell",width-287,46,104,56,"t",.primary)
@@ -316,18 +316,18 @@ struct Panel {
         if let index=target,g.foes.indices.contains(index){
             add("Zombie   \(g.foes[index].hp)/\(Zombie.maxHP) HP",x,height-130,220,42,"",.panel)
         }
-        if g.bag.ammo==0 {add("Empty!   Spell for coins",x,height-70,251,50,"t",.primary)}
+        if g.bag.empty {add("Empty!   Equip bat",x,height-70,251,50,"1",.primary)}
         if let dot=aim {
             add("",x+x*CGFloat(dot.x),y+y*CGFloat(dot.y),14,14,"",.marker,0xff233b)
         }
         add("",joystick.x,joystick.y,194,194,"move",.circle)
         add("",joystick.x+CGFloat(g.stick.x)*66,joystick.y-CGFloat(g.stick.y)*66,72,72,"",.circle,mint)
-        add(g.bag.gun==Weapon.grenadeIndex ? "Throw":"Fire",width-106,height-190,126,126,"fire",.warning)
+        add(g.bag.usingBat ? "Swing":g.bag.gun==Weapon.grenadeIndex ? "Throw":"Fire",width-106,height-190,126,126,"fire",.warning)
         add(g.canFly ? "Fly":"Jump",width-244,height-154,114,76,"j")
         if let status=g.shieldStatus {
             add(status,width-98,height-286,146,40,"",.panel,gold,15)
         }
-        if g.bag.gun != Weapon.grenadeIndex {add(g.scoped ? "Unscope":"Scope",width-242,height-265,124,78,"f",g.scoped ? .primary:.button)}
+        if g.bag.canScope {add(g.scoped ? "Unscope":"Scope",width-242,height-265,124,78,"f",g.scoped ? .primary:.button)}
         add("♥   \(g.hp) / \(g.maxHP) HP",width-126,height-56,204,58,"",.panel,0xff8399,22)
     }
 }

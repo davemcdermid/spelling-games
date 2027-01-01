@@ -2,7 +2,7 @@ import AVFoundation
 
 enum Cue:Int, CaseIterable {
     case countdown, go, bark, splash, leftStep, rightStep, success, burst, incorrect
-    case pistol, carbine, blaster, smg, shotgun, sniper, arc
+    case pistol, carbine, blaster, smg, shotgun, sniper, arc, batThud
     var duration:Double {
         switch self {
         case .go:return 0.24
@@ -18,6 +18,7 @@ enum Cue:Int, CaseIterable {
         case .shotgun:return 0.5
         case .sniper:return 0.73
         case .arc:return 0.25
+        case .batThud:return 0.18
         default:return 0.115
         }
     }
@@ -62,6 +63,12 @@ enum Cue:Int, CaseIterable {
                 let pitch:Double=self == .leftStep ? 142:122
                 let tap=sin(tau*(pitch*t-275*t*t))
                 sample=(0.105*tap+0.19*softNoise)*exp(-35*t)
+            case .batThud:
+                // A short wooden knock over a low, rapidly falling impact tone.
+                let body=sin(tau*(91*t+1.15*(1-exp(-95*t))))
+                let knock=sin(tau*248*t)
+                sample=0.43*body*exp(-31*t)+0.19*knock*exp(-58*t)
+                sample+=0.34*softNoise*exp(-83*t)
             case .pistol:
                 let pop=sin(tau*(104*t+9*(1-exp(-47*t))))
                 sample=0.32*pop*exp(-24*t)+0.25*noise*exp(-61*t)
@@ -171,7 +178,7 @@ final class GameSounds {
         }
         let index:Int
         switch cue {
-        case .pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc:
+        case .pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc,.batThud:
             index=nextFire;nextFire=3-nextFire
         case .bark:index=5
         case .burst,.splash:index=4
@@ -231,6 +238,17 @@ func testSounds(){
         game.bag.gun=i; game.bag.ammo=1; game.cooldown=0; game.shoot()
     }
     precondition(cues == [.pistol,.carbine,.blaster,.smg,.shotgun,.sniper,.arc])
+    game.start(seed:1);cues.removeAll()
+    game.equip(Weapon.batIndex)
+    game.shoot()
+    precondition(cues.isEmpty)
+    game.foes=[Zombie(game.pos+game.forward*1.2)]
+    game.cooldown=0;game.shoot();game.shoot()
+    precondition(cues == [.batThud] && game.foes[0].hp==Zombie.maxHP-1)
+    game.foes[0].pos=game.pos+game.forward*3
+    game.cooldown=0;game.shoot()
+    precondition(cues == [.batThud])
+    print("Passed silent bat misses and single contact thud checks")
     let format=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
     for sound in Cue.allCases {
         let clip=sound.makeBuffer(format)
@@ -240,7 +258,7 @@ func testSounds(){
     }
     game.start();cues.removeAll()
     let dogStart=game.dog.pose(0).0
-    game.foes=[Zombie(dogStart)]
+    game.foes=[Zombie(dogStart+P(0,-6))]
     game.updateDog(0.05)
     precondition(!game.dog.following && cues.isEmpty)
     game.pos=dogStart+P(0,Tuning.Dog.approach)

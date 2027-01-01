@@ -152,7 +152,7 @@ class Scene:MTKView {
             g.drawCrates(&boxes)
         }
         if let grenade=g.grenade,(grenade.height<Island.beachLevel)==g.underground {grenade.draw(into:&boxes)}
-        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil,mate:Teammate?=nil,teamColour:Int?=nil,fallenFor:Float?=nil){
+        func person(_ p:P,_ a:Float,_ enemy:Bool,_ marked:Bool,_ hp:Int=0,_ elevation:Float=0,held:Bool=false,guide:Guide?=nil,climbing:Bool=false,rise:Float=1,look:ZombieLook?=nil,mate:Teammate?=nil,teamColour:Int?=nil,fallenFor:Float?=nil){
             let skin=look?.skin ?? 0xffbb80
             let powers=mate?.powerUps ?? g.bag.powerUps
             let boots = !enemy && guide==nil && powers.contains(.highJump)
@@ -163,7 +163,7 @@ class Scene:MTKView {
             if let look {phase=g.time*look.cadence+look.phase}
             else if let guide {phase=guide.direction == .zero ? 0:g.time*6}
             else {phase=stride*Float.pi}
-            let swing:Float=sin(phase)*smoothProgress((rise-0.84)/0.16)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
+            let swing:Float=held ? 0:sin(phase)*smoothProgress((rise-0.84)/0.16)*(enemy ? 0.46:0.46+0.05*(g.pace.speed-5))
             let player = mate==nil && !enemy && guide==nil && g.ride==nil
             let falling=fallenFor != nil
             let elapsed=fallenFor ?? 0
@@ -172,6 +172,9 @@ class Scene:MTKView {
             let roll=fall*1.61-0.17*buckle
             let hip=P(0.8-0.31*fall-0.24*buckle,0.16*buckle-0.36*fall)
             let exiting=player && g.climbingOut && !dead
+            let batting = !enemy && guide==nil && !falling && !exiting &&
+                !(mate?.swimming ?? swimming) && !(mate?.climbing ?? (g.ladder != nil)) &&
+                (mate?.gun ?? g.bag.gun)==Weapon.batIndex
             let pull:Float=exiting ? (g.waterMotion?.progress ?? 0):0
             let air:Float=player ? smoothProgress(g.jumpHeight/0.55):0
             let landing:Float=player ? sin(Float.pi*g.landingTime/0.18):0
@@ -238,6 +241,7 @@ class Scene:MTKView {
                     if boots {PlayerGear.springBoot(x,P(0.14,-sin(step)*0.6),step,part)}
                     else {part(x,0.054,-sin(step)*0.6-0.08,0.41,0.088,0.56,0xecf2fa,0.038,step)}
                 }
+                if batting {continue} // The bat pose supplies both arms and hands.
                 let arm=side*0.55
                 if falling {
                     let elbow=P(1.12,0.22*fall-0.24*buckle)
@@ -410,7 +414,7 @@ class Scene:MTKView {
                     boxes.append(Box(zombie.pos+radial*distance,y,size,size*0.8,size,j%2==0 ? 0x704129:0xb37845,angle,pitch:angle+t*5))
                 }
             }
-            person(zombie.pos,zombie.facing(zombie.focus?.pos ?? zombie.remoteFocus ?? g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
+            person(zombie.pos,zombie.facing(zombie.focus?.pos ?? zombie.remoteFocus ?? g.pos),true,i==aim,zombie.hp,zombie.bodyBase(in:g.world,time:g.time),held:g.immobilized(zombie),climbing:zombie.climb != nil || zombie.lighthouseWall != nil || zombie.ladder != nil,rise:rise,look:zombie.look)
         }
         if !g.underground {
             for office in g.world.buildings where office.office && length_squared(office.center-g.pos)<80*80 {

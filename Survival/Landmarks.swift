@@ -581,7 +581,7 @@ struct BirdRoute {
 extension Game {
     func drawWildlife(into boxes:inout [Box]){
         let (location,heading)=dog.pose(time)
-        drawAnimal(location,heading,false,time*10,dog.moving ? 1:0,base:dog.height,into:&boxes)
+        drawAnimal(location,heading,false,dog.gaitPhase,dog.moving ? 1:0,base:dog.height,into:&boxes)
         for (index,trail) in world.bearTrails.enumerated() {
             let (a,b)=trail
             let phase=time*Tuning.bearPace+Float(index)*2.4
@@ -600,10 +600,12 @@ extension Game {
         let scale:Float=bear ? 1.65:1
         let fur=bear ? 0x673d29:0xd88732, dark=bear ? 0x40271e:0x76381d
         let cream=bear ? 0xbc8755:0xffedcd
+        let biting = !bear && dog.heldZombie != nil
         let bob=abs(sin(phase))*0.045*stride
         func part(_ x:Float,_ y:Float,_ z:Float,_ w:Float,_ h:Float,_ d:Float,_ color:Int,_ radius:Float){
             let center=p+(f*x+side*z)*scale
-            boxes.append(Box(center,base+y*scale,w*scale,h*scale,d*scale,color,angle,radius:radius*scale))
+            let dip:Float=biting && x>0.4 && y>0.65 ? 0.37:0
+            boxes.append(Box(center,base+y*scale-dip,w*scale,h*scale,d*scale,color,angle,radius:radius*scale))
         }
         part(0,0.61+bob,0,1.16,bear ? 0.81:0.49,bear ? 0.75:0.46,fur,0.22)
         if bear {part(0.29,0.83+bob,0,0.77,0.56,0.74,fur,0.26)}
@@ -639,11 +641,30 @@ extension Game {
 struct Companion {
     enum State {case roaming,following,waiting}
     var state=State.roaming
+    var owner=0
+    var heldZombie:UUID?
+    var releaseAt:Float=0, nextBite:Float=0
     var pausedTime:Float=0
     static func footprint(_ p:P,_ axis:P)->[P] {[p-axis*0.5,p,p+axis*0.65]}
     var following:Bool {state == .following}
-    var moving=true
-    mutating func waitOutside(){
+    var moving=false
+    var gaitPhase:Float=0
+    mutating func recordStep(from start:P,to end:P){
+        let distance=length(end-start)
+        moving=distance>0.0001 && state != .waiting && heldZombie==nil
+        if moving {
+            let radians=distance*10/Tuning.Dog.roamSpeed
+            gaitPhase=(gaitPhase+radians).truncatingRemainder(dividingBy:2 * .pi)
+        }
+    }
+    mutating func release(at time:Float){
+        if heldZombie != nil {
+            heldZombie=nil
+            nextBite=time+Tuning.Dog.biteRest
+        }
+    }
+    mutating func waitOutside(at time:Float){
+        release(at:time)
         state = .waiting
         moving=false
         trail.removeAll(keepingCapacity:true)
@@ -662,29 +683,57 @@ struct Companion {
 
 extension Game {
     func updateDog(_ dt:Float){
-        if dog.state == .roaming {
-            let (p,f)=dog.pose(time)
-            dog.moving = !world.carBlocksDog(p,f)
-            if !dog.moving {dog.pausedTime+=dt}
-        }
-        let (location,axis)=dog.pose(time)
-        let gap=length(pos-location)
-        guard !swimming && world.house(pos)==nil && ride==nil && !parachute && (ground<0.1 || world.onBridge(pos)) && gap<=Tuning.Dog.separation else {
-            if dog.following {dog.waitOutside()}
+        if guest {
+            if dog.following {dogWarning()}
             return
         }
-        if !dog.following {
-            guard feet<2 && gap<=Tuning.Dog.approach && world.clear(location,pos) else{return}
+        // Use actual displacement after collisions and following-distance clamps.
+        let previous=dog.pose(time-dt).0
+        defer {
+            let current=dog.pose(time).0
+            dog.recordStep(from:previous,to:current)
+        }
+        if dog.state == .roaming {
+            let (p,f)=dog.pose(time)
+            if world.carBlocksDog(p,f) {dog.pausedTime+=dt}
+        }
+        let (location,axis)=dog.pose(time)
+        // One companion follows one player, even when several are nearby.
+        func eligible(_ pose:Teammate)->Bool {
+            !pose.underground && !pose.swimming && !pose.riding && pose.parachute != true &&
+            (pose.ground<0.1 || world.onBridge(pose.pos)) && world.house(pose.pos)==nil
+        }
+        var players=[(Int,Teammate)]()
+        if !downed {players.append((0,Teammate(self)))}
+        if let team=coop {
+            for (id,pose) in team.teammates where team.fallen[team.slot(id)]==nil {
+                players.append((team.slot(id),pose))
+            }
+        }
+        let leader=players.first{$0.0==dog.owner}?.1
+        let pose:Teammate
+        if dog.following {
+            guard let leader,eligible(leader),length(leader.pos-location)<=Tuning.Dog.separation else {
+                dog.waitOutside(at:time);return
+            }
+            pose=leader
+        } else {
+            guard let (slot,nearby)=players.filter({ _,p in
+                p.feet<2 && length(p.pos-location)<=Tuning.Dog.approach && eligible(p) && world.clear(location,p.pos)
+            }).min(by:{length_squared($0.1.pos-location)<length_squared($1.1.pos-location)}) else{return}
+            dog.owner=slot;pose=nearby
             dog.state = .following
             dog.position=location;dog.heading=axis
         }
+        let pos=pose.pos,ground=pose.ground
+        defer {dogWarning()}
+        if updateBite(dt,leader:pos) {return}
         // Only record outdoor footsteps. Discard the trail when separated.
         let player=SIMD3<Float>(pos.x,ground,pos.y)
         var here=SIMD3<Float>(location.x,dog.height,location.y)
         if dog.trail.isEmpty || length(player-dog.trail.last!)>0.15 {dog.trail.append(player)}
         var travel=min(dt*Tuning.Dog.catchUpSpeed,max(0,length(player-here)-Tuning.Dog.followingGap))
-        dog.moving=travel>0
-        if !dog.moving && world.clear(location,pos,ground) {dog.trail.removeAll(keepingCapacity:true)}
+        if travel<=0.0001 && world.clear(location,pos,ground) {dog.trail.removeAll(keepingCapacity:true)}
         if dog.trail.count>256 {dog.trail.removeFirst(dog.trail.count-256)}
         let originalTrail=dog.trail
         while travel>0,let target=dog.trail.first {
@@ -706,16 +755,51 @@ extension Game {
                 if min(dog.height,here.y)<CityCar.roofHeight && world.carBlocksDog(point,dog.heading) {
                     dog.trail=originalTrail
                     dog.heading=axis
-                    dog.moving=false
                     return
                 }
                 if world.house(point,margin:0.6) != nil {
-                    dog.waitOutside()
+                    dog.waitOutside(at:time)
                     return
                 }
             }
         }
         dog.position=next;dog.height=here.y
+    }
+
+    private func updateBite(_ dt:Float,leader:P)->Bool {
+        if let id=dog.heldZombie {
+            if time<dog.releaseAt && foes.contains(where:{$0.id==id}) {return true}
+            dog.release(at:time)
+        }
+        guard time>=dog.nextBite else{return false}
+        let start=dog.position
+        var nearest:Zombie?
+        var distance=Tuning.Dog.biteRange
+        for z in foes where !z.underground && z.climb==nil && z.lighthouseWall==nil {
+            let d=length(z.pos-start)
+            guard d<=distance,abs(z.height-dog.height)<0.4,z.emergence(time)>=1,
+                  length(z.pos-leader)<=Tuning.Dog.biteRange,
+                  world.house(z.pos)==nil,!world.water(z.pos,height:z.height),
+                  world.clear(start,z.pos,dog.height) else{continue}
+            nearest=z;distance=d
+        }
+        guard let target=nearest else{return false}
+        let heading=distance>0.001 ? (target.pos-start)/distance:dog.heading
+        let contact=target.pos-heading*1.1
+        let travel=min(dt*Tuning.Dog.catchUpSpeed,length(contact-start))
+        let next=start+heading*(distance>1.1 ? travel:-travel)
+        guard !world.carBlocksDog(next,heading),world.house(next,margin:0.6)==nil,
+              !world.blocked(next,0.32,dog.height),!world.water(next,height:dog.height) else{return false}
+        dog.heading=heading;dog.position=next
+        dog.trail.removeAll(keepingCapacity:true)
+        if length(contact-next)<=0.01 {
+            dog.heldZombie=target.id
+            dog.releaseAt=time+Tuning.Dog.holdDuration
+        }
+        return true
+    }
+
+    private func dogWarning(){
         if time>=dog.nextBark && effects && foes.contains(where:{z in
             let distance=length(z.pos-dog.position)
             return distance*distance+pow(z.height-dog.height,2)<pow(Tuning.Dog.warningRadius,2)

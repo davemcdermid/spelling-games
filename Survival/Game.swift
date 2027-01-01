@@ -18,10 +18,13 @@ struct Bag:Equatable {
         if !Tuning.debugGame {coins-=cost}
     }
     private(set) var rounds=Weapon.catalog.map{$0.initial}
-    func owns(_ i:Int)->Bool {guns & (1<<i) != 0}
+    var usingBat:Bool {gun==Weapon.batIndex}
+    var canScope:Bool {!usingBat && gun != Weapon.grenadeIndex}
+    var empty:Bool {!usingBat && ammo==0}
+    func owns(_ i:Int)->Bool {i==Weapon.batIndex || guns & (1<<i) != 0}
     private var rigShots=Weapon.catalog.map{_ in 0}
     mutating func consumeRound(){
-        guard !Tuning.debugGame else{return}
+        guard !usingBat,!Tuning.debugGame else{return}
         if powerUps.contains(.ammoRig) {
             rigShots[gun]=(rigShots[gun]+1)%3
             if rigShots[gun]==0 {return}
@@ -30,8 +33,8 @@ struct Bag:Equatable {
     }
     mutating func refill(_ i:Int){rounds[i]+=Weapon.catalog[i].pack}
     var ammo:Int {
-        get {rounds[gun]}
-        set {rounds[gun]=newValue}
+        get {usingBat ? 0:rounds[gun]}
+        set {if !usingBat {rounds[gun]=newValue}}
     }
 }
 enum Landscape:Float {case fixed,grass,canopy,evergreen,roof,shrub}
@@ -132,6 +135,7 @@ struct Zombie {
     var underground:Bool {ladder != nil || height<0}
     var lighthouseWall:P?
     var climb:(building:Building,normal:P)?
+    var stunnedUntil:Float=0
     var hp=Zombie.maxHP
     var height:Float=0, recoil:Float=0,detourUntil:Float=0
     static let emergenceDuration:Float=1.8
@@ -219,7 +223,12 @@ class Game {
     }
     var downed:Bool {coop != nil && hp==0}
     var guest:Bool {coop?.host == false}
+    func immobilized(_ z:Zombie)->Bool {
+        time<z.stunnedUntil || dog.heldZombie==z.id
+    }
     func damageEnemy(_ i:Int,_ damage:Int){
+        guard damage>0 else{return}
+        foes[i].stunnedUntil=time+Tuning.Enemies.hitStun
         if guest {coop?.send(.hit(foes[i].id,damage))}
         else {foes[i].hp-=damage}
     }
@@ -227,7 +236,9 @@ class Game {
         guard !underground,feet<2, !scoped else{return nil}
         return world.guides.first{length(pos-$0.pos)<3.2}
     }
-    var weapon:Weapon {Weapon.catalog[bag.gun]}
+    var weapon:Weapon {Weapon.all[bag.gun]}
+    private var batStart:Float = -.infinity
+    var batPhase:Float {min(1,max(0,(time-batStart)/Weapon.all[Weapon.batIndex].delay))}
     var flightRemaining:Float=0,shieldReadyAt:Float=0
     var flying:Bool {flightRemaining>0}
     var canFly:Bool {
@@ -284,7 +295,7 @@ class Game {
         let facing=forward
         return foes.contains { z in
             let offset=z.pos-pos
-            return length_squared(offset)<36 && dot(offset,facing)<0 && abs(z.height-feet)<1.6 &&
+            return !immobilized(z) && length_squared(offset)<36 && dot(offset,facing)<0 && abs(z.height-feet)<1.6 &&
                 z.underground==underground && z.emergence(time)>=1 &&
                 (underground ? Sewer.clear(pos,z.pos):world.meleeClear(pos,z.pos,ground))
         }
@@ -410,15 +421,16 @@ class Game {
     var zombieLimit:Int {min(difficulty.cap,Tuning.Enemies.startingLimit+Int(time/(Tuning.Enemies.limitGrowthTime*difficulty.delay)))}
     var zombieSpeed:Float {min(Tuning.Enemies.maxSpeed,Tuning.Enemies.initialSpeed+time/Tuning.Enemies.secondsPerSpeedIncrease)}
     func equip(_ index:Int){
-        guard Weapon.catalog.indices.contains(index),bag.guns & (1<<index) != 0,bag.gun != index else{return}
+        guard Weapon.all.indices.contains(index),bag.owns(index),bag.gun != index else{return}
+        batStart = -.infinity
         bag.gun=index
-        if index==Weapon.grenadeIndex {scoped=false}
+        if !bag.canScope {scoped=false}
     }
     func cycleWeapon(_ direction:Int){
-        let count=Weapon.catalog.count
+        let count=Weapon.all.count
         for step in 1...count {
             let next=(bag.gun+direction*step+count)%count
-            if bag.guns & (1<<next) != 0 {equip(next);return}
+            if bag.owns(next) {equip(next);return}
         }
     }
     private var npcs=[P]()
@@ -448,6 +460,7 @@ class Game {
         streak=0
         bag=Bag();tab=0;stick = .zero
         answer="";hint=false;retry=false;note=""
+        batStart = -.infinity
         world=Island(seed:seed);dog=Companion()
         explosions.removeAll();grenade=nil
         pace=Pace();strideDistance=0;leftFoot=true
@@ -473,8 +486,8 @@ class Game {
     }
     func shoot(overshoot:Float=0){
         guard launchCount==0 else{return}
-        guard !swimming, !climbingOut,ladder==nil,mode == .play,cooldown<=0 && bag.ammo>0 else{return}
-        let delay=bag.powerUps.contains(.rapidFire) ? weapon.delay/1.2:weapon.delay
+        guard !swimming, !climbingOut,ladder==nil,mode == .play,cooldown<=0,!bag.empty else{return}
+        let delay = !bag.usingBat && bag.powerUps.contains(.rapidFire) ? weapon.delay/1.2:weapon.delay
         if bag.gun==Weapon.grenadeIndex {
             guard grenade==nil else{return}
             grenade=Grenade(pos:pos,height:feet+1.4,velocity:forward*10)
@@ -484,13 +497,15 @@ class Game {
         // Only carry time from a cooldown that expired during this frame.
         // Idle time must never accumulate into a burst on the next press.
         cooldown=max(0,delay-overshoot)
-        bag.consumeRound();playSound?(weapon.sound)
+        if bag.usingBat {batStart=time-overshoot}
+        bag.consumeRound()
         var hits=[Int]()
         for _ in 0..<weapon.targets{
             guard let hit=shotTarget(excluding:hits) else {break}
             hits.append(hit.index)
             damageEnemy(hit.index,hit.headshot ? weapon.damage*2 : weapon.damage)
         }
+        if !bag.usingBat || !hits.isEmpty {playSound?(weapon.sound)}
         let previousKills=kills
         for i in hits.sorted(by: >) where foes[i].hp<=0 {
             explosions.append(Explosion(foes.remove(at:i),at:time))
@@ -593,7 +608,7 @@ class Game {
         let riding=ride != nil
         let speed=movementSpeed
         advancePlayer(v/max(1,length(v))*dt*speed,dt)
-        if !underground {updateDog(dt)}
+        updateDog(dt)
         world.wander(dt,player:underground || feet>=2 ? nil:pos)
         npcs.removeAll(keepingCapacity:true)
         for z in foes where !z.underground && z.height<CityCar.roofHeight {npcs.append(z.pos)}
@@ -651,7 +666,7 @@ class Game {
         }
         searchedThisTick=false
         for i in foes.indices {
-            if foes[i].emergence(time)<1 {continue}
+            if immobilized(foes[i]) || foes[i].emergence(time)<1 {continue}
             if guest {
                 let z=foes[i]
                 if !downed && z.focusSlot==coop?.player && hurt<=0 && ladder==nil && z.underground==underground && abs(z.height-feet)<1.35 &&

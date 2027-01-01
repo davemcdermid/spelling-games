@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 mkdir -p build
-# Invalidate the previous pair until both builds and tests finish.
+# Invalidate the previous release until all builds and tests finish.
 : > build/ready
 words=${1:-}
 case "$words" in "") ;; /*) ;; *) words="$PWD/$words" ;; esac
@@ -12,6 +12,8 @@ sh Tools/build-mac.sh "$bundle" "$words"
 sh Tools/package-icon.sh
 app="$bundle/Contents"
 "$app/MacOS/Survival" --test
+echo "Updating local Mac debug app..."
+sh build-debug.sh "$words"
 echo "Building signed iPad release..."
 xcodebuild -quiet -project "Spell to Survive.xcodeproj" -scheme "Spell to Survive" \
     -configuration Release -destination "generic/platform=iOS" \
@@ -19,4 +21,4 @@ xcodebuild -quiet -project "Spell to Survive.xcodeproj" -scheme "Spell to Surviv
     "SURVIVAL_WORDS=$words" build
 test -x "build/iPad/Build/Products/Release-iphoneos/Spell to Survive.app/Spell to Survive"
 echo ready > build/ready
-echo "Both apps built. Run ./deploy.sh from Survival to install them."
+echo "All builds passed. Run ./deploy.sh to install the Mac and iPad releases."

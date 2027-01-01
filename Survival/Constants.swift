@@ -14,6 +14,7 @@ enum Tuning {
     enum Dog {
         static let approach:Float=4, followingGap:Float=3.5, separation:Float=12
         static let roamSpeed:Float=2.45, catchUpSpeed:Float=9
+        static let biteRange:Float=4.5, holdDuration:Float=15, biteRest:Float=15
         static let warningRadius:Float=10, barkInterval:Float=4
     }
     enum Player {
@@ -38,6 +39,7 @@ enum Tuning {
         static let intervalHalfLife:Float=90, limitGrowthTime:Float=7
         static let initialSpeed:Float=1, maxSpeed:Float=4, secondsPerSpeedIncrease:Float=80
         static let separation:Float=1.2, bodyHeight:Float=2.24
+        static let hitStun:Float=1
         static let hp=10, damage=3
         static let attackRange:Float=1.35, damageCooldown:Float=2, recoilTime:Float=0.25
     }

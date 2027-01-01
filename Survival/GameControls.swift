@@ -194,7 +194,7 @@ extension GameControls {
             case "g":g.equip(Weapon.grenadeIndex)
             case "tab":g.cycleWeapon(backwards ? -1:1)
             case "f":
-                guard g.ladder==nil,g.bag.gun != Weapon.grenadeIndex else{return}
+                guard g.ladder==nil,g.bag.canScope else{return}
                 #if os(macOS)
                 g.scoped=true
                 #else
@@ -202,7 +202,7 @@ extension GameControls {
                 #endif
             case "r":g.levelView()
             default:
-                if let number=Int(k) {g.equip(number-2)}
+                if let number=Int(k),(1...9).contains(number) {g.equip(number==1 ? Weapon.batIndex:number-2)}
                 else {g.keys.insert(k)}
             }
         }

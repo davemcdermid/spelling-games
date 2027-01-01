@@ -149,7 +149,77 @@ private func testPowerUps(){
     print("Passed stackable power-ups, equipment, recharge and round reset checks")
 }
 
+private func testDogBite(){
+    let g=Game()
+    g.testing=true;g.start(seed:1);g.spawn=1000;g.effects=false
+    g.dog.state = .following
+    g.dog.position=g.pos+P(0,4)
+    g.updateDog(0.1)
+    precondition(g.dog.moving)
+    let phase=g.dog.gaitPhase
+    g.time+=0.1;g.updateDog(0.1)
+    precondition(!g.dog.moving && g.dog.gaitPhase==phase)
+    g.dog.position.y+=0.000001
+    g.updateDog(0.1)
+    precondition(!g.dog.moving && g.dog.gaitPhase==phase)
+    let victim=g.pos+P(0,-1)
+    g.dog.state = .waiting
+    g.dog.position=victim+P(0,-1.1)
+    g.foes=[Zombie(victim),Zombie(g.pos+P(2,-2))]
+    let player=g.pos
+    g.pos+=P(0,8);g.updateDog(0.1)
+    precondition(!g.dog.following && g.dog.heldZombie==nil)
+    g.pos=player;g.tick(0.1)
+    let id=g.foes[0].id
+    precondition(g.dog.following && g.dog.heldZombie==id && g.hp==Tuning.Player.startingHP)
+    precondition(g.foes[1].pos != player+P(2,-2))
+    g.foes.removeLast()
+    let end=g.dog.releaseAt
+    precondition(end==g.time+15)
+    g.mode = .pause;g.tick(20);g.mode = .play
+    precondition(g.time+15==end)
+    g.time=end-0.2;g.tick(0.1)
+    precondition(g.foes[0].pos==victim && g.foes[0].hp==Zombie.maxHP && g.hp==Tuning.Player.startingHP)
+    var remote=Companion()
+    DogFrame(g.dog,time:g.time).apply(to:&remote)
+    precondition(remote.heldZombie==id && remote.position==g.dog.position && !remote.moving && remote.gaitPhase==g.dog.gaitPhase)
+    g.time=end;g.updateDog(0.1)
+    precondition(g.dog.heldZombie==nil)
+    g.time=end+14.99;g.updateDog(0.1)
+    precondition(g.dog.heldZombie==nil)
+    g.time=end+15;g.updateDog(0.1)
+    precondition(g.dog.heldZombie==id)
+    g.foes=[Zombie(victim)];g.updateDog(0.1)
+    precondition(g.dog.heldZombie==nil && g.dog.nextBite==g.time+15)
+    g.time+=15;g.updateDog(0.1)
+    precondition(g.dog.heldZombie==g.foes[0].id)
+    g.pos+=P(0,20);g.updateDog(0.1)
+    precondition(!g.dog.following && g.dog.heldZombie==nil)
+    print("Passed dog hold, damage prevention, pause, cooldown and release checks")
+}
+
+private func testHitStun(){
+    let g=Game()
+    g.testing=true;g.start(seed:1);g.spawn=1000
+    let victim=g.pos+g.forward*1.1
+    g.foes=[Zombie(victim)]
+    g.shoot()
+    precondition(g.foes[0].stunnedUntil==1)
+    g.tick(0.75)
+    precondition(g.foes[0].pos==victim && g.hp==Tuning.Player.startingHP)
+    g.equip(Weapon.batIndex);g.shoot()
+    precondition(g.foes[0].stunnedUntil==1.75 && g.foes[0].hp==8)
+    g.mode = .pause;g.tick(5);g.mode = .play
+    g.tick(0.99)
+    precondition(g.foes[0].pos==victim && g.hp==Tuning.Player.startingHP)
+    g.tick(0.02)
+    precondition(!g.immobilized(g.foes[0]) && g.hp<Tuning.Player.startingHP)
+    print("Passed one-second hit stun, refresh, pause and attack recovery checks")
+}
+
 func testExploration(){
+    testHitStun()
+    testDogBite()
     testPowerUps()
     do {
         let drop=Game()
@@ -808,6 +878,7 @@ func testExploration(){
     g.cooldown=0.4
     g.cycleWeapon(1);precondition(g.bag.gun==2)
     g.cycleWeapon(-1);precondition(g.bag.gun==0)
+    g.cycleWeapon(-1);precondition(g.bag.usingBat)
     g.cycleWeapon(-1);precondition(g.bag.gun==5)
     g.equip(3);precondition(g.bag.gun==5)
     g.equip(0);precondition(g.bag.gun==0 && g.bag.ammo==10 && g.cooldown==0.4)
@@ -1150,6 +1221,13 @@ func testExploration(){
             precondition(chase.foes[0].height==0 && length(chase.pos-chase.foes[0].pos)<1.1)
             print("Passed stadium gate pursuit, terrace climbing, attack and descent")
         }
+        let pond=g.world.mansionCenter+P(27,0)
+        precondition(g.world.blocks.contains{P($0.center.x,$0.center.z)==pond && $0.size.w==0x35baca})
+        precondition(g.world.crates.allSatisfy{!g.world.inGarden($0)})
+        for side:Float in [-1,1] {
+            let path=pond+P(0,side*4)
+            precondition(length(g.walk(path,P(0,side*14),0).0-path-P(0,side*14))<0.02)
+        }
         let city=g.world.buildings.filter{$0.roofAccessible}
         precondition(city.count==48)
         precondition(g.world.buildings.filter{$0.use == .warehouse}.count==6)
@@ -1163,6 +1241,10 @@ func testExploration(){
             let lots=g.world.buildings.filter{$0.floors==1 && abs($0.center.x-village.x)<=16 && abs($0.center.y-village.y)<=30}
             precondition(lots.filter{$0.use == .home}.count==6 && lots.filter{$0.use == .shop}.count==2)
             precondition(lots.count==8)
+            for home in lots where home.use == .home {
+                let path=home.point(P(0,7.5))
+                precondition(g.world.inGarden(path) && !g.world.blocked(path,0.5))
+            }
         }
         for start in stride(from:0,to:city.count,by:4) {
             let block=city[start..<start+4]

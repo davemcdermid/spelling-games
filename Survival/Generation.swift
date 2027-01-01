@@ -26,7 +26,7 @@ extension Island {
     var mansionCenter:P {villages[1]+P(52,12)}
     func inMansionGarden(_ p:P)->Bool {
         let d=p-mansionCenter
-        return d.x > -24 && d.x<16 && abs(d.y)<21
+        return d.x > -24 && d.x<45 && abs(d.y)<22
     }
     var churchCenter:P {villages[0]+P(-52,12)}
     func inChurchyard(_ p:P)->Bool {
@@ -193,6 +193,7 @@ extension Island {
             traffic.append(CityCar(center:village+P(0,10),paint:village.x<0 ? 0xf05543:0x15af9a,distance:12,kind:.bike))
         }
         decorateCoastAndVillages()
+        plantGardens()
         // Space the crates across districts and reserve room before growing trees.
         placeCrates(&rng)
         let groves=(0..<72).map {_ in P(rng.between(-180,180),rng.between(-176,176))}
@@ -201,7 +202,7 @@ extension Island {
             let p=i<3600 ? groves[i%groves.count]+P(rng.between(-19,19),rng.between(-19,19)) : P(rng.between(-232,232),rng.between(-232,232))
             // Keep the riverbanks and both sides of the ramp landings clear.
             if abs(p.y-20)<14 || Self.bridgeX.contains(where:{abs(p.x-$0)<10 && abs(p.y-20)<Self.bridgeHalfSpan($0)+6}) {continue}
-            if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
+            if inGarden(p) || inChurchyard(p) || Stadium.near(p) || length(p)>shore(p)-7 || nearStreet(p,5.6) || house(p,margin:3.6) != nil || blocked(p,3.6){continue}
             if crates.contains(where:{length(p-$0)<3}) {continue}
             walls.append((p,0.7))
         }
@@ -274,7 +275,7 @@ extension Island {
         }
         for _ in 0..<1760 {
             let p=P(rng.between(-220,220),rng.between(-220,220))
-            if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:1) || nearStreet(p,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
+            if inGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:1) || nearStreet(p,4) || length(p)>shore(p)-6 || house(p,margin:1) != nil || blocked(p,1) || crates.contains(where:{length(p-$0)<2}) {continue}
             blocks.append(Box(p,0.22,1.1,0.67,0.93,0x2ba451,radius:0.33,landscape:.shrub))
             blocks.append(Box(p,0.58,0.23,0.23,0.23,rng.pick([0xffdf34,0xff6092]),radius:0.11))
         }
@@ -289,7 +290,7 @@ extension Island {
             for _ in 0..<100 {
                 let a=angle+rng.between(-0.18,0.18)
                 let p=P(sin(a),cos(a))*rng.between(20,192)
-                if inMansionGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:2) || guides.contains(where:{length(p-$0.pos)<3}) {continue}
+                if inGarden(p) || inChurchyard(p) || Stadium.near(p) || inRiver(p,pad:2) || guides.contains(where:{length(p-$0.pos)<3}) {continue}
                 if house(p,margin:1.5)==nil && !blocked(p,1.5) && crates.allSatisfy({length(p-$0)>14}){
                     crates.append(p);break
                 }
@@ -787,5 +788,102 @@ extension Island {
         while landTiles.contains(where:{tileDistance(p,$0)<5*Self.tileSize+radius}) {p+=direction}
         moorings.append((p,radius))
         return p
+    }
+}
+
+extension Island {
+    // Keep random vegetation and supply drops out of the planted beds.
+    func inGarden(_ p:P)->Bool {
+        if inMansionGarden(p) {return true}
+        for village in villages {
+            let d=p-village
+            guard abs(abs(d.x)-23.5)<1.8 else{continue}
+            if abs(abs(d.y)-10)<7 || abs(d.y-30)<7 {return true}
+        }
+        return false
+    }
+
+    mutating func plantGardens(){
+        let blooms=[0xff5678,0xffaf29,0xb18aff,0xfff3de]
+        for (index,village) in villages.enumerated() {
+            for side:Float in [-1,1] {
+                for (row,z) in [Float(-10),10,30].enumerated() {
+                    let gate=village+P(side*23.5,z)
+                    let order:Float=(row+index)%2==0 ? side:-side
+                    blocks.append(Box(gate,0.018,2.9,0.036,11.8,0x74b948))
+                    for i in -1...1 {
+                        blocks.append(Box(gate+P(Float(i)*0.96,0),0.045,0.86,0.04,1.55,0xf2d5a3))
+                    }
+                    for sign:Float in [-1,1] {
+                        let bed=gate+P(0,sign*3.45)
+                        blocks.append(Box(bed,0.1,2.22,0.15,4.5,0xbd7948))
+                        blocks.append(Box(bed,0.18,1.97,0.09,4.24,0x713f31))
+                        for i in 0..<4 {
+                            for j in 0..<2 {
+                                let spot=bed+P(Float(j)-0.5,Float(i)-1.5)
+                                if sign==order {
+                                    flower(spot,colour:blooms[(row+i+index)%4],tall:j==0)
+                                } else {
+                                    vegetable(spot,pumpkin:(j+row+index)%2==0)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        mansionParterre()
+    }
+
+    private mutating func flower(_ p:P,colour:Int,tall:Bool){
+        let h:Float=tall ? 0.78:0.61
+        blocks.append(Box(p,h/2,0.065,h,0.065,0x32733a))
+        blocks.append(Box(p,0.37,0.57,0.12,0.18,0x51ae3e,tall ? 0.5:-0.6))
+        for a:Float in [0,Float.pi/2] {
+            blocks.append(Box(p,h+(a==0 ? 0:0.012),0.54,0.16,0.22,colour,a,radius:0.08))
+        }
+        blocks.append(Box(p,h+0.075,0.2,0.12,0.2,0xffdc42,radius:0.06))
+    }
+
+    private mutating func vegetable(_ p:P,pumpkin:Bool){
+        for side:Float in [-1,1] {
+            blocks.append(Box(p+P(side*0.18,0),0.36,0.36,0.36,0.55,
+                              pumpkin ? 0xf78321:0x479c45,radius:0.17))
+        }
+        blocks.append(Box(p,0.4,0.41,0.42,0.64,pumpkin ? 0xffaa29:0x92ce4b,radius:0.2))
+        blocks.append(Box(p,0.59,0.13,0.19,0.14,pumpkin ? 0x537536:0xbde969,radius:0.05))
+    }
+
+    private mutating func mansionParterre(){
+        // The balcony faces east. Keep the cross paths open on all four sides.
+        let c=mansionCenter+P(27,0)
+        blocks.append(Box(c,0.015,30,0.03,38,0x65b849))
+        blocks.append(Box(c,0.036,30,0.03,3.4,0xf1d6a1))
+        blocks.append(Box(c,0.04,3.4,0.04,38,0xf1d6a1))
+        blocks.append(Box(c,0.07,9.6,0.04,9.6,0xe8c68e))
+        blocks.append(Box(c,0.16,6.7,0.26,6.7,0xffe5c0,radius:0.13))
+        blocks.append(Box(c,0.28,6.1,0.06,6.1,0x35baca))
+        for x:Float in [-1,1] {
+            for z:Float in [-1,1] {
+                let pad=c+P(x*1.8,z*(x==z ? 1.8:1))
+                blocks.append(Box(pad,0.33,0.86,0.06,0.72,0x339d64,0.5))
+                blocks.append(Box(pad,0.43,0.41,0.18,0.4,0xff9ac9,radius:0.09))
+                blocks.append(Box(pad,0.53,0.17,0.09,0.17,0xffdd47))
+                let plot=c+P(8*x,10*z)
+                for side:Float in [-1,1] {
+                    blocks.append(Box(plot+P(side*4,0),0.34,0.72,0.65,10.6,0x218451,radius:0.23))
+                    blocks.append(Box(plot+P(0,side*5.6),0.34,8.7,0.65,0.72,0x30934d,radius:0.23))
+                    blocks.append(Box(plot+P(side*2,0),0.09,2.2,0.15,8.6,0x754334))
+                    for i in 0..<8 {
+                        let p=plot+P(side*2,Float(i)-3.5)
+                        let colour=x==z ? 0xf64d72:0x9564ed
+                        flower(p,colour:colour,tall:true)
+                        flower(p+P(side*0.73,0),colour:0xfff7dc,tall:false)
+                    }
+                }
+                blocks.append(Box(plot,0.34,1.8,0.62,1.8,0x187749,radius:0.3))
+                blocks.append(Box(plot,0.71,1.14,0.38,1.14,0x49a849,radius:0.19))
+            }
+        }
     }
 }

@@ -1,6 +1,9 @@
 struct Weapon {
     let name:String, damage:Int, delay:Float, targets:Int, range:Float
     static let grenadeIndex=7
+    // Preserve the ammo shop and inventory indices for keys 2–9.
+    static let batIndex=catalog.count
+    static let all=catalog+[Weapon("Baseball bat",.batThud,1,0.55,1,2.4,0xf6c783,"Melee",price:0,pack:0,initial:0)]
     let price:Int, pack:Int, initial:Int
     let sound:Cue
     let tint:Int, description:String
