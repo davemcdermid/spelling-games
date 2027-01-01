@@ -15,8 +15,8 @@ struct ZipLine {
 
 extension Island {
     mutating func connectRoofs(){
-        for west in buildings where west.center.x == -12 && west.floors>1 {
-            guard let east=buildings.first(where:{$0.center==west.center+P(24,0)}) else{continue}
+        for west in buildings where west.center.x == Self.towerOffset-20 && west.floors>1 {
+            guard let east=buildings.first(where:{$0.center==P(-west.center.x,west.center.y)}) else{continue}
             let line=ZipLine(start:west.center+P(4.8,-4.3),end:east.center+P(-4.8,-4.3),from:west.roof,to:east.roof)
             guard line.from != line.to else {continue}
             // Draw west to east, but store the ride from the higher platform.

@@ -1183,12 +1183,16 @@ func testExploration(){
                 }
                 continue
             }
-            let setback:Float=b.use == .mansion ? 24:b.floors>1 || b.front.x != 0 ? 12:10
+            let setback:Float=b.use == .mansion ? 24:b.roofAccessible ? 20-Island.towerOffset:b.front.x != 0 ? 12:10
             let street=b.point(P(0,setback))
             let tile=P(round(street.x/4),round(street.y/4))*4
             if b.roofAccessible {
+                for other in g.world.buildings where other.roofAccessible && other.center != b.center {
+                    let delta=simd_abs(b.center-other.center)
+                    precondition(max(delta.x,delta.y)-b.halfWidth-other.halfWidth>=3)
+                }
                 for side in [P(0,1),P(0,-1),P(1,0),P(-1,0)] {
-                    precondition(!g.world.nearStreet(b.center+side*b.halfWidth,11.99-b.halfWidth))
+                    precondition(!g.world.nearStreet(b.center+side*b.halfWidth,setback-0.01-b.halfWidth))
                 }
             }
             precondition(connected.contains(tile),"Disconnected door at \(street) seed \(seed)")

@@ -63,7 +63,7 @@ extension Island {
                     for dx in sides {
                         for dz in sides {
                             let front=(dx==dz)==clockwise ? P(dx,0):P(0,dz)
-                            building(center+P(dx,dz)*8,rng.pick([2,3,4,5,6]),rng.pick(palette),front:front,use:buildings.count%4==homeIndex ? .home:.office)
+                            building(center+P(dx,dz)*Self.towerOffset,rng.pick([2,3,4,5,6]),rng.pick(palette),front:front,use:buildings.count%4==homeIndex ? .home:.office)
                         }
                     }
                 }
@@ -401,6 +401,8 @@ extension Island {
 
 extension Island {
     static let roadWidth:Float=6
+    // Leave a three-unit alley between the widest towers in a 40-unit block.
+    static let towerOffset:Float=8.5
     static let pavement:Float=3
     func streetSize(at p:P)->P {
         // Stop the approaches flush with the timber decks and the pier.
